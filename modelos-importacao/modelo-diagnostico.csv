@@ -1,0 +1,6 @@
+formulario;secao;dimensao;descricao_secao;pergunta;tipo;opcoes;obrigatoria;na;reverso;escala_min;escala_max;rotulos
+Colaboradores;C | Comunicação;Comunicação;Clareza e escuta;Comunica-se de maneira clara e objetiva.;escala;;sim;sim;não;1;4;Abaixo das expectativas|Em desenvolvimento|Atende|Supera
+Colaboradores;C | Comunicação;Comunicação;Clareza e escuta;Escuta antes de responder.;escala;;sim;sim;não;;;
+Colaboradores;R | Resultados;Resultados;Metas e entregas;Cumpre prazos e compromissos.;escala;;sim;sim;não;;;
+Colaboradores;Perfil;Perfil;;Qual é a sua área?;unica;Operação|Administrativo|Comercial;sim;não;não;;;
+Colaboradores;Perguntas complementares;Perguntas abertas;;Quais foram suas principais contribuições?;texto;;não;não;não;;;

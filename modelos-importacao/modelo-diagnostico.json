@@ -1,0 +1,51 @@
+{
+  "titulo": "Nome do diagnóstico",
+  "tipo": "Avaliação de Competências",
+  "escala": {
+    "min": 1,
+    "max": 4,
+    "ancoras": [
+      "Abaixo das expectativas",
+      "Em desenvolvimento",
+      "Atende as expectativas",
+      "Supera as expectativas"
+    ]
+  },
+  "formularios": [
+    {
+      "nome": "Colaboradores",
+      "descricao": "Respondido pelo profissional e pelo gestor direto.",
+      "perspectiva": true,
+      "secoes": [
+        {
+          "nome": "C | Comunicação",
+          "dimensao": "Comunicação",
+          "descricao": "Clareza e escuta.",
+          "perguntas": [
+            {
+              "enunciado": "Comunica-se de maneira clara e objetiva.",
+              "tipo": "escala",
+              "na": true
+            },
+            {
+              "enunciado": "Escuta antes de responder.",
+              "tipo": "escala",
+              "na": true
+            }
+          ]
+        },
+        {
+          "nome": "Perguntas complementares",
+          "dimensao": "Perguntas abertas",
+          "perguntas": [
+            {
+              "enunciado": "Quais foram suas principais contribuições?",
+              "tipo": "texto",
+              "obrigatoria": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

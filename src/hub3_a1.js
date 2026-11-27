@@ -1,0 +1,262 @@
+
+/* ================= CORE ================= */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const uid = p => (p||"x") + Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-3);
+const brl = n => (Number(n)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:0});
+const brlK = n => { n = Number(n)||0; return n>=1e6 ? "R$ "+(n/1e6).toFixed(1).replace(".",",")+" mi" : n>=1e4 ? "R$ "+Math.round(n/1e3)+" mil" : brl(n); };
+const pct = n => Math.round(Number(n)||0) + "%";
+const f1 = n => (Number(n)||0).toFixed(1).replace(".",",");
+const fd = s => { if (!s) return "—"; const d = new Date(s.length===10 ? s+"T12:00:00" : s); return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"2-digit"}); };
+const fdl = s => { const d = new Date(s.length===10 ? s+"T12:00:00" : s); return d.toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"short"}); };
+const dias = s => Math.round((new Date(s+"T12:00:00") - HOJE)/864e5);
+const sum = (a,f) => a.reduce((s,x)=>s+(f?f(x):x),0);
+const avg = a => a.length ? sum(a)/a.length : 0;
+const hashCor = s => { let h = 0; for (const c of String(s)) h = (h*31 + c.charCodeAt(0))|0; return `hsl(${Math.abs(h)%360} 55% 46%)`; };
+const ini = n => String(n||"?").split(" ").filter(Boolean).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+var avatar = (n, cls="") => `<span class="av ${cls}" style="background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`;
+const IC = {
+ home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.5-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c1.9.7 3.2 2.6 3.5 5.5"/>',
+ building:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M10 21v-3h4v3"/>',
+ funnel:'<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
+ box:'<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>',
+ file:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>',
+ money:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>',
+ kanban:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M5.5 7h1.5M11 7h2M17 7h1.5M11 11h2"/>',
+ cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ form:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3h6v3H9zM8.5 11h7M8.5 15h5"/>',
+ pulse:'<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+ star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+ disc:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+ grid:'<rect x="3" y="3" width="5" height="5" rx="1"/><rect x="9.5" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="3" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="16" y="9.5" width="5" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="9.5" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/>',
+ grad:'<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',
+ route:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/>',
+ heart:'<path d="M12 20s-7.5-4.6-9.2-9.4C1.6 7 4 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4 20 4 22.4 7 21.2 10.6 19.5 15.4 12 20 12 20z"/>',
+ shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',
+ portal:'<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3M7 9h5M7 13h10"/>',
+ cog:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>', arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>', back:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+ trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>', copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+ check:'<path d="M4 12l5 5L20 6"/>', alert:'<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>', bell:'<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19a2 2 0 0 0 4 0"/>',
+ play:'<path d="M7 4l13 8-13 8z"/>', stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>', send:'<path d="M3 11l18-8-8 18-2-8z"/>', lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>', whats:'<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c.3 2 2.5 4.2 4.5 4.5l1.2-1.2 2 1-.4 1.6c-3.6.4-8-4-7.6-7.6L10.3 7l1 2z"/>',
+ doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>', link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
+};
+const ico = (k, s=17) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]||""}</svg>`;
+
+/* forms derivados */
+const FORM_TD = {id:"f_td",nome:"Diagnóstico de Maturidade em T&D",tipo:"Maturidade",versao:2,status:"Publicado",tempo:"10 min",
+  secoes:PILARES.map(p=>({nome:p.nome,dim:p.curto,perguntas:p.perguntas.map(q=>({id:q.id,t:q.t,tipo:"escala5"}))}))};
+const FORMS_NATIVOS = [DIAG_ORG, FORM_TD, FORM_CLIMA];
+
+/* ================= ESTADO ================= */
+const LS = "ca_hrhub_v2";
+let S; try { S = JSON.parse(localStorage.getItem(LS)); } catch(e) { S = null; }
+if (!S || S.v !== 2) S = seedState();
+let remote = null, writing = false, pending = false, saveT = null;
+function persistLocal(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e){} }
+function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); }
+async function pushRemote(){
+  if (!remote) return; if (writing){ pending = true; return; }
+  writing = true;
+  try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
+  writing = false; if (pending){ pending = false; pushRemote(); }
+}
+function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Sincronizado na sua conta":"Salvo neste navegador"); }
+let AI = null;
+(async () => {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    window.claude.use("sample").then(s => { AI = s; }).catch(()=>{});
+    const [u, db] = await Promise.all([window.claude.use("user"), window.claude.use("db")]);
+    if (!u || !db) return; const id = await u.id(); if (!id) return;
+    const ref = db.doc("data/users/"+id+"/hub"); const snap = await ref.get(); remote = ref;
+    if (snap.exists){ const d = snap.data(); if (d && d.json && (d.updatedAt||0) > (S.updatedAt||0)){ const n = JSON.parse(d.json); if (n.v===2){ S = n; persistLocal(); render(); } } else if ((S.updatedAt||0) > (d.updatedAt||0)) pushRemote(); }
+    else if (S.updatedAt) pushRemote();
+    setSync(true);
+  } catch(e){}
+})();
+function logA(acao, obj, just){ S.auditoria.unshift({data:new Date().toISOString(),user:S.tenant.consultor+" ("+S.perfil+")",acao,obj,just:just||""}); S.auditoria = S.auditoria.slice(0,300); }
+
+/* lookups */
+const CLI = id => S.clientes.find(c=>c.id===id);
+const cliNome = id => (CLI(id)||{}).fantasia || "—";
+const PES = id => S.colaboradores.find(p=>p.id===id);
+const pesNome = id => (PES(id)||{}).nome || "—";
+const SERV = id => S.servicos.find(s=>s.id===id);
+const servNome = id => (SERV(id)||{}).nome || id;
+const SETOR = id => S.setores.find(s=>s.id===id);
+const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
+const monoCli = (c, sz="") => `<span class="mono" style="background:${c.cor||hashCor(c.fantasia)};${sz}">${esc(ini(c.fantasia))}</span>`;
+
+/* ================= UI ================= */
+function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("show"), 2300); }
+function modal(html, wide){ const m = $("#modal"); m.className = "modal"+(wide?" wide":""); m.innerHTML = html; $("#modalBg").classList.add("show"); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 50); }
+function closeModal(){ $("#modalBg").classList.remove("show"); }
+$("#modalBg").addEventListener("mousedown", e => { if (e.target.id==="modalBg") closeModal(); });
+document.addEventListener("keydown", e => { if (e.key==="Escape") closeModal(); });
+async function copiar(txt){ try { await navigator.clipboard.writeText(txt); toast("Copiado"); } catch(e){ modal(`<h3>Copie o conteúdo</h3><textarea style="min-height:300px">${esc(txt)}</textarea><div class="row"><button class="btn" data-act="close">Fechar</button></div>`, true); } }
+async function sha256(txt){ try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); } catch(e){ let h=0; for(const c of txt) h=(h*31+c.charCodeAt(0))|0; return "fallback-"+Math.abs(h).toString(16); } }
+
+/* formulário genérico em modal */
+let FORM_CB = null;
+function openForm(title, fields, vals, onSave, opts={}){
+  vals = vals || {};
+  const f = fields.map(x => {
+    const id = "ff_"+x.k, v = vals[x.k] ?? x.d ?? "";
+    let inp;
+    if (x.t==="select") inp = `<select id="${id}" ${x.req?"required":""}>${x.blank===false?"":'<option value="">Selecione</option>'}${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<option value="${esc(ov)}" ${String(ov)===String(v)?"selected":""}>${esc(ol)}</option>`; }).join("")}</select>`;
+    else if (x.t==="textarea") inp = `<textarea id="${id}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}">${esc(v)}</textarea>`;
+    else if (x.t==="multi") inp = `<div class="checks" id="${id}">${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" value="${esc(ov)}" ${(v||[]).includes(ov)?"checked":""}><span>${esc(ol)}</span></label>`; }).join("")}</div>`;
+    else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
+    else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
+    return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
+  }).join("");
+  FORM_CB = () => {
+    const out = {};
+    for (const x of fields){
+      const el = $("#ff_"+x.k);
+      if (x.t==="multi") out[x.k] = [...el.querySelectorAll("input:checked")].map(i=>i.value);
+      else if (x.t==="check") out[x.k] = el.checked;
+      else if (x.t==="number") out[x.k] = el.value===""?"":Number(el.value);
+      else out[x.k] = el.value.trim();
+      if (x.req && (out[x.k]===""||out[x.k]==null)){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
+    }
+    const r = onSave(out); if (r === false) return;
+    closeModal(); save(); render(true);
+  };
+  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
+  <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
+}
+
+/* ================= GRÁFICOS ================= */
+function svg_chartBars(items, o={}){ // items [{l,v,c}]
+  const W = o.w||560, bh = o.bh||26, gap = 10, lw = o.lw||130, H = items.length*(bh+gap);
+  const max = o.max || Math.max(1,...items.map(i=>i.v));
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.aria||"Gráfico de barras")}">${items.map((it,i)=>{ const y=i*(bh+gap), w=Math.max(2,(W-lw-70)*it.v/max);
+    return `<text x="0" y="${y+bh/2}" dominant-baseline="middle" font-size="12" font-weight="700" fill="var(--ink)">${esc(it.l)}</text><rect x="${lw}" y="${y}" width="${W-lw-70}" height="${bh}" rx="7" fill="var(--surface-2)"/><rect x="${lw}" y="${y}" width="${w}" height="${bh}" rx="7" fill="${it.c||"var(--accent)"}"><animate attributeName="width" from="0" to="${w}" dur=".6s" fill="freeze"/></rect><text x="${W-62}" y="${y+bh/2}" dominant-baseline="middle" font-size="12" font-weight="800" fill="var(--ink)" class="num">${esc(o.fmt?o.fmt(it.v):it.v)}</text>`; }).join("")}</svg>`;
+}
+function svg_chartCols(items, o={}){ // vertical columns [{l,v,v2}]
+  const W = o.w||560, H = o.h||200, pb = 26, pt = 18, n = items.length, bw = Math.min(40,(W-20)/n*.55);
+  const max = Math.max(1,...items.map(i=>Math.max(i.v,i.v2||0)));
+  const x = i => 10 + (W-20)*(i+.5)/n, y = v => pt + (H-pt-pb)*(1-v/max);
+  let g = [0,.5,1].map(k=>`<line x1="0" x2="${W}" y1="${y(max*k)}" y2="${y(max*k)}" stroke="var(--line)" stroke-dasharray="${k?"3 4":""}"/>`).join("");
+  items.forEach((it,i)=>{ const h = H-pb-y(it.v);
+    g += `<rect x="${x(i)-bw/2}" y="${y(it.v)}" width="${bw}" height="${h}" rx="5" fill="${it.c||"var(--accent)"}" opacity="${it.dim?.45:1}"><animate attributeName="height" from="0" to="${h}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H-pb}" to="${y(it.v)}" dur=".6s" fill="freeze"/></rect>`;
+    if (it.v2!=null) g += `<circle cx="${x(i)}" cy="${y(it.v2)}" r="4" fill="var(--accent-2)"/>`;
+    g += `<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(it.l)}</text>`;
+    if (o.labels!==false && it.v) g += `<text x="${x(i)}" y="${y(it.v)-5}" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--ink)" class="num">${esc(o.fmt?o.fmt(it.v):it.v)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.aria||"Gráfico de colunas")}">${g}</svg>`;
+}
+function svg_chartDonut(segs, o={}){ // [{l,v,c}]
+  const R = 52, C = 2*Math.PI*R, tot = sum(segs,s=>s.v)||1; let off = 0;
+  const arcs = segs.map(s => { const len = C*s.v/tot; const a = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${s.c}" stroke-width="18" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"><animate attributeName="stroke-dasharray" from="0 ${C}" to="${len} ${C-len}" dur=".7s" fill="freeze"/></circle>`; off += len; return a; }).join("");
+  return `<div class="row nowrap" style="gap:16px"><svg viewBox="0 0 140 140" width="${o.size||130}" role="img" aria-label="${esc(o.aria||"Gráfico de rosca")}"><circle r="${R}" cx="70" cy="70" fill="none" stroke="var(--surface-2)" stroke-width="18"/>${arcs}<text x="70" y="66" text-anchor="middle" font-size="22" font-weight="800" fill="var(--ink)" font-family="Sora">${esc(o.center??tot)}</text><text x="70" y="86" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(o.sub||"")}</text></svg>
+  <div class="stack" style="gap:5px">${segs.map(s=>`<div class="row small nowrap"><span class="sem" style="background:${s.c};color:${s.c}"></span><span>${esc(s.l)}</span><b class="num" style="margin-left:auto;padding-left:10px">${esc(o.fmt?o.fmt(s.v):s.v)}</b></div>`).join("")}</div></div>`;
+}
+function svg_chartRadar(labels, series, o={}){ // series [{vals:[0-max],c,dash,name}]
+  const size = o.size||320, c = size/2, R = size/2-56, n = labels.length, max = o.max||5;
+  const pt = (i,v) => { const a = Math.PI*2*i/n - Math.PI/2; return [c+Math.cos(a)*R*v/max, c+Math.sin(a)*R*v/max]; };
+  let g = "";
+  for (let k=1;k<=4;k++) g += `<polygon points="${labels.map((_,i)=>pt(i,max*k/4).join(",")).join(" ")}" fill="none" stroke="var(--line)"/>`;
+  labels.forEach((l,i)=>{ const [x,y]=pt(i,max); g += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="var(--line)"/>`; const [lx,ly]=pt(i,max*1.24); const an=Math.abs(lx-c)<8?"middle":lx<c?"end":"start"; g += `<text x="${lx}" y="${ly}" text-anchor="${an}" dominant-baseline="middle" font-size="11" font-weight="700" fill="var(--ink)">${esc(l)}</text>`; });
+  series.forEach(s => { g += `<polygon points="${s.vals.map((v,i)=>pt(i,v).join(",")).join(" ")}" fill="${s.dash?"none":s.c}" fill-opacity=".15" stroke="${s.c}" stroke-width="2.2" ${s.dash?'stroke-dasharray="5 4"':""} stroke-linejoin="round"/>`; if (!s.dash) s.vals.forEach((v,i)=>{ const [x,y]=pt(i,v); g += `<circle cx="${x}" cy="${y}" r="3.5" fill="${s.c}"/>`; }); });
+  const leg = series.length>1 ? `<div class="row small" style="justify-content:center">${series.map(s=>`<span class="row nowrap"><span class="sem" style="background:${s.c};color:${s.c}"></span>${esc(s.name)}</span>`).join("")}</div>` : "";
+  return `<svg viewBox="-70 -4 ${size+140} ${size+8}" width="100%" style="max-width:${size+150}px;display:block;margin:auto" role="img" aria-label="${esc(o.aria||"Radar")}">${g}</svg>${leg}`;
+}
+function svg_chartLine(pts, o={}){ // [{l,v}]
+  const W = o.w||560, H = o.h||180, pl = 34, pr = 12, pt = 16, pb = 26;
+  const min = o.min ?? Math.min(0,...pts.map(p=>p.v)), max = o.max ?? Math.max(1,...pts.map(p=>p.v));
+  const x = i => pts.length===1?(W+pl)/2:pl+i*(W-pl-pr)/(pts.length-1), y = v => pt+(H-pt-pb)*(1-(v-min)/(max-min||1));
+  let g = [min,(min+max)/2,max].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${pl-6}" y="${y(v)}" text-anchor="end" dominant-baseline="middle" font-size="10" fill="var(--muted)">${Math.round(v)}</text>`).join("");
+  const P = pts.map((p,i)=>[x(i),y(p.v)]);
+  if (P.length>1) g += `<path d="M${P[0][0]},${y(min)} L${P.map(p=>p.join(",")).join(" L")} L${P[P.length-1][0]},${y(min)}Z" fill="${o.c||"var(--accent)"}" opacity=".1"/><polyline points="${P.map(p=>p.join(",")).join(" ")}" fill="none" stroke="${o.c||"var(--accent)"}" stroke-width="2.4" stroke-linejoin="round"/>`;
+  pts.forEach((p,i)=>{ g += `<circle cx="${P[i][0]}" cy="${P[i][1]}" r="${i===pts.length-1?5.5:3.5}" fill="${i===pts.length-1?(o.c||"var(--accent)"):"var(--surface)"}" stroke="${o.c||"var(--accent)"}" stroke-width="2"/><text x="${P[i][0]}" y="${H-8}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${esc(p.l)}</text>`; if (o.labels) g += `<text x="${P[i][0]}" y="${P[i][1]-10}" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--ink)">${esc(o.fmt?o.fmt(p.v):p.v)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.aria||"Gráfico de linha")}">${g}</svg>`;
+}
+function svg_gauge(v, o={}){ // 0-100 semicircle
+  const r = 60, C = Math.PI*r, len = C*Math.max(0,Math.min(100,v))/100, col = o.c || (v<40?"var(--crit)":v<65?"var(--warn)":v<85?"var(--accent)":"var(--ok)");
+  return `<svg viewBox="0 0 150 90" width="${o.w||150}" role="img" aria-label="${esc(o.aria||"Indicador")}"><path d="M15 80 A60 60 0 0 1 135 80" fill="none" stroke="var(--surface-2)" stroke-width="14" stroke-linecap="round"/><path d="M15 80 A60 60 0 0 1 135 80" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${len} ${C}"><animate attributeName="stroke-dasharray" from="0 ${C}" to="${len} ${C}" dur=".8s" fill="freeze"/></path><text x="75" y="72" text-anchor="middle" font-size="24" font-weight="800" fill="var(--ink)" font-family="Sora">${esc(o.label??Math.round(v))}</text><text x="75" y="88" text-anchor="middle" font-size="9.5" fill="var(--muted)">${esc(o.sub||"")}</text></svg>`;
+}
+var TONE = {g:"accent-2",acc:"accent"};
+var kpi = (l, v, sub, icn, tone) => { const t = TONE[tone]||tone; return `<div class="card kpi"><span class="ic" style="${t?`background:var(--${t}-soft);color:var(--${t})`:""}">${ico(icn)}</span><span class="small muted b">${esc(l)}</span><span class="v num">${v}</span>${sub?`<span class="xs muted">${sub}</span>`:""}</div>`; };
+const tbl = (head, rows, o={}) => `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map(h=>`<th class="${h.startsWith(">")?"r":""}">${esc(h.replace(/^>/,""))}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${head.length}" class="muted small" style="text-align:center;padding:22px">${o.empty||"Nenhum registro."}</td></tr>`}</tbody></table></div>`;
+var head = (eb, t, p, actions="") => `<div class="page-head"><div><div class="eyebrow">${eb}</div><h1>${t}</h1>${p?`<p>${p}</p>`:""}</div><div class="row">${actions}</div></div>`;
+var tabsBar = (cur, list, act) => `<div class="tabs" role="tablist">${list.map(([k,l])=>`<button role="tab" class="${cur===k?"on":""}" data-act="${act}" data-v="${k}">${l}</button>`).join("")}</div>`;
+
+/* ================= INDICADORES DERIVADOS ================= */
+const contratoVigente = c => c.status==="Assinado" && dias(c.fim) >= 0;
+function mrr(lista){ return sum((lista||S.contratos).filter(c=>c.tipo==="Recorrente"&&contratoVigente(c)), c=>c.mensal); }
+function pipeline(){ const ab = S.oportunidades.filter(o=>!["Ganho","Perdido"].includes(o.etapa)); return {total:sum(ab,o=>o.valor), pond:sum(ab,o=>o.valor*o.prob/100), n:ab.length}; }
+function conversao(){ const g = S.oportunidades.filter(o=>o.etapa==="Ganho").length, p = S.oportunidades.filter(o=>o.etapa==="Perdido").length; return g+p ? g/(g+p)*100 : 0; }
+function custoHorasCliente(cid){ const pjs = S.projetos.filter(p=>p.cliente===cid).map(p=>p.id); return sum(S.horas.filter(h=>pjs.includes(h.projeto)), h=>h.horas)*130; }
+function receitaCliente(cid){ return sum(S.contratos.filter(c=>c.cliente===cid&&c.status!=="Rascunho"), c=>sum(c.parcelas.filter(p=>p.status==="Pago"),p=>p.valor)); }
+function engajCiclo(cy){ let esp = 0, rec = 0; cy.participantes.forEach(pid => { const a = cy.av[pid]; esp += 2; rec += (a.gestor?1:0)+(a.auto?1:0); }); return {esp, rec, pct: esp?rec/esp*100:0}; }
+function idsPessoa(cy, pid){
+  const a = cy.av[pid]; if (!a || !a.gestor) return null;
+  const wG = cy.pesos.gestor/100, wA = cy.pesos.auto/100;
+  const por = {}; let difs = [];
+  SINAPSE.forEach(d => { const g = a.gestor[d.id], au = a.auto ? a.auto[d.id] : null; por[d.id] = au!=null ? g*wG + au*wA : g; if (au!=null) difs.push(Math.abs(au-g)); });
+  const ids = avg(Object.values(por)); const icp = difs.length ? 100*(1-avg(difs)/4) : null;
+  const final = a.calib ? a.calib.nota : ids;
+  return {por, ids, final, icp, calib:a.calib, classe:classeIDS(final)};
+}
+function saudeCliente(c){
+  let s = 60; const cts = S.contratos.filter(x=>x.cliente===c.id);
+  if (cts.some(contratoVigente)) s += 15; else if (c.status==="Ativo") s -= 20;
+  const atras = sum(cts, x=>x.parcelas.filter(p=>p.status==="Atrasado").length); s -= atras*12;
+  const tAtr = sum(S.projetos.filter(p=>p.cliente===c.id), p=>p.tarefas.filter(t=>t.status!=="Concluída"&&dias(t.venc)<0).length); s -= tAtr*6;
+  if (c.nps!=null) s += (c.nps-7)*5;
+  const cy = S.ciclos.find(x=>x.cliente===c.id); if (cy) s += (engajCiclo(cy).pct-70)/3;
+  if (cts.some(x=>contratoVigente(x)&&dias(x.fim)<=30)) s -= 8;
+  s = Math.max(0,Math.min(100,Math.round(s)));
+  return {s, cor: s>=70?"var(--ok)":s>=50?"var(--warn)":"var(--crit)", txt: s>=70?"Saudável":s>=50?"Atenção":"Risco"};
+}
+function alertas(){
+  const A = [];
+  S.contratos.forEach(c => { if (c.status!=="Assinado") return; const d = dias(c.fim);
+    if (d < 0) A.push({t:"crit",i:"file",m:`Contrato ${c.numero} (${cliNome(c.cliente)}) venceu há ${-d} dias`,r:"contrato-"+c.id});
+    else if (d<=90) A.push({t:d<=30?"crit":d<=60?"warn":"acc",i:"file",m:`Contrato ${c.numero} (${cliNome(c.cliente)}) vence em ${d} dias`,r:"contrato-"+c.id,act:"renovar",id:c.id});
+    if (c.horasPrev && c.horasUsadas/c.horasPrev>=.8) A.push({t:"warn",i:"clock",m:`${c.numero}: ${pct(c.horasUsadas/c.horasPrev*100)} das horas previstas consumidas`,r:"contrato-"+c.id});
+    c.parcelas.filter(p=>p.status==="Atrasado").forEach(p=>A.push({t:"crit",i:"money",m:`Parcela de ${brl(p.valor)} em atraso — ${cliNome(c.cliente)}`,r:"financeiro"})); });
+  S.ciclos.forEach(cy => { const e = engajCiclo(cy); if (cy.status!=="Encerrado" && e.pct<85) A.push({t:dias(cy.prazo)<=7?"warn":"acc",i:"star",m:`${cy.nome}: engajamento ${pct(e.pct)} (prazo ${fd(cy.prazo)})`,r:"ciclo-"+cy.id}); });
+  S.projetos.forEach(p => { const at = p.tarefas.filter(t=>t.status!=="Concluída"&&dias(t.venc)<0).length; if (at) A.push({t:"warn",i:"kanban",m:`${p.nome}: ${at} tarefa(s) atrasada(s)`,r:"projeto-"+p.id}); if (p.fase!=="Encerrado"&&dias(p.prazo)<0) A.push({t:"crit",i:"kanban",m:`${p.nome}: prazo vencido`,r:"projeto-"+p.id}); });
+  S.entregaveis.filter(e=>e.status==="Aguardando aprovação").forEach(e=>A.push({t:"acc",i:"doc",m:`Entregável aguardando aprovação: ${e.nome} (${cliNome(e.cliente)})`,r:"projeto-"+e.projeto}));
+  S.treinamentos.filter(t=>t.obrig&&t.validade&&dias(t.validade)<=45).forEach(t=>A.push({t:"warn",i:"grad",m:`Treinamento obrigatório vence em ${dias(t.validade)} dias: ${t.tema}`,r:"td"}));
+  S.pdis.filter(p=>dias(p.revisao)<0).slice(0,3).forEach(p=>A.push({t:"acc",i:"route",m:`PDI de ${pesNome(p.colab)} com revisão trimestral vencida`,r:"pdi"}));
+  const ord = {crit:0,warn:1,acc:2}; return A.filter(a => !S.clienteSel || !a.m || true).sort((a,b)=>ord[a.t]-ord[b.t]);
+}
+
+/* ================= NAV + TOPBAR ================= */
+const NAV = [
+ ["Visão geral",[["painel","Painel","home"],["analytics","Indicadores","chart"]]],
+ ["Comercial",[["clientes","Clientes","building"],["crm","CRM e Funil","funnel"],["catalogo","Serviços","box"],["contratos","Contratos","file"],["financeiro","Financeiro","money"]]],
+ ["Entrega",[["projetos","Projetos","kanban"],["agenda","Agenda e Horas","cal"]]],
+ ["Diagnósticos",[["formularios","Formulários","form"],["diagnosticos","Diagnósticos","pulse"],["nr01","NR-01 e Clima","heart"]]],
+ ["Pessoas",[["avaliacoes","Avaliação 180/360","star"],["ninebox","9 Box","grid"],["disc","DISC","disc"],["competencias","Competências e Cargos","target"],["td","T&D e PDI","grad"]]],
+ ["Plataforma",[["ia","Copiloto IA","spark"],["portal","Portal do Cliente","portal"],["admin","Admin e LGPD","shield"]]]
+];
+const MOBILE = ["painel","clientes","crm","avaliacoes"];
+function renderNav(r){
+  const base = r.split("-")[0];
+  const alias = {cliente:"clientes",contrato:"contratos",projeto:"projetos",servico:"catalogo",form:"formularios",aplicar:"formularios",diag:"diagnosticos",ciclo:"avaliacoes",aval:"avaliacoes",mais:"mais"};
+  const cur = alias[base] || base;
+  if (S.perfil==="RH Cliente"){ $("#nav").innerHTML = `<div class="nav-label">Portal</div><a href="#portal" class="on">${ico("portal")}<span>Portal do Cliente</span></a>`; return; }
+  const nAl = alertas().filter(a=>a.t==="crit").length;
+  $("#nav").innerHTML = NAV.map(([g,items]) => `<div class="nav-label">${g}</div>` + items.map(([k,l,i]) => `<a href="#${k}" class="${cur===k?"on":""} ${MOBILE.includes(k)?"":"nm"}">${ico(i)}<span>${l}</span>${k==="painel"&&nAl?`<span class="pill p-crit num">${nAl}</span>`:""}</a>`).join("")).join("")
+    + `<a href="#mais" class="${cur==="mais"?"on":""}" style="display:none" id="navMais">${ico("more")}<span>Mais</span></a>`;
+  if (window.innerWidth<=860) $("#navMais").style.display = "flex";
+}
+function renderTop(){
+  const t = $("#topbar");
+  t.innerHTML = `<div class="ctx"><select id="selCliente" aria-label="Filtrar por cliente" ${S.perfil==="RH Cliente"?"":""}><option value="">Todos os clientes</option>${S.clientes.map(c=>`<option value="${c.id}" ${S.clienteSel===c.id?"selected":""}>${esc(c.fantasia)}</option>`).join("")}</select>
+   <select id="selPerfil" aria-label="Perfil de acesso">${["Dono","Consultor","Analista","RH Cliente"].map(p=>`<option ${S.perfil===p?"selected":""}>${p}</option>`).join("")}</select>
+   ${S.exemplo?'<span class="pill p-warn">Dados de exemplo</span>':""}</div>
+   <div class="row"><button class="btn sm" data-act="novo-rapido">${ico("plus")} Novo</button>${S.perfil!=="RH Cliente"?`<a class="btn sm primary" href="#ia">${ico("spark")} Copiloto</a>`:""}</div>`;
+}
