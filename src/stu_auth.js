@@ -1,0 +1,128 @@
+/* =====================================================================
+   AUTENTICAÇÃO · tela de login obrigatória no site publicado
+   (no Claude e em arquivo local o app segue em modo demonstração)
+   ===================================================================== */
+const EXIGE_LOGIN = location.protocol.startsWith("http") && !/claude|anthropic/i.test(location.host);
+const AUTH = {pronto:!EXIGE_LOGIN, modo:"entrar", msg:"", tipo:"", ocupado:false, recuperacao:false};
+
+const _renderPub = render;
+render = function(keep){
+  if (isPubRoute() || !EXIGE_LOGIN || (SB.ok && !AUTH.recuperacao)){ document.body.classList.remove("authmode"); return _renderPub(keep); }
+  document.body.classList.add("authmode");
+  let root = document.getElementById("authView");
+  if (!root){ root = document.createElement("div"); root.id = "authView"; document.body.appendChild(root); }
+  root.innerHTML = authHtml();
+  document.title = "Entrar · NexusConsulting";
+};
+
+function authHtml(){
+  const m = AUTH.modo, cor = AUTH.tipo==="ok" ? "var(--ok)" : AUTH.tipo==="info" ? "var(--muted)" : "var(--crit)";
+  const msg = AUTH.msg ? `<div class="small" style="color:${cor};margin-top:4px">${esc(AUTH.msg)}</div>` : "";
+  const btn = l => `<button class="btn primary auth-btn" type="submit" ${AUTH.ocupado?"disabled":""}>${AUTH.ocupado?"Aguarde…":l}</button>`;
+  let corpo;
+  if (!AUTH.pronto) corpo = `<p class="small muted">Verificando sua sessão…</p>`;
+  else if (!SB.client) corpo = `<h2>Serviço indisponível</h2><p class="small muted" style="margin-top:8px">Não foi possível carregar a autenticação. Verifique sua conexão e recarregue a página.</p>`;
+  else if (AUTH.recuperacao) corpo = `<h2>Defina uma nova senha</h2><p class="small muted" style="margin:6px 0 18px">Escolha uma senha com pelo menos 6 caracteres.</p>
+     <form id="authNova" class="stack"><div class="field"><label for="auNova">Nova senha</label><input id="auNova" type="password" minlength="6" required autocomplete="new-password"></div>
+     <div class="field"><label for="auNova2">Confirme a nova senha</label><input id="auNova2" type="password" minlength="6" required autocomplete="new-password"></div>${msg}${btn("Salvar nova senha")}</form>`;
+  else if (SB.session && !SB.ok) corpo = `<h2>Acesso pendente</h2><p class="small muted" style="margin:8px 0 18px">Você entrou como <b>${esc(SB.session.user.email)}</b>, mas esta conta ainda não está vinculada a uma consultoria${SB.erro?` (${esc(SB.erro)})`:""}. Peça ao administrador um convite para este e-mail.</p><button class="btn" data-act="auth-sair">Entrar com outra conta</button>`;
+  else if (m==="esqueci") corpo = `<h2>Recuperar senha</h2><p class="small muted" style="margin:6px 0 18px">Informe seu e-mail. Enviaremos um link para criar uma nova senha.</p>
+     <form id="authReset" class="stack"><div class="field"><label for="auEmail">E-mail</label><input id="auEmail" type="email" required autocomplete="email"></div>${msg}${btn("Enviar link")}</form>
+     <button class="btn ghost sm" data-act="auth-modo" data-v="entrar" style="margin-top:12px">${ico("back",14)} Voltar para o login</button>`;
+  else corpo = `<h2>${m==="criar"?"Criar conta":"Entrar"}</h2><p class="small muted" style="margin:6px 0 16px">${m==="criar"?"Use o e-mail em que você recebeu o convite da consultoria.":"Acesse a plataforma da sua consultoria."}</p>
+     <div class="seg" style="margin-bottom:18px">${[["entrar","Entrar"],["criar","Criar conta"]].map(([k,l])=>`<button type="button" class="${m===k?"on":""}" data-act="auth-modo" data-v="${k}">${l}</button>`).join("")}</div>
+     <form id="authForm" class="stack">${m==="criar"?`<div class="field"><label for="auNome">Nome</label><input id="auNome" required autocomplete="name"></div>`:""}
+      <div class="field"><label for="auEmail">E-mail</label><input id="auEmail" type="email" required autocomplete="email"></div>
+      <div class="field"><label for="auSenha">Senha</label><input id="auSenha" type="password" required minlength="6" autocomplete="${m==="criar"?"new-password":"current-password"}"></div>
+      ${msg}${btn(m==="criar"?"Criar conta":"Entrar")}</form>
+     ${m==="entrar"?`<button class="btn ghost sm" data-act="auth-modo" data-v="esqueci" style="margin-top:12px">Esqueci minha senha</button>`:""}`;
+  return `<div class="auth-wrap"><aside class="auth-side"><div class="row nowrap" style="gap:12px"><span class="auth-logo">C</span><div><b style="font-size:20px">Nexus<span style="color:#9cb9ff">Consulting</span></b><div class="xs" style="opacity:.8">Plataforma de consultoria de RH</div></div></div>
+    <div><h1 class="auth-h1">Diagnósticos, pessoas e resultados em um só lugar.</h1><p style="opacity:.85;line-height:1.6;margin-top:12px">Clientes, contratos, projetos, diagnósticos organizacionais, avaliações e conformidade NR-01 com dados seguros por consultoria.</p></div>
+    <p class="xs" style="opacity:.7">Seus dados são protegidos e tratados conforme a LGPD.</p></aside>
+   <main class="auth-main"><div class="auth-card">${corpo}</div></main></div>`;
+}
+const authMsg = (msg, tipo) => { AUTH.msg = msg; AUTH.tipo = tipo || "erro"; AUTH.ocupado = false; render(true); };
+const traduzErro = e => { const t = (e && e.message) || String(e);
+  return /Invalid login/i.test(t) ? "E-mail ou senha inválidos." : /Email not confirmed|confirm/i.test(t) ? "Confirme seu e-mail pelo link que enviamos antes de entrar."
+    : /already registered|already been registered/i.test(t) ? "Este e-mail já tem conta. Use Entrar ou recupere a senha." : /rate limit|security purposes/i.test(t) ? "Muitas tentativas. Aguarde um minuto e tente novamente."
+    : /Password should/i.test(t) ? "A senha precisa ter pelo menos 6 caracteres." : /Failed to fetch|NetworkError/i.test(t) ? "Sem conexão com o servidor. Verifique sua internet e tente novamente." : t; };
+
+document.addEventListener("submit", async ev => {
+  const f = ev.target; if (!["authForm","authReset","authNova"].includes(f.id)) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (!SB.client) return;
+  const email = ($("#auEmail")||{}).value ? $("#auEmail").value.trim() : "";
+  AUTH.ocupado = true; AUTH.msg = ""; render(true);
+  try {
+    if (f.id==="authReset"){
+      const {error} = await SB.client.auth.resetPasswordForEmail(email, {redirectTo:location.origin + location.pathname});
+      if (error) throw error; return authMsg("Se o e-mail estiver cadastrado, você receberá o link em instantes.", "ok");
+    }
+    if (f.id==="authNova"){
+      const a = $("#auNova").value, b = $("#auNova2").value; if (a !== b) return authMsg("As senhas não conferem.");
+      const {error} = await SB.client.auth.updateUser({password:a}); if (error) throw error;
+      AUTH.recuperacao = false; AUTH.ocupado = false; toast("Senha alterada"); const {data} = await SB.client.auth.getSession(); if (data.session) await sbOnLogin(data.session); render(); return;
+    }
+    const senha = $("#auSenha").value;
+    if (AUTH.modo==="criar"){
+      const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:location.origin + location.pathname, data:{nome:$("#auNome").value.trim()}}});
+      if (error) throw error;
+      if (!data.session){ AUTH.modo = "entrar"; return authMsg("Conta criada. Confirme o e-mail que enviamos para " + email + " e depois entre.", "ok"); }
+      await sbOnLogin(data.session);
+    } else {
+      const {data, error} = await SB.client.auth.signInWithPassword({email, password:senha});
+      if (error) throw error;
+      AUTH.msg = "Carregando seus dados…"; AUTH.tipo = "info"; render(true);
+      await sbOnLogin(data.session);
+    }
+    AUTH.ocupado = false; AUTH.msg = ""; if (!SB.ok) render(true); else { if (/^pub-/.test(rota())) return; render(); }
+  } catch(e){ authMsg(traduzErro(e)); }
+}, true);
+
+async function sair(){
+  try { if (SB.client) await SB.client.auth.signOut(); } catch(e){}
+  SB.ok = false; SB.session = null; SB.ctx = null;
+  try { localStorage.removeItem(LS); sessionStorage.removeItem("nx_alerta"); } catch(e){}   // não deixa dados da consultoria no navegador
+  if (EXIGE_LOGIN){ location.hash = ""; location.reload(); }
+  else { toast("Sessão encerrada"); render(true); }
+}
+Object.assign(HANDLERS, {
+  "auth-modo": el => { AUTH.modo = el.dataset.v; AUTH.msg = ""; render(true); setTimeout(()=>{ const i = $("#auNome") || $("#auEmail"); i && i.focus(); }, 30); },
+  "auth-sair": () => sair(),
+  sair: () => { openDD = null; sair(); },
+  "sb-sair": () => sair(),
+});
+
+/* sessão: a tela de login só some depois que o contexto da consultoria carrega */
+const _sbOnLoginApp = sbOnLogin;
+sbOnLogin = async function(session){
+  if (session && session.user && S && S.owner && S.owner !== session.user.id){   // outro usuário neste navegador: começa limpo
+    try { localStorage.removeItem(LS); } catch(e){} location.reload(); return;
+  }
+  await _sbOnLoginApp(session);
+  if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }
+  AUTH.pronto = true; render(true);
+};
+function authInit(){
+ if (EXIGE_LOGIN && SB.client){
+  SB.client.auth.getSession().then(({data}) => { if (!data || !data.session){ AUTH.pronto = true; render(); } }).catch(() => { AUTH.pronto = true; render(); });
+  SB.client.auth.onAuthStateChange(ev => {
+    if (ev==="PASSWORD_RECOVERY"){ AUTH.recuperacao = true; AUTH.pronto = true; render(); }
+    if (ev==="SIGNED_OUT" && !isPubRoute()) render();
+  });
+} else AUTH.pronto = true;
+}
+
+(function(){ const st = document.createElement("style"); st.textContent = `
+body.authmode>*:not(#authView):not(#modalBg):not(#toast):not(script):not(style){display:none!important}
+body:not(.authmode) #authView{display:none}
+.auth-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:100vh}
+.auth-side{display:flex;flex-direction:column;justify-content:space-between;gap:28px;padding:48px;background:linear-gradient(150deg,#465fff 0%,#2a31d8 60%,#1d2785 100%);color:#fff}
+.auth-logo{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#fff;color:#465fff;font-weight:800;font-size:20px}
+.auth-h1{font-size:34px;line-height:1.2;font-weight:700;max-width:460px;color:#fff!important}
+.auth-main{display:grid;place-items:center;padding:32px 20px;background:var(--surface,#fff)}
+.auth-card{width:100%;max-width:400px}
+.auth-card h2{font-size:26px;font-weight:700}
+.auth-btn{width:100%;justify-content:center;height:46px;margin-top:6px}
+@media(max-width:860px){.auth-wrap{grid-template-columns:1fr}.auth-side{padding:28px 22px;gap:14px}.auth-side>div:nth-child(2) p,.auth-side>p{display:none}.auth-h1{font-size:22px}}
+`; document.head.appendChild(st); })();
