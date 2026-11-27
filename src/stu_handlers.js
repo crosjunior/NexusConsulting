@@ -348,11 +348,3 @@ html.dark .kbd{border-color:#344054;color:#98a2b3}
 @media print{body.printing>*:not(#printArea){display:none!important} body.printing #printArea{display:block!important;padding:24px} .wm{position:fixed}}
 `; document.head.appendChild(st); })();
 
-/* ---------- inicialização ---------- */
-sbInit();
-if (S.ultProc !== iso(HOJE)){ processarNotificacoes(false); save(); }
-try { if (!sessionStorage.getItem("nx_alerta")){ const v = alertasValidade(0).length; if (v) setTimeout(()=>toast(`${v} controle(s) de conformidade vencido(s) — veja Conformidade`), 1200); sessionStorage.setItem("nx_alerta","1"); } } catch(e){}
-render();
-</script>
-</body>
-</html>
