@@ -125,7 +125,7 @@ document.addEventListener("submit", async ev => {
   msg.style.color = "var(--muted)"; msg.textContent = "Conectando…";
   try {
     if (f.dataset.modo==="criar"){
-      const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{data:{nome:$("#sbNome").value.trim()}}});
+      const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:(location.protocol.startsWith("http")?location.origin+location.pathname:undefined), data:{nome:$("#sbNome").value.trim()}}});
       if (error) throw error;
       if (!data.session){ msg.style.color = "var(--ok)"; msg.textContent = "Conta criada. Confirme o e-mail recebido e depois entre."; return; }
       closeModal(); await sbOnLogin(data.session);
