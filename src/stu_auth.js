@@ -31,7 +31,7 @@ function authHtml(){
      <button class="btn ghost sm" data-act="auth-modo" data-v="entrar" style="margin-top:12px">${ico("back",14)} Voltar para o login</button>`;
   else corpo = `<h2>${m==="criar"?"Criar conta":"Entrar"}</h2><p class="small muted" style="margin:6px 0 16px">${m==="criar"?"Use o e-mail em que você recebeu o convite da consultoria.":"Acesse a plataforma da sua consultoria."}</p>
      <div class="seg" style="margin-bottom:18px">${[["entrar","Entrar"],["criar","Criar conta"]].map(([k,l])=>`<button type="button" class="${m===k?"on":""}" data-act="auth-modo" data-v="${k}">${l}</button>`).join("")}</div>
-     <form id="authForm" class="stack">${m==="criar"?`<div class="field"><label for="auNome">Nome</label><input id="auNome" required autocomplete="name"></div>`:""}
+     <form id="authForm" class="stack">${m==="criar"?`<div class="field"><label for="auNome">Nome</label><input id="auNome" type="text" required autocomplete="name"></div>`:""}
       <div class="field"><label for="auEmail">E-mail</label><input id="auEmail" type="email" required autocomplete="email"></div>
       <div class="field"><label for="auSenha">Senha</label><input id="auSenha" type="password" required minlength="6" autocomplete="${m==="criar"?"new-password":"current-password"}"></div>
       ${msg}${btn(m==="criar"?"Criar conta":"Entrar")}</form>
@@ -41,7 +41,7 @@ function authHtml(){
     <p class="xs" style="opacity:.7">Seus dados são protegidos e tratados conforme a LGPD.</p></aside>
    <main class="auth-main"><div class="auth-card">${corpo}</div></main></div>`;
 }
-const authMsg = (msg, tipo) => { AUTH.msg = msg; AUTH.tipo = tipo || "erro"; AUTH.ocupado = false; render(true); };
+const authMsg = (msg, tipo) => { const e = $("#auEmail"), n = $("#auNome"), ev = e ? e.value : "", nv = n ? n.value : ""; AUTH.msg = msg; AUTH.tipo = tipo || "erro"; AUTH.ocupado = false; render(true); const e2 = $("#auEmail"), n2 = $("#auNome"); if (e2) e2.value = ev; if (n2) n2.value = nv; };
 const traduzErro = e => { const t = (e && e.message) || String(e);
   return /Invalid login/i.test(t) ? "E-mail ou senha inválidos." : /Email not confirmed|confirm/i.test(t) ? "Confirme seu e-mail pelo link que enviamos antes de entrar."
     : /already registered|already been registered/i.test(t) ? "Este e-mail já tem conta. Use Entrar ou recupere a senha." : /rate limit|security purposes/i.test(t) ? "Muitas tentativas. Aguarde um minuto e tente novamente."
@@ -51,21 +51,22 @@ document.addEventListener("submit", async ev => {
   const f = ev.target; if (!["authForm","authReset","authNova"].includes(f.id)) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (!SB.client) return;
-  const email = ($("#auEmail")||{}).value ? $("#auEmail").value.trim() : "";
+  const val = id => { const el = $("#"+id); return el ? el.value : ""; };
+  const email = val("auEmail").trim(), senha = val("auSenha"), nome = val("auNome").trim(), nova = val("auNova"), nova2 = val("auNova2");
   AUTH.ocupado = true; AUTH.msg = ""; render(true);
+  const refill = () => { const e = $("#auEmail"); if (e) e.value = email; const n = $("#auNome"); if (n) n.value = nome; };
   try {
     if (f.id==="authReset"){
       const {error} = await SB.client.auth.resetPasswordForEmail(email, {redirectTo:location.origin + location.pathname});
       if (error) throw error; return authMsg("Se o e-mail estiver cadastrado, você receberá o link em instantes.", "ok");
     }
     if (f.id==="authNova"){
-      const a = $("#auNova").value, b = $("#auNova2").value; if (a !== b) return authMsg("As senhas não conferem.");
+      const a = nova, b = nova2; if (a !== b) return authMsg("As senhas não conferem.");
       const {error} = await SB.client.auth.updateUser({password:a}); if (error) throw error;
       AUTH.recuperacao = false; AUTH.ocupado = false; toast("Senha alterada"); const {data} = await SB.client.auth.getSession(); if (data.session) await sbOnLogin(data.session); render(); return;
     }
-    const senha = $("#auSenha").value;
     if (AUTH.modo==="criar"){
-      const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:location.origin + location.pathname, data:{nome:$("#auNome").value.trim()}}});
+      const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:location.origin + location.pathname, data:{nome}}});
       if (error) throw error;
       if (!data.session){ AUTH.modo = "entrar"; return authMsg("Conta criada. Confirme o e-mail que enviamos para " + email + " e depois entre.", "ok"); }
       await sbOnLogin(data.session);
@@ -76,7 +77,7 @@ document.addEventListener("submit", async ev => {
       await sbOnLogin(data.session);
     }
     AUTH.ocupado = false; AUTH.msg = ""; if (!SB.ok) render(true); else { if (/^pub-/.test(rota())) return; render(); }
-  } catch(e){ authMsg(traduzErro(e)); }
+  } catch(e){ authMsg(traduzErro(e)); refill(); }
 }, true);
 
 async function sair(){
@@ -91,6 +92,37 @@ Object.assign(HANDLERS, {
   "auth-sair": () => sair(),
   sair: () => { openDD = null; sair(); },
   "sb-sair": () => sair(),
+});
+
+/* administrador global: troca de empresa */
+async function admEmpresas(){
+  modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted" style="margin-top:8px">Carregando…</p>`, true);
+  const {data, error} = await SB.client.rpc("admin_list_tenants");
+  if (error){ modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small" style="color:var(--crit);margin-top:8px">${esc(error.message)}</p>`, true); return; }
+  const atual = SB.ctx && SB.ctx.tenant_id;
+  modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+   <p class="small muted" style="margin:6px 0 14px">Como administrador global, você pode entrar em qualquer empresa com perfil de dono. Os dados e permissões passam a ser os da empresa escolhida.</p>
+   ${tbl(["Empresa",">Usuários",">Clientes",""], (data||[]).map(t=>`<tr><td class="b">${esc(t.nome)}${t.id===atual?' <span class="pill p-ok">atual</span>':""}</td><td class="r num">${t.usuarios}</td><td class="r num">${t.clientes}</td><td class="r">${t.id===atual?"":`<button class="btn sm primary" data-act="adm-entrar" data-id="${t.id}">Entrar</button>`}</td></tr>`), {empty:"Nenhuma empresa cadastrada."})}`, true);
+}
+async function admEntrar(id){
+  const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
+  if (error){ toast(error.message); return; }
+  try { localStorage.removeItem(LS); sessionStorage.setItem("nx_troca", "1"); } catch(e){}
+  location.hash = "painel"; location.reload();
+}
+const _sbPullApp = sbPull;
+sbPull = async function(){
+  let troca = null; try { troca = sessionStorage.getItem("nx_troca"); sessionStorage.removeItem("nx_troca"); } catch(e){}
+  if (!troca) return _sbPullApp();
+  const {data, error} = await SB.client.rpc("get_workspace_state"); if (error) throw error;
+  if (data && data.state && data.state.v===2){ const perfil = S.perfil, tenant = S.tenant; S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); return; }
+  SB.semWorkspace = true; toast("Esta empresa ainda não tem dados no workspace: exibindo dados de exemplo, sem gravar na base.");
+};
+const _sbPushApp = sbPush;
+sbPush = function(imediato){ if (SB.semWorkspace) return Promise.resolve(); return _sbPushApp(imediato); };
+Object.assign(HANDLERS, {
+  "adm-empresas": () => { openDD = null; renderTop(); admEmpresas(); },
+  "adm-entrar": el => admEntrar(el.dataset.id),
 });
 
 /* sessão: a tela de login só some depois que o contexto da consultoria carrega */
