@@ -62,7 +62,7 @@ document.addEventListener("submit", async ev => {
     }
     if (f.id==="authNova"){
       const a = nova, b = nova2; if (a !== b) return authMsg("As senhas não conferem.");
-      const {error} = await SB.client.auth.updateUser({password:a}); if (error) throw error;
+      const {error} = await SB.client.auth.updateUser({password:a, data:{trocar_senha:false}}); if (error) throw error; AUTH.senhaTrocada = true;
       AUTH.recuperacao = false; AUTH.ocupado = false; toast("Senha alterada"); const {data} = await SB.client.auth.getSession(); if (data.session) await sbOnLogin(data.session); render(); return;
     }
     if (AUTH.modo==="criar"){
