@@ -32,7 +32,13 @@ function render(keep){
 }
 function go(r){ if (location.hash.slice(1)===r) render(); else location.hash = r; }
 window.addEventListener("hashchange", () => render());
-window.addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(()=>render(true), 200); });
+/* redesenha só quando a LARGURA muda: no celular o teclado altera a altura e o redesenho tirava o foco do campo */
+let _rzW = window.innerWidth;
+window.addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(()=>{
+  const w = window.innerWidth; if (w === _rzW) return; _rzW = w;
+  const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
+  render(true); }, 200); });
 let heroRAF = null;
 function heroCanvas(cv){
   cancelAnimationFrame(heroRAF);
