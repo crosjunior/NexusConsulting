@@ -15,20 +15,13 @@ revoke all on public.workspace_backups from public, anon, authenticated;
 insert into public.workspace_backups (tenant_id, motivo, state)
   select tenant_id, 'antes da remoção dos dados de demonstração', state from public.workspace_state;
 
--- 2) Remove as linhas criadas por seed_demo_data (podem ser recriadas com seed_demo_data se necessário)
+-- 2) Remove as linhas criadas por seed_demo_data (recriáveis com seed_demo_data).
+--    Instrumentos publicados de demonstração, suas campanhas, respostas e os clientes ligados a elas
+--    ficam no banco: a regra RN-09 (versão publicada imutável) impede apagá-los, e o app não os exibe.
 do $$
 declare t uuid;
 begin
   for t in select id from public.tenants loop
-    delete from public.responses where tenant_id = t;
-    delete from public.campaign_invites where tenant_id = t;
-    delete from public.campaigns where tenant_id = t;
-    delete from public.rule_tests where tenant_id = t and instrument_id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
-    delete from public.rules where tenant_id = t and instrument_id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
-    delete from public.instrument_versions where tenant_id = t and instrument_id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
-    delete from public.questions where tenant_id = t and instrument_id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
-    delete from public.instrument_sections where tenant_id = t and instrument_id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
-    delete from public.instruments where tenant_id = t and id not in (select instrument_id from public.instrument_imports where instrument_id is not null);
     delete from public.cycle_participants where tenant_id = t;
     delete from public.cycles where tenant_id = t;
     delete from public.competencies where tenant_id = t;
@@ -47,7 +40,6 @@ begin
     delete from public.progress_snapshots where tenant_id = t;
     delete from public.notifications where tenant_id = t;
     delete from public.user_clients where tenant_id = t;
-    delete from public.clients where tenant_id = t;
   end loop;
 end $$;
 
