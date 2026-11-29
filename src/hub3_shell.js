@@ -213,7 +213,7 @@ function vPainel(){
   <div class="grid grid-cols-12 gap-4 md:gap-6">
    <div class="col-span-12 space-y-6 xl:col-span-7">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6">
-     ${metric("building","Clientes ativos",`<span data-count="${ativos.length}">${ativos.length}</span>`,badge(12.5))}
+     ${metric("building","Clientes ativos",`<span data-count="${ativos.length}">${ativos.length}</span>`,`<span class="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-medium text-brand-500 dark:bg-brand-500/15 dark:text-brand-400">${S.clientes.filter(c=>c.status==="Prospect").length} prospects</span>`)}
      ${metric("money","Receita recorrente (MRR)",brlK(mrr()),badge(varMes))}
      ${metric("funnel","Pipeline ponderado",brlK(pl.pond),`<span class="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-medium text-brand-500 dark:bg-brand-500/15 dark:text-brand-400">${pl.n} oport.</span>`)}
      ${metric("alert","Projetos em risco",`<span data-count="${risco}">${risco}</span>`,`<span class="inline-flex rounded-full px-2.5 py-0.5 text-sm font-medium ${venc90?"bg-warning-50 text-warning-600 dark:bg-warning-500/15 dark:text-orange-400":"bg-success-50 text-success-600"}">${venc90} a vencer</span>`)}
@@ -227,7 +227,7 @@ function vPainel(){
      <div class="rounded-2xl bg-white px-5 pt-5 pb-8 shadow-theme-xs sm:px-6 sm:pt-6 sm:pb-11 dark:bg-gray-900">
       <div class="flex justify-between"><div><h3 class="text-lg font-semibold text-gray-800 dark:text-white/90">Meta de receita do trimestre</h3><p class="mt-1 text-theme-sm text-gray-500 dark:text-gray-400">Meta definida para o ${q}º trimestre</p></div><button data-act="meta-edit" class="text-gray-400 hover:text-gray-700 dark:hover:text-gray-300" aria-label="Editar meta">${ico("edit",20)}</button></div>
       <div class="relative">${gauge(pctMeta,{label:pct(pctMeta),w:300,c:"#465fff"})}<span class="absolute bottom-0 left-1/2 -translate-x-1/2 rounded-full bg-success-50 px-3 py-1 text-xs font-medium text-success-600 dark:bg-success-500/15 dark:text-success-500">${varMes>=0?"+":""}${Math.round(varMes)}% no mês</span></div>
-      <p class="mx-auto mt-6 w-full max-w-[380px] text-center text-sm text-gray-500 sm:text-base dark:text-gray-400">Você faturou ${brl(mesAtual)} neste mês, ${varMes>=0?"acima":"abaixo"} do mês anterior. ${pctMeta>=100?"Meta batida!":"Faltam "+brl(Math.max(0,meta-realQ))+" para a meta."}</p>
+      <p class="mx-auto mt-6 w-full max-w-[380px] text-center text-sm text-gray-500 sm:text-base dark:text-gray-400">Você faturou ${brl(mesAtual)} neste mês, ${varMes>0?"acima do":varMes<0?"abaixo do":"igual ao"} mês anterior. ${pctMeta>=100?"Meta batida!":"Faltam "+brl(Math.max(0,meta-realQ))+" para a meta."}</p>
      </div>
      <div class="flex items-center justify-center gap-5 px-6 py-4 sm:gap-8 sm:py-5">
       ${[["Meta",brlK(meta),""],["Faturado",brlK(realQ),realQ>=meta?"up":"dn"],["Este mês",brlK(mesAtual),varMes>=0?"up":"dn"]].map(([l,v,t],i)=>`${i?'<div class="h-7 w-px bg-gray-200 dark:bg-gray-800"></div>':""}<div><p class="mb-1 text-center text-theme-xs text-gray-500 sm:text-sm dark:text-gray-400">${l}</p><p class="flex items-center justify-center gap-1 text-base font-semibold text-gray-800 sm:text-lg dark:text-white/90">${v}${t?`<span class="${t==="up"?"text-success-600":"text-error-600"}">${t==="up"?"↑":"↓"}</span>`:""}</p></div>`).join("")}
