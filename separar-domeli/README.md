@@ -19,14 +19,21 @@ Este kit copia **só o domeli** para um projeto novo e **não altera nada** no p
 
 Ficam fora: tabelas do NexusConsulting e os perfis `myhome_profiles` criados automaticamente para usuários que só usam o NexusConsulting (Camila, Gabriella e carlos@conexaoagil.com.br).
 
-## Pré-requisitos
-- **psql e pg_dump 17**, **Supabase CLI** (`npm i -g supabase`), **jq**. No Windows, use **Git Bash** ou **WSL**. Não precisa de Docker.
-- Projeto Supabase **novo e vazio** na outra conta.
-- Senha do banco dos dois projetos e um token pessoal (https://supabase.com/dashboard/account/tokens).
+## Jeito mais fácil: tudo online, sem instalar nada (GitHub Codespaces)
+1. Abra **https://codespaces.new/crosjunior/NexusConsulting** e clique em **Create codespace** (abre um VS Code no navegador; a cota gratuita do GitHub cobre este uso).
+2. Aguarde 2–3 minutos: o ambiente instala sozinho psql 17, Supabase CLI e jq e abre o `config.env` para você preencher.
+3. No terminal do Codespace (menu ☰ → Terminal → New Terminal), siga o **Passo a passo** abaixo.
+4. Ao terminar, apague o Codespace (github.com/codespaces → Delete): ele guarda o `config.env` e o `export/`.
+
+## Ou no seu computador
+psql 17, Supabase CLI (Windows: `scoop install supabase`; Mac: `brew install supabase/tap/supabase`) e jq. No Windows, use Git Bash ou WSL. Não precisa de Docker.
+
+Nos dois casos: projeto Supabase **novo e vazio** na outra conta, a senha do banco dos dois projetos e um token pessoal (https://supabase.com/dashboard/account/tokens).
 
 ## Passo a passo
 ```bash
-cp config.env.example config.env        # preencha refs, connection strings e token
+cd separar-domeli
+[ -f config.env ] || cp config.env.example config.env   # depois preencha refs, connection strings e token
 bash 1_exportar_domeli.sh               # só lê o projeto atual; gera ./export
 # preencha export/secrets/edge_secrets.env.template → salve como export/secrets/edge_secrets.env
 bash 2_importar_domeli.sh               # monta o projeto novo

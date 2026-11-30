@@ -1,0 +1,6 @@
+{
+  "name": "Separar domeli (psql 17 + Supabase CLI)",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "postCreateCommand": "bash separar-domeli/setup-codespace.sh",
+  "customizations": { "codespaces": { "openFiles": ["separar-domeli/README.md", "separar-domeli/config.env"] } }
+}
