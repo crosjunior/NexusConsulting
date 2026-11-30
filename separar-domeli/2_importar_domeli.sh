@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # domeli · monta o projeto NOVO (vazio) com o conteúdo de ./export
 set -euo pipefail
-cd "$(dirname "$0")"; source ./config.env; export SUPABASE_ACCESS_TOKEN
+source "$(dirname "$0")/_comum.sh"
+testa NEW "$NEW_DB_URL"
 OUT=export
 p(){ psql "$NEW_DB_URL" -X -v ON_ERROR_STOP=1 "$@"; }
 

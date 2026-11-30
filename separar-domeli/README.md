@@ -33,7 +33,7 @@ Nos dois casos: projeto Supabase **novo e vazio** na outra conta, a senha do ban
 ## Passo a passo
 ```bash
 cd separar-domeli
-[ -f config.env ] || cp config.env.example config.env   # depois preencha refs, connection strings e token
+[ -f config.env ] || cp config.env.example config.env   # depois preencha refs, hosts, senhas e token
 bash 1_exportar_domeli.sh               # só lê o projeto atual; gera ./export
 # preencha export/secrets/edge_secrets.env.template → salve como export/secrets/edge_secrets.env
 bash 2_importar_domeli.sh               # monta o projeto novo

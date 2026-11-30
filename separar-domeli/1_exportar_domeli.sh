@@ -6,7 +6,8 @@
 #   - segredos do Vault myhome_*, Edge Functions myhome-* e nomes dos secrets
 # Requisitos: psql/pg_dump 17, Supabase CLI, jq. Não precisa de Docker. Só LÊ o projeto atual.
 set -euo pipefail
-cd "$(dirname "$0")"; source ./config.env; export SUPABASE_ACCESS_TOKEN
+source "$(dirname "$0")/_comum.sh"
+testa OLD "$OLD_DB_URL"
 OUT=export; rm -rf "$OUT"; mkdir -p "$OUT"/{migrations,data,auth,secrets,functions}
 q(){ psql "$OLD_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
 
