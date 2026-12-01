@@ -22,9 +22,9 @@ function authHtml(){
   let corpo;
   if (!AUTH.pronto) corpo = `<p class="small muted">Verificando sua sessão…</p>`;
   else if (!SB.client) corpo = `<h2>Serviço indisponível</h2><p class="small muted" style="margin-top:8px">Não foi possível carregar a autenticação. Verifique sua conexão e recarregue a página.</p>`;
-  else if (AUTH.recuperacao) corpo = `<h2>Defina uma nova senha</h2><p class="small muted" style="margin:6px 0 18px">Escolha uma senha com pelo menos 6 caracteres.</p>
-     <form id="authNova" class="stack"><div class="field"><label for="auNova">Nova senha</label><input id="auNova" type="password" minlength="6" required autocomplete="new-password"></div>
-     <div class="field"><label for="auNova2">Confirme a nova senha</label><input id="auNova2" type="password" minlength="6" required autocomplete="new-password"></div>${msg}${btn("Salvar nova senha")}</form>`;
+  else if (AUTH.recuperacao) corpo = `<h2>Defina uma nova senha</h2><p class="small muted" style="margin:6px 0 18px">Escolha uma senha com pelo menos 8 caracteres.</p>
+     <form id="authNova" class="stack"><div class="field"><label for="auNova">Nova senha</label><input id="auNova" type="password" minlength="8" required autocomplete="new-password"></div>
+     <div class="field"><label for="auNova2">Confirme a nova senha</label><input id="auNova2" type="password" minlength="8" required autocomplete="new-password"></div>${msg}${btn("Salvar nova senha")}</form>`;
   else if (SB.session && !SB.ok) corpo = `<h2>Acesso pendente</h2><p class="small muted" style="margin:8px 0 18px">Você entrou como <b>${esc(SB.session.user.email)}</b>, mas esta conta ainda não está vinculada a uma consultoria${SB.erro?` (${esc(SB.erro)})`:""}. Peça ao administrador um convite para este e-mail.</p><button class="btn" data-act="auth-sair">Entrar com outra conta</button>`;
   else if (m==="esqueci") corpo = `<h2>Recuperar senha</h2><p class="small muted" style="margin:6px 0 18px">Informe seu e-mail. Enviaremos um link para criar uma nova senha.</p>
      <form id="authReset" class="stack"><div class="field"><label for="auEmail">E-mail</label><input id="auEmail" type="email" required autocomplete="email"></div>${msg}${btn("Enviar link")}</form>
@@ -33,7 +33,7 @@ function authHtml(){
      <div class="seg" style="margin-bottom:18px">${[["entrar","Entrar"],["criar","Criar conta"]].map(([k,l])=>`<button type="button" class="${m===k?"on":""}" data-act="auth-modo" data-v="${k}">${l}</button>`).join("")}</div>
      <form id="authForm" class="stack">${m==="criar"?`<div class="field"><label for="auNome">Nome</label><input id="auNome" type="text" required autocomplete="name"></div>`:""}
       <div class="field"><label for="auEmail">E-mail</label><input id="auEmail" type="email" required autocomplete="email"></div>
-      <div class="field"><label for="auSenha">Senha</label><input id="auSenha" type="password" required minlength="6" autocomplete="${m==="criar"?"new-password":"current-password"}"></div>
+      <div class="field"><label for="auSenha">Senha</label><input id="auSenha" type="password" required minlength="${m==="criar"?8:6}" autocomplete="${m==="criar"?"new-password":"current-password"}"></div>
       ${msg}${btn(m==="criar"?"Criar conta":"Entrar")}</form>
      ${m==="entrar"?`<button class="btn ghost sm" data-act="auth-modo" data-v="esqueci" style="margin-top:12px">Esqueci minha senha</button>`:""}`;
   return `<div class="auth-wrap"><aside class="auth-side"><div class="row nowrap" style="gap:12px"><span class="auth-logo">C</span><div><b style="font-size:20px">Nexus<span style="color:#9cb9ff">Consulting</span></b><div class="xs" style="opacity:.8">Plataforma de consultoria de RH</div></div></div>
@@ -45,7 +45,7 @@ const authMsg = (msg, tipo) => { const e = $("#auEmail"), n = $("#auNome"), ev =
 const traduzErro = e => { const t = (e && e.message) || String(e);
   return /Invalid login/i.test(t) ? "E-mail ou senha inválidos." : /Email not confirmed|confirm/i.test(t) ? "Confirme seu e-mail pelo link que enviamos antes de entrar."
     : /already registered|already been registered/i.test(t) ? "Este e-mail já tem conta. Use Entrar ou recupere a senha." : /rate limit|security purposes/i.test(t) ? "Muitas tentativas. Aguarde um minuto e tente novamente."
-    : /Password should/i.test(t) ? "A senha precisa ter pelo menos 6 caracteres." : /Failed to fetch|NetworkError/i.test(t) ? "Sem conexão com o servidor. Verifique sua internet e tente novamente." : t; };
+    : /Password should/i.test(t) ? "A senha precisa ter pelo menos 8 caracteres." : /Failed to fetch|NetworkError/i.test(t) ? "Sem conexão com o servidor. Verifique sua internet e tente novamente." : t; };
 
 document.addEventListener("submit", async ev => {
   const f = ev.target; if (!["authForm","authReset","authNova"].includes(f.id)) return;
@@ -61,11 +61,13 @@ document.addEventListener("submit", async ev => {
       if (error) throw error; return authMsg("Se o e-mail estiver cadastrado, você receberá o link em instantes.", "ok");
     }
     if (f.id==="authNova"){
-      const a = nova, b = nova2; if (a !== b) return authMsg("As senhas não conferem.");
+      const a = nova, b = nova2; if (a.length < 8) return authMsg("A senha precisa ter pelo menos 8 caracteres.");
+      if (a !== b) return authMsg("As senhas não conferem.");
       const {error} = await SB.client.auth.updateUser({password:a, data:{trocar_senha:false}}); if (error) throw error; AUTH.senhaTrocada = true;
       AUTH.recuperacao = false; AUTH.ocupado = false; toast("Senha alterada"); const {data} = await SB.client.auth.getSession(); if (data.session) await sbOnLogin(data.session); render(); return;
     }
     if (AUTH.modo==="criar"){
+      if (senha.length < 8) return authMsg("A senha precisa ter pelo menos 8 caracteres.");
       const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:location.origin + location.pathname, data:{nome}}});
       if (error) throw error;
       if (!data.session){ AUTH.modo = "entrar"; return authMsg("Conta criada. Confirme o e-mail que enviamos para " + email + " e depois entre.", "ok"); }
@@ -83,7 +85,8 @@ document.addEventListener("submit", async ev => {
 async function sair(){
   try { if (SB.client) await SB.client.auth.signOut(); } catch(e){}
   SB.ok = false; SB.session = null; SB.ctx = null;
-  try { localStorage.removeItem(LS); sessionStorage.removeItem("nx_alerta"); } catch(e){}   // não deixa dados da consultoria no navegador
+  if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+  try { localStorage.removeItem(LS); localStorage.removeItem("nx_tours"); sessionStorage.removeItem("nx_alerta"); } catch(e){}
   if (EXIGE_LOGIN){ location.hash = ""; location.reload(); }
   else { toast("Sessão encerrada"); render(true); }
 }
@@ -116,10 +119,12 @@ sbPull = async function(){
   if (!troca) return _sbPullApp();
   const {data, error} = await SB.client.rpc("get_workspace_state"); if (error) throw error;
   if (data && data.state && data.state.v===2){ const perfil = S.perfil, tenant = S.tenant; S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); return; }
-  SB.semWorkspace = true; toast("Esta empresa ainda não tem dados no workspace: exibindo dados de exemplo, sem gravar na base.");
+  const perfil = S.perfil, tenant = S.tenant, owner = S.owner;
+  S = typeof workspaceVazio==="function" ? workspaceVazio() : S;
+  S.perfil = perfil; S.tenant = tenant; S.owner = owner;
+  persistLocal();
+  toast("Empresa pronta para uso: workspace iniciado limpo.");
 };
-const _sbPushApp = sbPush;
-sbPush = function(imediato){ if (SB.semWorkspace) return Promise.resolve(); return _sbPushApp(imediato); };
 Object.assign(HANDLERS, {
   "adm-empresas": () => { openDD = null; renderTop(); admEmpresas(); },
   "adm-entrar": el => admEntrar(el.dataset.id),
@@ -136,13 +141,7 @@ sbOnLogin = async function(session){
   AUTH.pronto = true; render(true);
 };
 function authInit(){
- if (EXIGE_LOGIN && SB.client){
-  SB.client.auth.getSession().then(({data}) => { if (!data || !data.session){ AUTH.pronto = true; render(); } }).catch(() => { AUTH.pronto = true; render(); });
-  SB.client.auth.onAuthStateChange(ev => {
-    if (ev==="PASSWORD_RECOVERY"){ AUTH.recuperacao = true; AUTH.pronto = true; render(); }
-    if (ev==="SIGNED_OUT" && !isPubRoute()) render();
-  });
-} else AUTH.pronto = true;
+  if (!EXIGE_LOGIN || !SB.client) AUTH.pronto = true;
 }
 
 (function(){ const st = document.createElement("style"); st.textContent = `

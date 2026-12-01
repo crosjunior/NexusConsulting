@@ -26,7 +26,7 @@ const TOURS = [
  {id:"crm", area:"Comercial", t:"Funil comercial e propostas", d:"Oportunidades, etapas do funil e propostas.", i:"chart", passos:[
   {r:"crm", t:"Funil comercial", d:"Cada coluna é uma etapa. Arraste o cartão ou use as setas para avançar a oportunidade."},
   {r:"crm", s:tsel("op-nova"), t:"Nova oportunidade", d:"Informe cliente, serviço, valor e probabilidade. O pipeline ponderado é calculado automaticamente."},
-  {r:"crm", s:`${tsel("tabcrm")}[data-t="propostas"]`, t:"Propostas", d:"Gere propostas a partir das oportunidades e acompanhe aprovação, recusa e versões."},
+  {r:"crm", s:`${tsel("tabcrm")}[data-v="propostas"]`, t:"Propostas", d:"Gere propostas a partir das oportunidades e acompanhe aprovação, recusa e versões."},
   {r:"catalogo", s:tsel("serv-novo"), t:"Catálogo de serviços", d:"Cadastre os serviços da consultoria com preço e escopo. Eles alimentam propostas e contratos."}]},
  {id:"contratos", area:"Contratos", t:"Contratos e financeiro", d:"Criar contrato, parcelas, renovação e recebimentos.", i:"file", passos:[
   {r:"contratos", s:tsel("contrato-novo"), t:"Novo contrato", d:"Escolha cliente e serviços, defina vigência, valor e número de parcelas. As parcelas são geradas automaticamente."},
@@ -38,6 +38,12 @@ const TOURS = [
   {r:"projetos", t:"Acompanhamento", d:"Cada projeto mostra progresso, tarefas, riscos e entregáveis aguardando aprovação do cliente."},
   {r:"agenda", s:tsel("hora-nova"), t:"Apontar horas", d:"Registre as horas trabalhadas por projeto. Elas aparecem na rentabilidade e no faturamento."},
   {r:"agenda", s:tsel("ag-novo"), t:"Agenda", d:"Agende reuniões, workshops e devolutivas com os clientes."}]},
+ {id:"assistente-diag", area:"Diagnósticos", t:"Assistente passo a passo (diagnóstico e relatório)", d:"Crie, publique, compartilhe e gere relatórios em 5 etapas guiadas.", i:"spark", passos:[
+  {r:"assistente-diag", t:"Etapa 1 · Escolha o modelo e o objetivo", d:"Comece com um modelo validado (Clima, NR-01, 360°, T&D, SINAPSE) ou do zero. Defina nome, cliente e tempo estimado."},
+  {r:"assistente-diag", t:"Etapa 2 · Monte seções e perguntas", d:"Adicione perguntas com um clique (Likert 1–5, eNPS, Sim/Não, Múltipla escolha ou Texto) e revise em tempo real."},
+  {r:"assistente-diag", t:"Etapa 3 · Privacidade e regras", d:"Escolha participação anônima (com k-anonimato) ou identificada, configure campos e teste o fluxo antes de publicar."},
+  {r:"assistente-diag", t:"Etapa 4 · Publicar e compartilhar", d:"Com um clique você salva no banco, congela a versão (SHA-256) e gera o link público e o QR Code pronto para imprimir."},
+  {r:"relatorios", t:"Etapa 5 · Gerar relatório guiado", d:"No assistente de relatórios, escolha o diagnóstico (link público ou campanha), personalize as seções e salve no histórico do banco ou exporte em PDF/HTML/CSV."}]},
  {id:"diag-novo", area:"Diagnósticos", t:"Criar um diagnóstico", d:"Biblioteca de metodologias, novo diagnóstico e detalhes.", i:"pulse", passos:[
   {r:"biblioteca", t:"Biblioteca de diagnósticos", d:"Metodologias prontas (clima, NR-01, 360°, T&D, competências) e os instrumentos da sua empresa."},
   {r:"biblioteca", s:tsel("lib-usar"), t:"Usar uma metodologia", d:"Clique em Usar para criar um diagnóstico a partir do modelo. Informe nome, descrição e tempo de preenchimento em minutos (0 = sem tempo)."},
@@ -97,10 +103,11 @@ const toursFeitos = () => { try { return JSON.parse(localStorage.getItem("nx_tou
 let AJ_Q = "";
 function vAjuda(){
   const F = toursFeitos(), q = AJ_Q.trim().toLowerCase();
-  const L = TOURS.filter(t => (!t.admin || (typeof ehAdminGlobal==="function" && ehAdminGlobal())) && (!q || (t.t+" "+t.d+" "+t.area).toLowerCase().includes(q)));
+  const visiveis = TOURS.filter(t => !t.admin || (typeof ehAdminGlobal==="function" && ehAdminGlobal()));
+  const L = visiveis.filter(t => !q || (t.t+" "+t.d+" "+t.area).toLowerCase().includes(q));
   const areas = [...new Set(L.map(t=>t.area))];
-  const feitos = TOURS.filter(t=>F[t.id]).length;
-  return head("Ajuda","Me ajude","Escolha uma funcionalidade e siga o passo a passo guiado na própria tela.", `<span class="pill p-acc">${feitos} de ${TOURS.length} tours concluídos</span>`)
+  const feitos = visiveis.filter(t=>F[t.id]).length;
+  return head("Ajuda","Me ajude","Escolha uma funcionalidade e siga o passo a passo guiado na própria tela.", `<span class="pill p-acc">${feitos} de ${visiveis.length} tours concluídos</span>`)
    + `<div class="card" style="margin-bottom:18px;padding:14px 16px"><input id="ajQ" type="search" placeholder="O que você quer fazer? Ex.: compartilhar link, importar, convidar usuário" value="${esc(AJ_Q)}"></div>`
    + (areas.length ? areas.map(a => `<h3 style="margin:18px 0 10px">${esc(a)}</h3><div class="grid g3">${L.filter(t=>t.area===a).map(t => `<button class="card aj-card" data-act="tour" data-id="${t.id}">
       <span class="aj-ico">${ico(t.i,20)}</span><div style="flex:1;min-width:0;text-align:left"><b>${esc(t.t)}</b><p class="xs muted" style="margin-top:4px">${esc(t.d)}</p>
@@ -146,7 +153,12 @@ function tourDesenhar(){
   const b = layer.querySelector('[data-act="tour-prox"]'); b && b.focus({preventScroll:true});
 }
 function tourFechar(concluido){
-  if (TOUR && concluido){ const F = toursFeitos(); F[TOUR.t.id] = new Date().toISOString(); try { localStorage.setItem("nx_tours", JSON.stringify(F)); } catch(e){} toast("Tour concluído: " + TOUR.t.t); }
+  if (TOUR && concluido){
+    const F = toursFeitos(); F[TOUR.t.id] = new Date().toISOString();
+    try { localStorage.setItem("nx_tours", JSON.stringify(F)); } catch(e){}
+    if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({tours: F});
+    toast("Tour concluído: " + TOUR.t.t);
+  }
   TOUR = null; const l = document.getElementById("tourLayer"); if (l) l.remove();
   if (concluido && rota()==="ajuda") render(true);
 }
@@ -166,7 +178,15 @@ document.addEventListener("keydown", ev => {
 let _tourRaf = 0;
 const tourRedesenhar = () => { if (!TOUR || !TOUR.el) return; cancelAnimationFrame(_tourRaf); _tourRaf = requestAnimationFrame(tourDesenhar); };
 window.addEventListener("scroll", tourRedesenhar, true); window.addEventListener("resize", tourRedesenhar);
-document.addEventListener("input", ev => { if (ev.target.id==="ajQ"){ AJ_Q = ev.target.value; const pos = ev.target.selectionStart; render(true); const n = $("#ajQ"); if (n){ n.focus(); n.setSelectionRange(pos,pos); } } });
+let _ajT = null;
+document.addEventListener("input", ev => {
+  if (ev.target.id==="ajQ"){
+    AJ_Q = ev.target.value;
+    const pos = ev.target.selectionStart;
+    clearTimeout(_ajT);
+    _ajT = setTimeout(() => { render(true); const n = $("#ajQ"); if (n){ n.focus(); try { n.setSelectionRange(pos,pos); } catch(e){} } }, 180);
+  }
+});
 
 /* rota, menu e botão flutuante */
 ROUTES.ajuda = vAjuda;

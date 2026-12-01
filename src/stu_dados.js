@@ -4,7 +4,7 @@
    (Dentro do Claude e no HTML baixado o app segue em modo demonstração.)
    ===================================================================== */
 const FORMS_DEMO = ["f_clima26","f_nr0126","f_36026","f_td26"];
-const CHAVES_DADOS = ["clientes","contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","npsConsultor"];
+const CHAVES_DADOS = ["clientes","contatos","setores","colaboradores","servicos","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","npsConsultor"];
 const CHAVES_STUDIO = ["campanhas","controles","planos","histProg","notifs","simEvid","auditoria"];
 const PERFIL_LABEL = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 

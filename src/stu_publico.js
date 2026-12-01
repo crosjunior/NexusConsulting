@@ -163,7 +163,7 @@ async function modalCompartilhar(f){
      :`<div class="card flat small" style="border-color:var(--warn);margin-bottom:14px">${ico("alert",14)} Link de demonstração: funciona só neste navegador. Entre no Supabase (menu do usuário → Banco de dados) para gerar o link público definitivo.</div>`}
    <div class="grid g2" style="gap:18px;align-items:start">
     <div class="stack" style="gap:12px">
-     <div class="field"><label for="lkUrl">Link público</label><div class="row nowrap" style="gap:8px"><input id="lkUrl" value="${esc(url)}" readonly onclick="this.select()"><button class="btn primary" data-act="lk-copiar" data-v="${esc(url)}">${ico("copy")} Copiar</button></div></div>
+     <div class="field"><label for="lkUrl">Link público</label><div class="row nowrap" style="gap:8px"><input id="lkUrl" value="${esc(url)}" readonly data-select="1"><button class="btn primary" data-act="lk-copiar" data-v="${esc(url)}">${ico("copy")} Copiar</button></div></div>
      <div class="row" style="gap:8px"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ico("arrow")} Abrir página</a><button class="btn" data-act="lk-resp" data-id="${f.id}">${ico("users")} Respostas${L.db?` (${L.n||0})`:nLocal?` (${nLocal})`:""}</button></div>
      <label class="row nowrap small" style="gap:10px;margin-top:4px"><span class="sw"><input type="checkbox" data-lk="ativo" data-f="${f.id}" ${L.ativo!==false?"checked":""} ${can("publicar")||can("editar")?"":"disabled"}><span></span></span> Link ativo (recebendo respostas)</label>
      <p class="xs muted">Período: ${esc(periodoTxt(f))}. Alterações em detalhes e participação são aplicadas ao link automaticamente.</p></div>
@@ -182,7 +182,7 @@ async function modalRespostas(f){
   modal(`<div class="row between"><h2>Respostas pelo link</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
    <p class="small muted" style="margin:6px 0 12px">${esc(f.nome)} · ${R.length} resposta(s)</p>
    ${tbl(["Data", ...(campos.length?campos.slice(0,3).map(c=>c.l):["Participação"]), ">Índice geral"], R.map(r=>`<tr><td class="small nowrap">${new Date(r.data).toLocaleString("pt-BR")}</td>${campos.length?campos.slice(0,3).map(c=>`<td class="small">${esc(r.ident[c.k]||"—")}</td>`).join(""):`<td class="small">Anônimo</td>`}<td class="r num b">${r.res&&r.res.geral!=null?Math.round(r.res.geral):"—"}</td></tr>`), {empty:"Nenhuma resposta pelo link ainda."})}
-   <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button>${R.length?`<button class="btn primary" data-act="lk-csv">${ico("doc")} Exportar CSV</button>`:""}</div>`, true);
+   <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><div class="row">${L.id?`<a class="btn" href="#respub-${esc(L.id)}" data-act="close">${ico("chart")} Ver análise completa</a>`:""}${R.length?`<button class="btn primary" data-act="lk-csv">${ico("doc")} Exportar CSV</button>`:""}</div></div>`, true);
 }
 let RESP_CSV = null;
 
@@ -208,6 +208,7 @@ Object.assign(HANDLERS, {
  "pub-enviar": el => pubEnviar(el),
  "pub-novo": () => { const s = PUB.slug, d = PUB.d, I = PUB.I; PUB = {slug:s, d, I, estado:"ok", resp:{}, mem:{}, tmp:{}, ident:{}, etapa:"intro"}; render(); },
 });
+document.addEventListener("focusin", ev => { if (ev.target && ev.target.dataset && ev.target.dataset.select) ev.target.select(); });
 document.addEventListener("change", ev => {
   const t = ev.target;
   if (t.dataset && t.dataset.cfg){ const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===t.dataset.k); if (!c || CAMPOS_FIXOS.includes(c.k)) return;
@@ -257,32 +258,33 @@ async function pubCarregar(slug){
       if (f){ cfgDe(f); d = {slug, nome:f.nome, ativo:f.link.ativo!==false, snapshot:snapPub(f), config:cfgPub(f), empresa:{nome:S.tenant.nome, logo_url:S.tenant.logo||""}, fonte:"local", ref:f.id}; } }
     if (!PUB || PUB.slug !== slug) return;
     if (!d) PUB.estado = "nao";
-    else { PUB.d = d; PUB.I = prepInst(d.snapshot); PUB.estado = "ok"; }
+    else { PUB.d = d; PUB.I = d.snapshot ? prepInst(d.snapshot) : null; PUB.estado = "ok"; }
   } catch(e){ if (PUB){ PUB.estado = "erro"; PUB.erro = String(e.message||e); } }
   if (isPubRoute()) render(true);
 }
 const pubShell = inner => {
   const e = PUB && PUB.d ? PUB.d.empresa || {} : {}, nome = e.nome || "NexusConsulting";
-  const ini = nome.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
-  return `<div class="pub-wrap"><header class="pub-top"><div class="row nowrap" style="gap:12px">${e.logo_url?`<img src="${esc(e.logo_url)}" alt="${esc(nome)}" class="pub-logo">`:`<span class="pub-mono">${esc(ini||"N")}</span>`}<div><b>${esc(nome)}</b><div class="xs muted">Diagnóstico organizacional</div></div></div></header>${inner}<footer class="pub-foot xs muted">Plataforma NexusConsulting · seus dados são tratados conforme a LGPD</footer></div>`;
+  const iniTxt = nome.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
+  const logo = safeHttpUrl(e.logo_url);
+  return `<div class="pub-wrap"><header class="pub-top"><div class="row nowrap" style="gap:12px">${logo?`<img src="${esc(logo)}" alt="${esc(nome)}" class="pub-logo">`:`<span class="pub-mono">${esc(iniTxt||"N")}</span>`}<div><b>${esc(nome)}</b><div class="xs muted">Diagnóstico organizacional</div></div></div></header>${inner}<footer class="pub-foot xs muted">Plataforma NexusConsulting · seus dados são tratados conforme a LGPD</footer></div>`;
 };
-const pubMsg = (t, m, i) => pubShell(`<div class="card fade-up pub-card" style="text-align:center;padding:40px 28px"><span class="grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-500" style="margin:0 auto 14px">${ico(i||"alert",26)}</span><h2>${t}</h2><p class="small muted" style="margin-top:8px">${m}</p></div>`);
+const pubMsg = (t, m, i) => pubShell(`<div class="card fade-up pub-card" style="text-align:center;padding:40px 28px"><span class="grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-500" style="margin:0 auto 14px">${ico(i||"alert",26)}</span><h2>${esc(t)}</h2><p class="small muted" style="margin-top:8px">${esc(m)}</p></div>`);
 function pubHtml(){
   if (!PUB || PUB.estado==="carregando") return pubShell(`<div class="card pub-card" style="text-align:center;padding:40px"><p class="small muted">Carregando o diagnóstico…</p></div>`);
   if (PUB.estado==="nao") return pubMsg("Diagnóstico não encontrado", "O link pode estar incorreto ou ter sido removido. Confira o endereço com quem enviou o convite.");
-  if (PUB.estado==="erro") return pubMsg("Não foi possível abrir", esc(PUB.erro||"Tente novamente em instantes."));
+  if (PUB.estado==="erro") return pubMsg("Não foi possível abrir", PUB.erro||"Tente novamente em instantes.");
   const d = PUB.d, c = d.config || {}, I = PUB.I, hoje = iso(new Date());
   if (PUB.etapa==="fim") return pubFim();
-  if (!d.ativo) return pubMsg("Diagnóstico indisponível", "Este diagnóstico não está recebendo respostas no momento.", "lock");
+  if (!d.ativo || !I) return pubMsg("Diagnóstico indisponível", "Este diagnóstico não está recebendo respostas no momento.", "lock");
   if (c.data_inicio && hoje < c.data_inicio) return pubMsg("Ainda não começou", `Este diagnóstico abre em ${fd(c.data_inicio)}. Volte nessa data para responder.`, "cal");
   if (c.data_limite && hoje > c.data_limite) return pubMsg("Prazo encerrado", `O prazo para responder terminou em ${fd(c.data_limite)}.`, "cal");
   const ident = (c.identificacao||{}).modo === "identificado", campos = ident ? (c.identificacao.campos||[]) : [];
   if (PUB.etapa==="intro"){
     const nq = qsDe(I).length;
-    const chip = (i, l, v) => `<div class="pub-chip">${ico(i,16)}<div><div class="xs muted">${l}</div><b class="small">${v}</b></div></div>`;
-    const inp = cp => { const v = PUB.ident[cp.k] ?? "", id = "pid_" + cp.k, req = cp.obrig ? "required" : "";
-      const el = cp.t==="textarea" ? `<textarea id="${id}" data-pid="${cp.k}" ${req}>${esc(v)}</textarea>` : cp.t==="select" ? `<select id="${id}" data-pid="${cp.k}" ${req}><option value="">Selecione</option>${(cp.opcoes||[]).map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select>` : `<input id="${id}" data-pid="${cp.k}" type="${["email","tel","date","number"].includes(cp.t)?cp.t:"text"}" value="${esc(v)}" ${req} ${cp.k==="email"?'autocomplete="email"':cp.k==="nome"?'autocomplete="name"':""}>`;
-      return `<div class="field ${["textarea","endereco"].includes(cp.t)||cp.k==="endereco"?"full":""}"><label for="${id}">${esc(cp.l)}${cp.obrig?" *":' <span class="muted">(opcional)</span>'}</label>${el}</div>`; };
+    const chip = (i, l, v) => `<div class="pub-chip">${ico(i,16)}<div><div class="xs muted">${esc(l)}</div><b class="small">${esc(v)}</b></div></div>`;
+    const inp = cp => { const safeK = String(cp.k||"").replace(/[^a-zA-Z0-9_-]/g, ""); const v = PUB.ident[safeK] ?? "", id = "pid_" + safeK, req = cp.obrig ? "required" : "";
+      const el = cp.t==="textarea" ? `<textarea id="${esc(id)}" data-pid="${esc(safeK)}" ${req}>${esc(v)}</textarea>` : cp.t==="select" ? `<select id="${esc(id)}" data-pid="${esc(safeK)}" ${req}><option value="">Selecione</option>${(cp.opcoes||[]).map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select>` : `<input id="${esc(id)}" data-pid="${esc(safeK)}" type="${["email","tel","date","number"].includes(cp.t)?cp.t:"text"}" value="${esc(v)}" ${req} ${safeK==="email"?'autocomplete="email"':safeK==="nome"?'autocomplete="name"':""}>`;
+      return `<div class="field ${["textarea","endereco"].includes(cp.t)||safeK==="endereco"?"full":""}"><label for="${esc(id)}">${esc(cp.l)}${cp.obrig?" *":' <span class="muted">(opcional)</span>'}</label>${el}</div>`; };
     return pubShell(`<div class="card fade-up pub-card"><span class="pill p-acc">${esc(I.tipo||"Diagnóstico")}</span><h1 class="pub-h1">${esc(d.nome)}</h1>
       ${c.descricao?`<p class="pub-desc">${esc(c.descricao)}</p>`:""}
       <div class="pub-chips">${+c.tempo_minutos?chip("clock","Tempo de preenchimento",`cerca de ${+c.tempo_minutos} min`):""}${chip("form","Perguntas",`${nq} pergunta${nq===1?"":"s"}`)}${c.data_inicio||c.data_limite?chip("cal","Período",`${c.data_inicio?fd(c.data_inicio):"já aberto"} até ${c.data_limite?fd(c.data_limite):"sem data limite"}`):""}${chip(ident?"users":"lock","Participação",ident?"Identificada":"Anônima")}</div>
@@ -303,9 +305,9 @@ function pubHtml(){
 function pubIniciar(){
   const c = PUB.d.config || {}, ident = (c.identificacao||{}).modo === "identificado";
   if (ident){
-    for (const cp of c.identificacao.campos||[]){ const el = $("#pid_"+cp.k); const v = (el ? el.value : PUB.ident[cp.k] || "").trim(); PUB.ident[cp.k] = v;
+    for (const cp of c.identificacao.campos||[]){ const safeK = String(cp.k||"").replace(/[^a-zA-Z0-9_-]/g, ""); const el = $("#pid_"+safeK); const v = (el ? el.value : PUB.ident[safeK] || "").trim(); PUB.ident[safeK] = v;
       if (cp.obrig && !v){ toast("Preencha: " + cp.l); if (el){ el.classList.add("inv"); el.focus(); } return; }
-      if (cp.k==="email" && v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){ toast("Informe um e-mail válido"); if (el){ el.classList.add("inv"); el.focus(); } return; } }
+      if (safeK==="email" && v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){ toast("Informe um e-mail válido"); if (el){ el.classList.add("inv"); el.focus(); } return; } }
   }
   if (!$("#pubConsent").checked){ toast("É preciso aceitar o termo para continuar"); return; }
   PUB.consent = true; PUB.etapa = "perguntas"; render();
@@ -320,22 +322,23 @@ function pubResultado(I, resp){
 async function pubEnviar(){
   if (PUB.enviando) return;
   const c = PUB.d.config || {}, ident = (c.identificacao||{}).modo === "identificado" ? PUB.ident : {};
-  const res = pubResultado(PUB.I, PUB.resp);
+  const resLocal = pubResultado(PUB.I, PUB.resp);
   PUB.enviando = true; PUB.erroEnvio = ""; render(true);
   try {
     if (PUB.d.fonte === "db"){
-      const {data, error} = await SB.client.rpc("public_submit", {p_slug:PUB.slug, p_ident:ident, p_respostas:PUB.resp, p_resultado:res, p_consent:c.termo||null, p_ua:navigator.userAgent});
+      const {data, error} = await SB.client.rpc("public_submit", {p_slug:PUB.slug, p_ident:ident, p_respostas:PUB.resp, p_resultado:resLocal, p_consent:c.termo||null, p_ua:navigator.userAgent});
       if (error) throw error;
       PUB.envio = data;
+      PUB.res = (data && data.resultado) || resLocal;
       if (data && data.emails) fetch(SB_URL + "/functions/v1/nx-email", {method:"POST", headers:{"Content-Type":"application/json", apikey:SB_KEY}, body:JSON.stringify({response_id:data.id})}).catch(()=>{});
     } else {
-      S.respPub = S.respPub || []; S.respPub.unshift({slug:PUB.slug, data:new Date().toISOString(), anon:!Object.keys(ident).length, ident, resp:PUB.resp, res});
+      S.respPub = S.respPub || []; S.respPub.unshift({slug:PUB.slug, data:new Date().toISOString(), anon:!Object.keys(ident).length, ident, resp:PUB.resp, res:resLocal});
       const f = S.formularios.find(x=>x.id===PUB.d.ref);
       (S.emailsSim = S.emailsSim || []).unshift({data:new Date().toISOString(), para:"administrador", assunto:"Nova resposta concluída · " + PUB.d.nome}, ...(ident.email ? [{data:new Date().toISOString(), para:ident.email, assunto:"Recebemos suas respostas · " + PUB.d.nome}] : []));
       if (f) logX("Resposta recebida pelo link público","Instrumento",f.nome,"",ident.nome ? ident.nome : "anônima");
-      save(); PUB.envio = {local:true, emails:ident.email ? 2 : 1};
+      save(); PUB.envio = {local:true, emails:ident.email ? 2 : 1}; PUB.res = resLocal;
     }
-    PUB.res = res; PUB.etapa = "fim";
+    PUB.etapa = "fim";
   } catch(e){ PUB.erroEnvio = "Não foi possível enviar: " + (e.message || String(e)); }
   PUB.enviando = false; render();
 }

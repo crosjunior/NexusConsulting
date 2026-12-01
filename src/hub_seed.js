@@ -171,7 +171,7 @@ function seedState(){
    {id:rid("e"),cliente:"cl2",projeto:"pj2",nome:"Plano de comunicação NR-01",versao:1,status:"Aguardando aprovação",aprovador:"",data:addD(-1)}
   ];
   const usuarios = [
-   {id:"u1",nome:"Carlos Silva Jr",email:"crosjunior@gmail.com",perfil:"Dono",clientes:"Todos",mfa:true,ultimo:addD(0)},
+   {id:"u1",nome:"Carlos Silva Jr",email:"carlos@nexusconsulting.exemplo",perfil:"Dono",clientes:"Todos",mfa:true,ultimo:addD(0)},
    {id:"u2",nome:"Marina Costa",email:"marina@conexaoagil.exemplo",perfil:"Consultor",clientes:"Santa Aurora, TechNova",mfa:true,ultimo:addD(-1)},
    {id:"u3",nome:"Ana Souza",email:"ana@conexaoagil.exemplo",perfil:"Analista",clientes:"Todos (operacional)",mfa:false,ultimo:addD(-2)},
    {id:"u4",nome:"Luciana Faria",email:"rh@vertice.exemplo",perfil:"RH Cliente",clientes:"Vértice Logística",mfa:true,ultimo:addD(-3)}

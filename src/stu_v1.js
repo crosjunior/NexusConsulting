@@ -26,15 +26,15 @@ function vBiblioteca(){
   const L = S.formularios.map(prepInst);
   const filtro = STU.libF;
   const lista = L.filter(f => filtro==="todas" || (filtro==="pub"&&isPub(f)) || (filtro==="ras"&&!isPub(f)&&!isArq(f)) || (filtro==="arq"&&isArq(f)));
-  return head("Diagnósticos","Biblioteca de diagnósticos","Escolha uma metodologia ou comece em branco. Cada instrumento tem builder visual, regras, testes, simulador e controle de versões.",
-   can("editar")?`<button class="btn" data-act="imp-abrir">${ico("doc")} Importar diagnóstico</button><button class="btn primary" data-act="lib-usar" data-m="branco">${ico("plus")} Instrumento em branco</button>`:"")
-  + `<h3 style="margin:0 0 12px">Metodologias</h3><div class="grid g4" style="margin-bottom:28px">${METODOS_DIAG.map(m=>`<div class="card hov stack fade-up" style="gap:10px">
+  return head("Diagnósticos","Biblioteca de diagnósticos","Escolha um modelo pronto, importe um arquivo ou use o assistente passo a passo. Tudo é gravado automaticamente no banco de dados.",
+   can("editar")?`<button class="btn" data-act="imp-abrir">${ico("doc")} Importar arquivo</button><a class="btn primary" href="#assistente-diag">${ico("spark")} Criar passo a passo</a>`:"")
+  + `<h3 style="margin:0 0 12px">Metodologias prontas</h3><div class="grid g4" style="margin-bottom:28px">${METODOS_DIAG.map(m=>`<div class="card hov stack fade-up" style="gap:10px">
      <div class="row between"><span class="grid h-11 w-11 place-items-center rounded-xl" style="background:color-mix(in srgb, ${m.cor} 14%, transparent);color:${m.cor}">${ico(m.i,22)}</span>${m.id==="branco"?"":`<span class="tag">${m.mod.length} módulos</span>`}</div>
      <h3>${esc(m.nome)}</h3><p class="xs muted" style="flex:1">${esc(m.escopo)}</p>
-     <div class="row" style="gap:8px"><button class="btn sm" data-act="lib-det" data-m="${m.id}">Detalhes</button>${can("editar")?`<button class="btn sm primary" data-act="lib-usar" data-m="${m.id}">Usar este diagnóstico</button>`:""}</div></div>`).join("")}</div>
+     <div class="row" style="gap:8px"><button class="btn sm" data-act="lib-det" data-m="${m.id}">Detalhes</button>${can("editar")?`<button class="btn sm primary" data-act="wiz-modelo" data-m="${m.id}">Usar no assistente</button>`:""}</div></div>`).join("")}</div>
   <div class="row between" style="margin-bottom:12px"><h3>Instrumentos do workspace</h3><div class="tabs" style="margin:0">${[["todas","Todos"],["pub","Publicados"],["ras","Rascunhos"],["arq","Arquivados"]].map(([k,l])=>`<button class="${filtro===k?"on":""}" data-act="lib-f" data-v="${k}">${l}</button>`).join("")}</div></div>`
   + tbl(["Instrumento","Metodologia","Status",">Perguntas",">Regras","Testes","Campanhas","Link público",""], lista.map(f=>{ cfgDe(f); const st = suite(f), nq = qsDe(f).length, nc = (S.campanhas||[]).filter(c=>c.form===f.id).length;
-     return `<tr class="click" data-act="go" data-r="form-${f.id}"><td><b>${esc(f.nome)}</b><div class="xs muted">${f.anon?"Anônimo (k≥"+S.politicas.k+")":"Exige identificação"}</div></td><td class="small">${esc(f.tipo||"—")}</td><td>${stPill(f)}</td><td class="r num">${nq}</td><td class="r num">${f.regras.length}</td><td>${f.testes.length?`<span class="pill ${st.fail?"p-crit":"p-ok"}">${st.ok}/${f.testes.length} · ${pct(st.cob)} cob.</span>`:'<span class="xs muted">—</span>'}</td><td class="num">${nc}</td><td>${isPub(f)?`<button class="btn sm" data-act="lk-abrir" data-id="${f.id}" title="Copiar link ou QR Code">${ico("send",14)} ${f.link&&f.link.slug?"Link":"Gerar link"}</button>`:'<span class="xs muted">publique para gerar</span>'}</td><td>${ico("arrow")}</td></tr>`; }),{empty:"Nenhum instrumento neste filtro."})
+     return `<tr class="click" data-act="go" data-r="form-${f.id}"><td><b>${esc(f.nome)}</b><div class="xs muted">${f.anon?"Anônimo (k≥"+S.politicas.k+")":"Exige identificação"}</div></td><td class="small">${esc(f.tipo||"—")}</td><td>${stPill(f)}</td><td class="r num">${nq}</td><td class="r num">${f.regras.length}</td><td>${f.testes.length?`<span class="pill ${st.fail?"p-crit":"p-ok"}">${st.ok}/${f.testes.length} · ${pct(st.cob)} cob.</span>`:'<span class="xs muted">—</span>'}</td><td class="num">${nc}</td><td>${isPub(f)?`<button class="btn sm" data-act="lk-abrir" data-id="${f.id}" title="Copiar link ou QR Code">${ico("send",14)} ${f.link&&f.link.slug?"Link ("+(f.link.n||0)+")":"Gerar link"}</button>`:'<span class="xs muted">publique para gerar</span>'}</td><td>${ico("arrow")}</td></tr>`; }),{empty:"Nenhum instrumento neste filtro. Clique em <b>Criar passo a passo</b> para montar o primeiro em minutos."})
   + `<h3 style="margin:24px 0 12px">Modelos nativos (somente leitura)</h3><div class="grid g3">${FORMS_NATIVOS.map(f=>`<div class="card hov" data-act="go" data-r="form-${f.id}"><span class="pill p-g">${esc(f.tipo)}</span><h3 style="margin-top:8px">${esc(f.nome)}</h3><p class="xs muted" style="margin-top:4px">${f.secoes.length} seções · ${sum(f.secoes,s=>s.perguntas.length)} perguntas</p></div>`).join("")}</div>`;
 }
 
@@ -112,9 +112,11 @@ function qInput(q, v, ctx, tmp){
 }
 const respTxt = v => v==null ? "—" : Array.isArray(v) ? v.join(" › ") : typeof v==="object" ? Object.entries(v).map(([a,b])=>a+": "+b).join("; ") : String(v);
 
+const emptyInstHtml = (mod) => `<div class="card fade-up" style="max-width:560px;margin:24px auto;text-align:center;padding:36px 28px"><span class="grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-500" style="margin:0 auto 14px">${ico("pulse",26)}</span><h2>Nenhum diagnóstico criado ainda</h2><p class="small muted" style="margin:8px 0 20px">Para usar <b>${esc(mod)}</b>, crie seu primeiro diagnóstico com o assistente passo a passo ou importe um arquivo Word/Markdown/CSV/JSON.</p><div class="row" style="justify-content:center;gap:10px"><a class="btn primary" href="#assistente-diag">${ico("spark")} Criar passo a passo</a><a class="btn" href="#importar">${ico("doc")} Importar arquivo</a></div></div>`;
+
 /* ---------------- TEL-12 EDITOR DE REGRAS ---------------- */
 function vRegras(){
-  const f = instSel(); if (!f) return `<div class="empty">Crie um instrumento na <a href="#biblioteca">biblioteca</a>.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Editor visual de regras","Configure condições SE/ENTÃO para personalizar o fluxo do diagnóstico.","") + emptyInstHtml("Regras condicionais");
   const lock = bloqueado(f), qs = qsDe(f), V = validarRegras(f), dis = lock?"disabled":"";
   const qOpt = sel => qs.map(q=>`<option value="${q.id}" ${q.id===sel?"selected":""}>${esc((q.secNome+" · "+q.t).slice(0,70))}</option>`).join("");
   const valIn = r => { const q = qs.find(x=>x.id===r.src); if (r.op==="vazio") return `<span class="xs muted">—</span>`; const op = q ? opcoesDe(q) : [];
@@ -154,7 +156,7 @@ function vRegras(){
 
 /* ---------------- TEL-13/14 TESTES E CENÁRIOS ---------------- */
 function vTestes(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Testes automatizados e cenários","Valide regras e salvaguardas antes de publicar seu diagnóstico.","") + emptyInstHtml("Testes e cenários");
   const st = suite(f), lock = bloqueado(f);
   const rNome = id => { const i = f.regras.findIndex(r=>r.id===id); if (i<0) return '<span style="color:var(--crit)">Regra inexistente</span>'; const r = f.regras[i], q = qById(f,r.src); return `Regra ${i+1} · ${esc(((q||{}).t||"?").slice(0,34))} ${esc(opNome(r.op))} ${esc(r.val||"")}`; };
   const cen = S.cenRes || {};
@@ -176,7 +178,7 @@ function vTestes(){
 let SIM = null;
 function simCtx(){ const f = instSel(); if (!SIM || SIM.fid!==f.id) SIM = {fid:f.id, modo:"manual", resp:{}, mem:{}, tmp:{}, ts:{}}; return SIM; }
 function vSimulador(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Simulador completo","Execute o diagnóstico como um respondente antes de publicar.","") + emptyInstHtml("Simulador");
   const C = simCtx(), m = motor(f, C.resp), qs = qsDe(f), q = m.atual ? qs.find(x=>x.id===m.atual) : null;
   m.trace.forEach(t => { const k = t.regra+t.q; if (!C.ts[k]) C.ts[k] = new Date().toLocaleTimeString("pt-BR"); });
   const avaliadas = new Set(m.trace.map(t=>t.regra)), acion = m.trace.filter(t=>t.res);
@@ -218,7 +220,7 @@ function autoResp(q, modo){
 
 /* ---------------- TEL-10 VERSÕES ---------------- */
 function vVersoes(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Controle de versões","Histórico imutável de versões publicadas com hash SHA-256.","") + emptyInstHtml("Controle de versões");
   const V = f.versoes.slice().sort((a,b)=>b.v-a.v);
   const A = V.find(v=>v.v===+STU.cmpA), B = V.find(v=>v.v===+STU.cmpB);
   return head("Diagnósticos","Controle de versões","Rascunho → Publicada (snapshot congelado com hash SHA-256) → Arquivada. Restaure versões antigas como novo rascunho e compare alterações.",
