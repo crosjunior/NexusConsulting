@@ -321,12 +321,15 @@
       if (Array.isArray(d.instruments) && d.instruments.length){
         const insts = d.instruments.map(i => prepInst({
           id: i.id, dbId: i.id, nome: i.nome, metodologia: i.metodologia || "custom",
-          tipo: i.tipo || "Diagnóstico", desc: i.descricao || "", objetivo: i.objetivo || "",
+          tipo: i.tipo || "Diagnóstico", desc: i.descricao || "", descricao: i.descricao || "", objetivo: i.objetivo || "",
           versao: i.versao || 1, status: INST_ST_R[i.status] || "Rascunho",
           tempoMin: i.tempo_minutos || 0, tempo: i.tempo_estimado || (i.tempo_minutos ? i.tempo_minutos + " min" : "sem tempo definido"),
-          dtInicio: dateOrNull(i.data_inicio) || "", dtLimite: dateOrNull(i.data_limite) || "",
+          dtInicio: dateOrNull(i.data_inicio) || "", dataIni: dateOrNull(i.data_inicio) || "",
+          dtLimite: dateOrNull(i.data_limite) || "", dataFim: dateOrNull(i.data_limite) || "",
           ident: i.identificacao || undefined, anon: i.anonimo !== false,
-          resExibir: !!i.resultado_exibir, resEmail: !!i.resultado_email, msgFim: i.mensagem_final || "",
+          resExibir: !!i.resultado_exibir, resEmail: !!i.resultado_email,
+          resultado: {exibir: !!i.resultado_exibir, email: !!i.resultado_email},
+          msgFim: i.mensagem_final || "", msgFinal: i.mensagem_final || "",
           secoes: Array.isArray(i.secoes) ? i.secoes : [],
           regras: Array.isArray(i.regras) ? i.regras : [],
           testes: Array.isArray(i.testes) ? i.testes : [],
@@ -848,14 +851,18 @@
       if (!this.hasV2) return null;
       const payload = {
         id: isUuid(f.dbId || f.id) ? (f.dbId || f.id) : null,
-        nome: f.nome, descricao: f.desc || "", objetivo: f.objetivo || "",
+        nome: f.nome, descricao: f.descricao != null ? f.descricao : (f.desc || ""), objetivo: f.objetivo || "",
         tipo: f.tipo || "Diagnóstico", metodologia: f.metodologia || "custom",
         versao: Number(f.versao || 1), status: INST_ST[f.status] || "rascunho",
         tempo_minutos: Number(f.tempoMin || 0),
-        data_inicio: dateOrNull(f.dtInicio), data_limite: dateOrNull(f.dtLimite),
+        data_inicio: dateOrNull(f.dataIni != null ? f.dataIni : f.dtInicio),
+        data_limite: dateOrNull(f.dataFim != null ? f.dataFim : f.dtLimite),
         identificacao: f.ident || {modo: f.anon ? "anonimo" : "identificado", campos: []},
-        anonimo: f.anon !== false, resultado_exibir: !!f.resExibir, resultado_email: !!f.resEmail,
-        mensagem_final: f.msgFim || "", secoes: f.secoes || [], regras: f.regras || [], testes: f.testes || []
+        anonimo: f.anon !== false,
+        resultado_exibir: !!(f.resultado ? f.resultado.exibir : f.resExibir),
+        resultado_email: !!(f.resultado ? f.resultado.email : f.resEmail),
+        mensagem_final: f.msgFinal != null ? f.msgFinal : (f.msgFim || ""),
+        secoes: f.secoes || [], regras: f.regras || [], testes: f.testes || []
       };
       try {
         const {data, error} = await SB.client.rpc("nx_save_instrument_full", {p_payload: payload});

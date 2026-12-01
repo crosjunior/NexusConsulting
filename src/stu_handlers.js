@@ -10,7 +10,7 @@ MENU.push(
   {n:"Comercial",i:"building",sub:[["clientes","Clientes"],["crm","CRM e Funil"],["catalogo","Serviços"]]},
   {n:"Contratos",i:"file",sub:[["contratos","Contratos"],["financeiro","Financeiro"]]},
   {n:"Projetos",i:"kanban",sub:[["projetos","Projetos"],["agenda","Agenda e Horas"]]},
-  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Biblioteca"],["importar","Importar"],["builder","Builder"],["regras","Regras"],["testes","Testes e cenários"],["simulador","Simulador"],["versoes","Versões"],["campanhas","Campanhas"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
+  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Novo Diagnóstico"],["campanhas","Campanhas"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
   {n:"Pessoas",i:"users",sub:[["avaliacoes","Avaliação 180/360"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]},
   {n:"Conformidade",i:"shield",sub:[["nr01","NR-01 e Clima"],["conformidade","Controles"],["planos","Planos de ação"],["notificacoes","Notificações"]]}
  ]],
@@ -30,7 +30,7 @@ function navBadge(n){
   if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length;
   return 0;
 }
-Object.assign(ALIAS, {form:"builder", camp:"campanhas", res:"resultados", r:"campanhas"});
+Object.assign(ALIAS, {form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
 Object.assign(ROUTES, {
   formularios:vBiblioteca, biblioteca:vBiblioteca, builder:()=>{ const f = instSel(); return f ? vForm(f.id) : vBiblioteca(); },
   regras:vRegras, testes:vTestes, simulador:vSimulador, versoes:vVersoes,
@@ -110,12 +110,11 @@ Object.assign(HANDLERS, {
  "lib-det": el => { const m = metodById(el.dataset.m); modal(`<div class="row between"><h2>${esc(m.nome)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small" style="margin:8px 0 14px">${esc(m.escopo)}</p>
    <div class="grid g2"><div><b class="xs muted">MÓDULOS</b><ul class="small" style="margin:6px 0 0 18px">${m.mod.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div><div><b class="xs muted">KPIs</b><ul class="small" style="margin:6px 0 0 18px">${m.kpi.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div></div>
    <div class="card flat small" style="margin-top:14px;border-color:var(--warn)"><b>Limitações e condição de uso</b><p class="xs" style="margin-top:4px">${esc(m.lim)}</p><p class="xs muted" style="margin-top:4px">Licença: ${esc(m.lic)}</p></div>
-   <div class="row between" style="margin-top:16px"><button class="btn" data-act="close">Fechar</button>${can("editar")?`<button class="btn primary" data-act="lib-usar" data-m="${m.id}">Usar este diagnóstico</button>`:""}</div>`, true); },
+   <div class="row between" style="margin-top:16px"><button class="btn" data-act="close">Fechar</button>${can("editar")?`<button class="btn primary" data-act="lib-usar" data-m="${m.id}">Usar este modelo</button>`:""}</div>`, true); },
  "lib-usar": el => { if (!can("editar")){ toast("Seu perfil não pode criar diagnósticos"); return; } const m = metodById(el.dataset.m);
-   openForm(`Novo diagnóstico · ${m.nome}`,[{k:"nome",l:"Nome do instrumento",req:1,full:1},{k:"tempo",l:"Tempo estimado"},{k:"anon",l:"Anônimo (token individual, k mínimo)",t:"check"}],{nome:m.id==="branco"?"Novo instrumento":m.nome+" — "+(cliNome(S.clienteSel)!=="—"?cliNome(S.clienteSel):"novo"),tempo:"10 min",anon:["nr01","clima"].includes(m.id)},v=>{
-     const b = m.build(); const f = prepInst({id:uid("f_"),nome:v.nome,tipo:m.nome,metodologia:m.id,versao:1,status:"Rascunho",tempo:v.tempo,anon:v.anon,secoes:b.secoes,regras:b.regras,testes:[],versoes:[]});
-     S.formularios.push(f); S.stuSel = f.id; STU.q = null; logX("Criou diagnóstico a partir da biblioteca","Instrumento",f.nome,"",m.nome+" · rascunho v1"); if (typeof DB!=="undefined" && DB.saveInstrument) DB.saveInstrument(f); setTimeout(()=>go("form-"+f.id),50); }); },
- "criar-diag": () => modal(`<div class="row between"><h2>Criar</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><div class="grid g2">${[["go-close","assistente-diag","spark","Diagnóstico passo a passo"],["go-close","biblioteca","form","Biblioteca de metodologias"],["camp-nova","","send","Campanha"],["plano-novo","","kanban","Plano de ação"],["ctl-novo","","shield","Controle de conformidade"]].map(([a,r,i,l])=>`<button class="card flat hov row nowrap" style="cursor:pointer;gap:12px" data-act="${a}" ${r?`data-r="${r}"`:""}><span class="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">${ico(i,18)}</span><b class="small">${l}</b></button>`).join("")}</div>`),
+   const b = m.build(); const f = prepInst({id:uid("f_"),nome:m.id==="branco"?"Novo diagnóstico":m.nome+" — "+(cliNome(S.clienteSel)!=="—"?cliNome(S.clienteSel):"novo"),descricao:"",tempoMin:10,tipo:m.nome,metodologia:m.id,versao:1,status:"Rascunho",anon:["nr01","clima"].includes(m.id),secoes:b.secoes,regras:b.regras,testes:[],versoes:[]});
+   S.formularios.push(f); S.stuSel = f.id; STU.q = null; logX("Criou diagnóstico a partir do modelo","Instrumento",f.nome,"",m.nome+" · rascunho v1"); if (typeof DB!=="undefined" && DB.saveInstrument) DB.saveInstrument(f); closeModal(); save(); setTimeout(()=>go("form-"+f.id),30); },
+ "criar-diag": () => modal(`<div class="row between"><h2>Criar</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><div class="grid g2">${[["go-close","biblioteca","form","Novo Diagnóstico"],["go-close","assistente","spark","Assistente passo a passo"],["camp-nova","","send","Campanha"],["plano-novo","","kanban","Plano de ação"],["ctl-novo","","shield","Controle de conformidade"]].map(([a,r,i,l])=>`<button class="card flat hov row nowrap" style="cursor:pointer;gap:12px" data-act="${a}" ${r?`data-r="${r}"`:""}><span class="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">${ico(i,18)}</span><b class="small">${l}</b></button>`).join("")}</div>`),
  "go-close": el => { closeModal(); go(el.dataset.r); },
  "stu-abrir": el => { S.stuSel = el.dataset.id; go(el.dataset.r); },
  /* builder */

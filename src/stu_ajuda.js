@@ -44,14 +44,14 @@ const TOURS = [
   {r:"assistente-diag", t:"Etapa 3 · Privacidade e regras", d:"Escolha participação anônima (com k-anonimato) ou identificada, configure campos e teste o fluxo antes de publicar."},
   {r:"assistente-diag", t:"Etapa 4 · Publicar e compartilhar", d:"Com um clique você salva no banco, congela a versão (SHA-256) e gera o link público e o QR Code pronto para imprimir."},
   {r:"relatorios", t:"Etapa 5 · Gerar relatório guiado", d:"No assistente de relatórios, escolha o diagnóstico (link público ou campanha), personalize as seções e salve no histórico do banco ou exporte em PDF/HTML/CSV."}]},
- {id:"diag-novo", area:"Diagnósticos", t:"Criar um diagnóstico", d:"Biblioteca de metodologias, novo diagnóstico e detalhes.", i:"pulse", passos:[
-  {r:"biblioteca", t:"Biblioteca de diagnósticos", d:"Metodologias prontas (clima, NR-01, 360°, T&D, competências) e os instrumentos da sua empresa."},
-  {r:"biblioteca", s:tsel("lib-usar"), t:"Usar uma metodologia", d:"Clique em Usar para criar um diagnóstico a partir do modelo. Informe nome, descrição e tempo de preenchimento em minutos (0 = sem tempo)."},
+ {id:"diag-novo", area:"Diagnósticos", t:"Criar um diagnóstico", d:"Tela Novo Diagnóstico, modelos prontos e importação.", i:"pulse", passos:[
+  {r:"biblioteca", t:"Novo Diagnóstico", d:"Modelos prontos (clima, NR-01, 360°, T&D, competências) e os instrumentos da sua empresa."},
+  {r:"biblioteca", s:tsel("lib-usar"), t:"Usar este modelo", d:"Clique em Usar este modelo para ir direto à tela de criação, já com nome, descrição e tempo abertos para edição."},
   {r:"biblioteca", s:tsel("imp-abrir"), t:"Ou importe o seu", d:"Já tem o instrumento em Word, Markdown, CSV ou JSON? Use Importar diagnóstico."},
   {r:"biblioteca", s:"table", t:"Instrumentos do workspace", d:"Lista com status (rascunho, publicado, arquivado), perguntas, regras, testes, campanhas e link público. Clique para abrir no builder."}]},
- {id:"builder", area:"Diagnósticos", t:"Montar perguntas e configurar", d:"Builder, detalhes, participação e identificação.", i:"form", passos:[
+ {id:"builder", area:"Diagnósticos", t:"Montar perguntas e configurar", d:"Edição aberta de título, descrição, período, participação e perguntas.", i:"form", passos:[
   {r:"builder", s:"#stuSel", t:"Escolha o instrumento", d:"Selecione qual diagnóstico editar. As abas ao lado levam a Regras, Testes, Simulador e Versões."},
-  {r:"builder", s:tsel("cfg-editar"), t:"Detalhes do diagnóstico", d:"Nome, descrição, tempo, período (data inicial e limite), objetivo, resultado ao respondente e mensagem final."},
+  {r:"builder", s:'[data-cfg-in="nome"]', t:"Detalhes abertos para edição", d:"Edite diretamente na tela o título, a descrição, o tempo, as datas De/Até com calendário, as chaves de resultado e use o lápis na Mensagem final."},
   {r:"builder", s:`${tsel("cfg-modo")}[data-v="identificado"]`, t:"Participação", d:"Escolha Anônimo ou Exigir identificação. Com identificação, ative os campos (telefone, cargo, empresa…) e marque os obrigatórios. Nome e e-mail são sempre obrigatórios."},
   {r:"builder", s:tsel("cfg-campo-novo"), t:"Campos personalizados", d:"Crie campos próprios: texto, número, data, telefone ou lista de opções."},
   {r:"builder", s:tsel("q-sel"), t:"Perguntas", d:"Clique numa pergunta para editar enunciado, tipo, escala, obrigatoriedade e N/A no painel de propriedades."},

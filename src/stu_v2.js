@@ -59,7 +59,7 @@ function vDashDiag(){
   const metric = (icn,l,v,b,r) => `<a href="#${r}" class="card kpi fade-up" style="text-decoration:none"><div class="ic">${ico(icn,24)}</div><div class="row between" style="align-items:flex-end"><div><span class="small muted">${l}</span><span class="v num" style="display:block">${v}</span></div>${b}</div></a>`;
   const bdg = (t,c) => `<span class="pill ${c}">${t}</span>`;
   return head("Painel","Diagnósticos e conformidade",`${ativas.length} campanha(s) em coleta, ${abertas.length} ação(ões) abertas e prontidão de ${pct(pr)}.`,
-    `<button class="btn" data-act="go" data-r="biblioteca">${ico("form")} Biblioteca</button>${can("editar")?`<button class="btn primary" data-act="criar-diag">${ico("plus")} Criar</button>`:""}`)
+    `<button class="btn" data-act="go" data-r="biblioteca">${ico("form")} Novo Diagnóstico</button>${can("editar")?`<button class="btn primary" data-act="criar-diag">${ico("plus")} Criar</button>`:""}`)
   + `<div class="grid g3" style="margin-bottom:24px">
      ${metric("form","Instrumentos publicados",pubs,bdg(S.formularios.length-pubs+" rascunho(s)","p-acc"),"biblioteca")}
      ${metric("send","Campanhas ativas",ativas.length,bdg(C.filter(c=>c.status==="Rascunho"||c.status==="Revisão").length+" em preparo","p-v"),"campanhas")}

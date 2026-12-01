@@ -57,16 +57,55 @@ function qrDataUrl(txt, cel){
 /* ---------- cabeçalho e participação no builder ---------- */
 function diagCfgHtml(f){
   cfgDe(f);
-  const lock = cfgLock(f), anon = f.ident.modo === "anonimo";
-  const info = (l, v, i) => `<div class="cfg-info"><span class="xs muted row nowrap" style="gap:6px">${ico(i,13)}${l}</span><div class="small b" style="margin-top:3px">${v}</div></div>`;
+  const lock = cfgLock(f), anon = f.ident.modo === "anonimo", dis = lock ? "disabled" : "";
   const header = `<div class="card fade-up" style="margin-bottom:16px">
    <div class="row between" style="gap:14px;align-items:flex-start">
-    <div style="min-width:0;flex:1"><div class="row" style="gap:8px"><span class="pill p-acc">${esc(f.tipo||"Diagnóstico")}</span>${stPill(f)}<span class="pill ${anon?"p-mut":"p-g"}">${anon?"Anônimo":"Exige identificação"}</span>${f.link&&f.link.slug?`<span class="pill ${f.link.ativo===false?"p-mut":"p-ok"}">${ico("send",12)} Link ${f.link.ativo===false?"desativado":"ativo"}</span>`:""}</div>
-     <h2 style="margin:10px 0 4px">${esc(f.nome)}</h2><p class="small ${f.descricao?"":"muted"}" style="max-width:880px">${esc(f.descricao||"Sem descrição. Use Editar detalhes para informar o contexto do diagnóstico.")}</p></div>
-    <div class="row nowrap" style="gap:8px">${lock?"":`<button class="btn" data-act="cfg-editar" data-id="${f.id}">${ico("edit")} Editar detalhes</button>`}${isPub(f)?`<button class="btn primary" data-act="lk-abrir" data-id="${f.id}">${ico("send")} Compartilhar</button>`:`<span class="xs muted" style="max-width:180px">Publique para compartilhar o link público.</span>`}</div></div>
-   <div class="cfg-grid">${info("Tempo de preenchimento", tempoTxt(f.tempoMin), "clock")}${info("Período", periodoTxt(f), "cal")}${info("Resultado ao respondente", [f.resultado.exibir?"exibir ao final":"", f.resultado.email&&!anon?"enviar por e-mail":""].filter(Boolean).join(" · ")||"não exibir", "chart")}${info("Mensagem final", f.msgFinal?"personalizada":"padrão", "check")}</div>
-   ${f.objetivo?`<div class="cfg-obj"><span class="xs muted">Objetivo do preenchimento</span><p class="small" style="margin-top:3px">${esc(f.objetivo)}</p></div>`:""}</div>`;
-  const dis = lock ? "disabled" : "";
+    <div style="min-width:0;flex:1">
+     <div class="row" style="gap:8px;margin-bottom:8px"><span class="pill p-acc">${esc(f.tipo||"Diagnóstico")}</span>${stPill(f)}<span class="pill ${anon?"p-mut":"p-g"}">${anon?"Anônimo":"Exige identificação"}</span>${f.link&&f.link.slug?`<span class="pill ${f.link.ativo===false?"p-mut":"p-ok"}">${ico("send",12)} Link ${f.link.ativo===false?"desativado":"ativo"}</span>`:""}</div>
+     ${lock
+       ? `<h2 style="margin:4px 0 4px">${esc(f.nome)}</h2><p class="small ${f.descricao?"":"muted"}" style="max-width:880px">${esc(f.descricao||"Edite a descrição do diagnóstico.")}</p>`
+       : `<input type="text" class="cfg-title-in" data-cfg-in="nome" data-f="${f.id}" value="${esc(f.nome)}" placeholder="Título do diagnóstico" aria-label="Título do diagnóstico">
+          <textarea class="cfg-desc-in" data-cfg-in="descricao" data-f="${f.id}" rows="2" placeholder="Edite a descrição do diagnóstico." aria-label="Descrição do diagnóstico">${esc(f.descricao||"")}</textarea>`}
+    </div>
+    <div class="row nowrap" style="gap:8px;flex-none">
+     ${isPub(f)?`<button class="btn primary" data-act="lk-abrir" data-id="${f.id}">${ico("send")} Compartilhar</button>`:`<span class="xs muted" style="max-width:170px;text-align:right">Publique para compartilhar o link público.</span>`}
+    </div>
+   </div>
+   <div class="cfg-grid">
+    <div class="cfg-info">
+     <span class="xs muted row nowrap" style="gap:6px">${ico("clock",13)}Tempo de preenchimento</span>
+     <div class="cfg-stp" style="margin-top:6px">
+      <button type="button" data-act="cfg-stp" data-f="${f.id}" data-d="-1" ${dis} aria-label="Diminuir tempo">−</button>
+      <input type="text" inputmode="numeric" pattern="[0-9]*" data-cfg-in="tempoMin" data-num="1" data-f="${f.id}" value="${+f.tempoMin||0}" ${dis} aria-label="Tempo em minutos">
+      <button type="button" data-act="cfg-stp" data-f="${f.id}" data-d="1" ${dis} aria-label="Aumentar tempo">+</button>
+      <span class="xs muted">min</span>
+     </div>
+     <div class="xs muted" style="margin-top:3px">0 = sem tempo definido</div>
+    </div>
+    <div class="cfg-info">
+     <span class="xs muted row nowrap" style="gap:6px">${ico("cal",13)}Período de preenchimento</span>
+     <div class="cfg-dates" style="margin-top:6px">
+      <label class="cfg-date-row"><span class="xs muted">De:</span><input type="date" data-cfg-in="dataIni" data-f="${f.id}" value="${esc(f.dataIni||"")}" ${dis} aria-label="Data inicial"></label>
+      <label class="cfg-date-row"><span class="xs muted">Até:</span><input type="date" data-cfg-in="dataFim" data-f="${f.id}" value="${esc(f.dataFim||"")}" ${dis} aria-label="Data limite"></label>
+     </div>
+    </div>
+    <div class="cfg-info">
+     <span class="xs muted row nowrap" style="gap:6px">${ico("chart",13)}Resultado ao respondente</span>
+     <div class="stack" style="gap:7px;margin-top:7px">
+      <label class="row nowrap xs" style="gap:8px;cursor:${lock?"not-allowed":"pointer"}"><span class="sw"><input type="checkbox" data-cfg-sw="exibir" data-f="${f.id}" ${f.resultado.exibir?"checked":""} ${dis}><span></span></span> Exibir ao concluir</label>
+      <label class="row nowrap xs" style="gap:8px;cursor:${lock||anon?"not-allowed":"pointer"}"><span class="sw"><input type="checkbox" data-cfg-sw="email" data-f="${f.id}" ${f.resultado.email&&!anon?"checked":""} ${dis||anon?"disabled":""}><span></span></span> Enviar por e-mail${anon?' <span class="muted">(ident.)</span>':""}</label>
+     </div>
+    </div>
+    <div class="cfg-info">
+     <div class="row between" style="gap:6px">
+      <span class="xs muted row nowrap" style="gap:6px">${ico("check",13)}Mensagem final</span>
+      ${lock?"":`<button type="button" class="btn sm ghost cfg-pencil" data-act="cfg-msg-edit" data-id="${f.id}" title="Editar mensagem final" aria-label="Editar mensagem final">${ico("edit",14)}</button>`}
+     </div>
+     <div class="small ${f.msgFinal?"b":"muted"}" style="margin-top:6px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(f.msgFinal||"Padrão")}</div>
+     ${f.msgFinal?"":`<div class="xs muted" style="margin-top:2px">Clique no lápis para personalizar</div>`}
+    </div>
+   </div>
+   ${f.objetivo?`<div class="cfg-obj"><div class="row between"><span class="xs muted">Objetivo do preenchimento</span>${lock?"":`<button type="button" class="btn sm ghost cfg-pencil" data-act="cfg-editar" data-id="${f.id}" title="Editar objetivo e detalhes" aria-label="Editar detalhes">${ico("edit",13)}</button>`}</div><p class="small" style="margin-top:3px">${esc(f.objetivo)}</p></div>`:""}</div>`;
   const linhas = f.ident.campos.map(c => { const fixo = CAMPOS_FIXOS.includes(c.k);
     return `<tr><td class="small b">${esc(c.l)}${fixo?' <span class="tag">padrão</span>':""}${c.custom?' <span class="tag">personalizado</span>':""}${c.t==="select"&&(c.opcoes||[]).length?`<div class="xs muted">${esc(c.opcoes.join(" · "))}</div>`:""}</td><td class="small muted">${esc((TIPOS_CAMPO.find(t=>t[0]===c.t)||[0,"Texto"])[1])}</td>
      <td><label class="sw" title="Solicitar este campo"><input type="checkbox" data-cfg="ativo" data-f="${f.id}" data-k="${c.k}" ${c.ativo?"checked":""} ${fixo||lock?"disabled":""}><span></span></label></td>
@@ -85,25 +124,33 @@ function diagCfgHtml(f){
 const stepperHtml = (id, v) => `<div class="stepper"><button type="button" data-act="stp" data-t="${id}" data-d="-1" aria-label="Diminuir">−</button><input id="${id}" type="text" inputmode="numeric" pattern="[0-9]*" value="${+v||0}" aria-label="Minutos" data-num="1"><button type="button" data-act="stp" data-t="${id}" data-d="1" aria-label="Aumentar">+</button><span class="small muted">minutos</span></div>`;
 const numVal = id => { const n = parseInt(($("#"+id)||{}).value, 10); return isNaN(n) || n < 0 ? 0 : Math.min(n, 999); };
 
-/* ---------- modais ---------- */
-function modalNovoDiag(m){
-  const nome = m.id==="branco" ? "Novo instrumento" : m.nome + " — " + (cliNome(S.clienteSel)!=="—" ? cliNome(S.clienteSel) : "novo");
+/* ---------- criação direta a partir de modelo (sem modal intermediário) ---------- */
+function criarDiagDeModelo(m){
+  if (!m) return;
+  const nome = m.id==="branco" ? "Novo diagnóstico" : m.nome + " — " + (cliNome(S.clienteSel)!=="—" ? cliNome(S.clienteSel) : "novo");
+  const b = m.build();
+  const f = prepInst({id:uid("f_"), nome, descricao:"", tempoMin:10, tipo:m.nome, metodologia:m.id, versao:1, status:"Rascunho", anon:["nr01","clima"].includes(m.id), secoes:b.secoes, regras:b.regras, testes:[], versoes:[]});
+  cfgDe(f); S.formularios.push(f); S.stuSel = f.id; STU.q = null;
+  logX("Criou diagnóstico a partir do modelo","Instrumento",f.nome,"",m.nome+" · rascunho v1");
+  if (typeof DB!=="undefined" && DB.saveInstrument) DB.saveInstrument(f);
+  closeModal(); save();
+  setTimeout(()=>{ go("form-"+f.id); setTimeout(()=>{ const inp = document.querySelector('[data-cfg-in="nome"]'); if (inp){ inp.focus(); inp.select(); } }, 60); }, 30);
+}
+function modalMsgFinal(f){
+  cfgDe(f);
   FORM_CB = () => {
-    const v = {nome:$("#nd_nome").value.trim(), descricao:$("#nd_desc").value.trim(), tempoMin:numVal("nd_tempo")};
-    if (!v.nome){ toast("Preencha: Nome do instrumento"); $("#nd_nome").focus(); return; }
-    const b = m.build();
-    const f = prepInst({id:uid("f_"), nome:v.nome, descricao:v.descricao, tempoMin:v.tempoMin, tipo:m.nome, metodologia:m.id, versao:1, status:"Rascunho", anon:["nr01","clima"].includes(m.id), secoes:b.secoes, regras:b.regras, testes:[], versoes:[]});
-    cfgDe(f); S.formularios.push(f); S.stuSel = f.id; STU.q = null;
-    logX("Criou diagnóstico a partir da biblioteca","Instrumento",f.nome,"",m.nome+" · rascunho v1");
-    closeModal(); save(); setTimeout(()=>go("form-"+f.id), 50);
+    f.msgFinal = ($("#cf_msg_only")||{}).value ? $("#cf_msg_only").value.trim() : "";
+    f.msgFim = f.msgFinal;
+    if ($("#cf_obj_only")) f.objetivo = $("#cf_obj_only").value.trim();
+    logX("Editou mensagem final do diagnóstico","Instrumento",f.nome);
+    if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f);
+    closeModal(); save(); render(true); linkSync(f);
   };
-  modal(`<div class="row between"><h2>Novo diagnóstico · ${esc(m.nome)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  modal(`<div class="row between"><h2>Mensagem final</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
    <form id="genForm" class="stack"><div class="fgrid">
-    <div class="field full"><label for="nd_nome">Nome do instrumento *</label><input id="nd_nome" value="${esc(nome)}" required></div>
-    <div class="field full"><label for="nd_desc">Descrição <span class="muted">(opcional)</span></label><textarea id="nd_desc" placeholder="Contexto, público e o que será avaliado"></textarea></div>
-    <div class="field full"><label for="nd_tempo">Tempo para preenchimento</label>${stepperHtml("nd_tempo", 10)}<span class="xs muted">Use 0 para não definir tempo.</span></div></div>
-    <p class="xs muted">Participação (anônima ou com identificação), período, resultado e mensagem final são configurados na tela do diagnóstico.</p>
-    <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">Criar diagnóstico</button></div></div></form>`);
+    <div class="field full"><label for="cf_msg_only">Mensagem exibida ao concluir o diagnóstico</label><textarea id="cf_msg_only" style="min-height:110px" placeholder="${esc(MSG_FINAL_PADRAO)}">${esc(f.msgFinal||"")}</textarea><span class="xs muted">Deixe em branco para exibir a mensagem padrão.</span></div>
+    <div class="field full"><label for="cf_obj_only">Objetivo do preenchimento <span class="muted">(opcional)</span></label><textarea id="cf_obj_only" style="min-height:68px" placeholder="Explique ao respondente por que a participação é importante">${esc(f.objetivo||"")}</textarea></div></div>
+    <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div></form>`);
 }
 function modalDetalhes(f){
   cfgDe(f); const anon = f.ident.modo === "anonimo";
@@ -116,12 +163,13 @@ function modalDetalhes(f){
       resultado:{exibir:$("#cf_rexib").checked, email:!anon && $("#cf_rmail").checked}});
     if ($("#cf_tipo")) f.tipo = $("#cf_tipo").value.trim() || f.tipo;
     cfgDe(f); logX("Editou detalhes do diagnóstico","Instrumento",f.nome,antes,JSON.stringify({nome:f.nome, tempo:f.tempoMin, ini:f.dataIni, fim:f.dataFim}));
+    if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f);
     closeModal(); save(); render(true); linkSync(f);
   };
   modal(`<div class="row between"><h2>Detalhes do diagnóstico</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
    <form id="genForm" class="stack"><div class="fgrid">
     <div class="field full"><label for="cf_nome">Nome *</label><input id="cf_nome" value="${esc(f.nome)}" required></div>
-    <div class="field full"><label for="cf_desc">Descrição <span class="muted">(opcional)</span></label><textarea id="cf_desc" placeholder="Aparece no topo da página pública">${esc(f.descricao||"")}</textarea></div>
+    <div class="field full"><label for="cf_desc">Descrição <span class="muted">(opcional)</span></label><textarea id="cf_desc" placeholder="Edite a descrição do diagnóstico.">${esc(f.descricao||"")}</textarea></div>
     <div class="field"><label for="cf_tipo">Metodologia / tipo</label><input id="cf_tipo" value="${esc(f.tipo||"")}"></div>
     <div class="field"><label for="cf_tempo">Tempo para preenchimento</label>${stepperHtml("cf_tempo", f.tempoMin)}<span class="xs muted">0 = sem tempo definido</span></div>
     <div class="field"><label for="cf_ini">Data inicial</label><input id="cf_ini" type="date" value="${esc(f.dataIni||"")}"></div>
@@ -188,14 +236,30 @@ let RESP_CSV = null;
 
 /* ---------- ações ---------- */
 const fCfg = id => S.formularios.find(x=>x.id===id) || FORMS_NATIVOS.find(x=>x.id===id);
+let _cfgSyncT = null;
+function cfgSaveLive(f, syncLink){
+  cfgDe(f);
+  if (typeof marcaSalvando === "function") marcaSalvando(); else save();
+  if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f);
+  if (syncLink){ clearTimeout(_cfgSyncT); _cfgSyncT = setTimeout(()=>linkSync(f), 900); }
+}
 Object.assign(HANDLERS, {
- "lib-usar": el => { if (!can("editar")){ toast("Seu perfil não pode criar diagnósticos"); return; } modalNovoDiag(metodById(el.dataset.m)); },
+ "lib-usar": el => { if (!can("editar")){ toast("Seu perfil não pode criar diagnósticos"); return; } criarDiagDeModelo(metodById(el.dataset.m)); },
  "inst-props": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; modalDetalhes(f); },
  "cfg-editar": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; modalDetalhes(f); },
+ "cfg-msg-edit": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; modalMsgFinal(f); },
+ "cfg-stp": el => {
+   const f = fCfg(el.dataset.f); if (!f || cfgLock(f)) return;
+   const inp = document.querySelector(`[data-cfg-in="tempoMin"][data-f="${f.id}"]`);
+   const cur = inp ? (parseInt(inp.value, 10) || 0) : (+f.tempoMin || 0);
+   const n = Math.max(0, Math.min(999, cur + (+el.dataset.d || 0)));
+   f.tempoMin = n; if (inp) inp.value = n;
+   cfgSaveLive(f, true);
+ },
  "cfg-modo": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; cfgDe(f); const a = f.ident.modo; if (a===el.dataset.v) return; f.ident.modo = el.dataset.v; if (f.ident.modo==="anonimo") f.resultado.email = false; cfgDe(f);
-   logX("Alterou participação do diagnóstico","Instrumento",f.nome,a,f.ident.modo); save(); render(true); linkSync(f); },
+   logX("Alterou participação do diagnóstico","Instrumento",f.nome,a,f.ident.modo); if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f); save(); render(true); linkSync(f); },
  "cfg-campo-novo": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; cfgDe(f); modalCampo(f); },
- "cfg-campo-rm": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===el.dataset.k); f.ident.campos = f.ident.campos.filter(x=>x.k!==el.dataset.k); logX("Removeu campo de identificação","Instrumento",f.nome,c?c.l:"",""); save(); render(true); linkSync(f); },
+ "cfg-campo-rm": el => { const f = fCfg(el.dataset.id); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===el.dataset.k); f.ident.campos = f.ident.campos.filter(x=>x.k!==el.dataset.k); logX("Removeu campo de identificação","Instrumento",f.nome,c?c.l:"",""); if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f); save(); render(true); linkSync(f); },
  "stp": el => { const i = $("#"+el.dataset.t); if (!i) return; const n = Math.max(0, Math.min(999, (parseInt(i.value,10)||0) + +el.dataset.d)); i.value = n; },
  "lk-abrir": el => { const f = fCfg(el.dataset.id); if (f) modalCompartilhar(f); },
  "lk-copiar": el => copiar(el.dataset.v),
@@ -211,8 +275,26 @@ Object.assign(HANDLERS, {
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.dataset && ev.target.dataset.select) ev.target.select(); });
 document.addEventListener("change", ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.cfgSw){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return;
+    cfgDe(f);
+    if (t.dataset.cfgSw === "exibir") f.resultado.exibir = t.checked;
+    if (t.dataset.cfgSw === "email") f.resultado.email = f.ident.modo === "identificado" && t.checked;
+    f.resExibir = f.resultado.exibir; f.resEmail = f.resultado.email;
+    logX("Alterou resultado ao respondente","Instrumento",f.nome);
+    cfgSaveLive(f, true); return;
+  }
+  if (t.dataset && (t.dataset.cfgIn === "dataIni" || t.dataset.cfgIn === "dataFim")){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return;
+    const k = t.dataset.cfgIn, other = k === "dataIni" ? f.dataFim : f.dataIni;
+    if (k === "dataFim" && t.value && other && t.value < other){ toast("A data final deve ser igual ou posterior à data inicial"); t.value = f.dataFim || ""; return; }
+    if (k === "dataIni" && t.value && other && other < t.value){ toast("A data inicial deve ser anterior ou igual à data final"); t.value = f.dataIni || ""; return; }
+    f[k] = t.value;
+    if (k === "dataIni") f.dtInicio = t.value; else f.dtLimite = t.value;
+    cfgSaveLive(f, true); return;
+  }
   if (t.dataset && t.dataset.cfg){ const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===t.dataset.k); if (!c || CAMPOS_FIXOS.includes(c.k)) return;
-    c[t.dataset.cfg] = t.checked; if (t.dataset.cfg==="ativo" && !t.checked) c.obrig = false; logX("Alterou campo de identificação","Instrumento",f.nome+" · "+c.l,"",(c.ativo?"solicitado":"não solicitado")+(c.obrig?" · obrigatório":"")); save(); render(true); linkSync(f); }
+    c[t.dataset.cfg] = t.checked; if (t.dataset.cfg==="ativo" && !t.checked) c.obrig = false; logX("Alterou campo de identificação","Instrumento",f.nome+" · "+c.l,"",(c.ativo?"solicitado":"não solicitado")+(c.obrig?" · obrigatório":"")); if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f); save(); render(true); linkSync(f); }
   if (t.dataset && t.dataset.lk==="ativo"){ const f = fCfg(t.dataset.f); if (!f || !f.link) return; f.link.ativo = t.checked; save();
     if (f.link.db && SB.ok) SB.client.from("public_links").update({ativo:t.checked, updated_at:new Date().toISOString()}).eq("id", f.link.id).then(({error}) => toast(error ? "Não foi possível alterar: " + error.message : t.checked ? "Link ativado" : "Link desativado"));
     else toast(t.checked ? "Link ativado" : "Link desativado");
@@ -221,11 +303,33 @@ document.addEventListener("change", ev => {
 document.addEventListener("input", ev => {
   const t = ev.target;
   if (t.dataset && t.dataset.num){ const v = t.value.replace(/\D+/g,"").slice(0,3); if (v !== t.value) t.value = v; }
+  if (t.dataset && t.dataset.cfgIn){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return;
+    const k = t.dataset.cfgIn;
+    if (k === "nome"){
+      f.nome = t.value;
+      const h1 = document.querySelector("#view h1"); if (h1) h1.textContent = t.value || "Sem título";
+      const opt = document.querySelector(`#stuSel option[value="${f.id}"]`); if (opt) opt.textContent = (t.value || "Sem título") + " · v" + f.versao;
+      cfgSaveLive(f, true);
+    } else if (k === "descricao"){
+      f.descricao = t.value; f.desc = t.value;
+      cfgSaveLive(f, true);
+    } else if (k === "tempoMin"){
+      f.tempoMin = Math.max(0, Math.min(999, parseInt(t.value, 10) || 0));
+      cfgSaveLive(f, true);
+    }
+    return;
+  }
   if (t.dataset && t.dataset.pid && PUB){ PUB.ident[t.dataset.pid] = t.value; t.classList.remove("inv"); }
 });
 document.addEventListener("keydown", ev => {
   const t = ev.target;
-  if (t.dataset && t.dataset.num && (ev.key==="ArrowUp"||ev.key==="ArrowDown")){ ev.preventDefault(); t.value = Math.max(0, Math.min(999, (parseInt(t.value,10)||0) + (ev.key==="ArrowUp"?1:-1))); return; }
+  if (t.dataset && t.dataset.num && (ev.key==="ArrowUp"||ev.key==="ArrowDown")){
+    ev.preventDefault();
+    t.value = Math.max(0, Math.min(999, (parseInt(t.value,10)||0) + (ev.key==="ArrowUp"?1:-1)));
+    if (t.dataset.cfgIn === "tempoMin"){ const f = fCfg(t.dataset.f); if (f && !cfgLock(f)){ f.tempoMin = +t.value||0; cfgSaveLive(f, true); } }
+    return;
+  }
   if (!isPubRoute() || !PUB || PUB.etapa!=="perguntas" || $("#modalBg").classList.contains("show")) return;
   const tag = (t.tagName||"").toLowerCase(), typing = tag==="textarea" || (tag==="input" && t.type!=="checkbox") || tag==="select";
   if (ev.key==="Enter" && !(tag==="textarea" && !ev.ctrlKey && !ev.metaKey)){ const b = $('[data-act="pub-next"]') || $('[data-act="pub-enviar"]'); if (b){ ev.preventDefault(); b.click(); } return; }
@@ -366,8 +470,25 @@ html.dark input[type=checkbox]{background:#101828;border-color:#475467} html.dar
 .seg button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:500;color:var(--muted);background:transparent;border:0;cursor:pointer}
 .seg button.on{background:#fff;color:#465fff;box-shadow:0 1px 3px rgba(16,24,40,.12)} html.dark .seg button.on{background:#1d2939;color:#9cb9ff}
 .seg button:disabled{cursor:not-allowed;opacity:.7}
-.cfg-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-@media(max-width:900px){.cfg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cfg-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+@media(max-width:1100px){.cfg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cfg-grid{grid-template-columns:1fr}}
+.cfg-title-in{width:100%;max-width:720px;font-size:20px;font-weight:700;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:10px;padding:4px 8px;margin-left:-8px;transition:border-color .15s,background .15s}
+.cfg-title-in:hover{border-color:var(--line)}
+.cfg-title-in:focus{outline:none;border-color:#465fff;background:var(--surface,#fff);box-shadow:0 0 0 3px rgba(70,95,255,.12)}
+.cfg-desc-in{width:100%;max-width:780px;font-size:13.5px;line-height:1.45;color:var(--ink-2,#475467);background:transparent;border:1px solid transparent;border-radius:10px;padding:5px 8px;margin:2px 0 0 -8px;min-height:42px;resize:vertical;transition:border-color .15s,background .15s}
+.cfg-desc-in:hover{border-color:var(--line)}
+.cfg-desc-in:focus{outline:none;border-color:#465fff;background:var(--surface,#fff);box-shadow:0 0 0 3px rgba(70,95,255,.12)}
+.cfg-stp{display:inline-flex;align-items:center;gap:5px}
+.cfg-stp button{width:30px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:16px;line-height:1;cursor:pointer;color:var(--ink)}
+.cfg-stp button:hover:not(:disabled){border-color:#465fff;color:#465fff}
+.cfg-stp input{width:56px!important;height:32px!important;padding:0 6px!important;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.cfg-dates{display:flex;flex-direction:column;gap:5px}
+.cfg-date-row{display:flex;align-items:center;gap:6px}
+.cfg-date-row span{width:26px;flex:none}
+.cfg-date-row input[type=date]{height:32px!important;padding:0 8px!important;font-size:12.5px;flex:1;min-width:0}
+.cfg-pencil{padding:4px 6px!important;min-height:0!important;height:26px!important;color:var(--muted)}
+.cfg-pencil:hover{color:#465fff}
 .cfg-obj{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--surface-2)}
 .stepper{display:inline-flex;align-items:center;gap:6px}
 .stepper button{width:38px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:18px;line-height:1;cursor:pointer;color:var(--ink)}

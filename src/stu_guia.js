@@ -319,7 +319,7 @@
 
     return head("Diagnósticos · Guia passo a passo", f ? f.nome : "Criar diagnóstico passo a passo",
       "Crie, configure privacidade, publique com QR Code e acompanhe as respostas sem precisar navegar por várias telas.",
-      `<a class="btn" href="#biblioteca">${ico("form",14)} Biblioteca</a>${f ? `<a class="btn" href="#form-${f.id}">${ico("edit",14)} Modo avançado</a>` : ""}`)
+      `<a class="btn" href="#biblioteca">${ico("form",14)} Novo Diagnóstico</a>${f ? `<a class="btn" href="#form-${f.id}">${ico("edit",14)} Modo avançado</a>` : ""}`)
     + wizStepper(WIZ.step, steps, "wiz-go")
     + body;
   }
@@ -1097,11 +1097,12 @@
     ALIAS.assistente = "assistente";
   }
 
-  /* Insere "Criar passo a passo" no topo do submenu Diagnósticos */
+  /* Insere "Assistente passo a passo" logo após "Novo Diagnóstico" no submenu Diagnósticos */
   const menuPrincipal = MENU.find(([g]) => g === "Menu");
   const diagItem = menuPrincipal && (menuPrincipal[1] || []).find(x => x.n === "Diagnósticos");
   if (diagItem && Array.isArray(diagItem.sub) && !diagItem.sub.some(x => x[0] === "assistente")){
-    diagItem.sub.unshift(["assistente", "Criar passo a passo"]);
+    const idxBib = diagItem.sub.findIndex(x => x[0] === "biblioteca");
+    diagItem.sub.splice(idxBib >= 0 ? idxBib + 1 : 0, 0, ["assistente", "Assistente passo a passo"]);
   }
 
   /* CSS limpo e responsivo para stepper, onboarding, cards selecionáveis e impressão A4 */
