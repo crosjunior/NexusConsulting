@@ -43,7 +43,7 @@ language sql stable security definer set search_path = public as $$
       or (cap = 'respostas_identificadas' and pm.respostas_identificadas)
       or (cap = 'financeiro' and pm.financeiro)
       or (cap = 'acessos' and pm.acessos)
-      or (cap = 'todos_clientes' and pm.todos_clientes)
+      or (cap = 'todos_clientes' and pr.todos_clientes)
       or (cap = 'ver_resultados' and pm.ver_resultados)
       or (cap = 'ver_relatorios' and pm.ver_relatorios)
     )
