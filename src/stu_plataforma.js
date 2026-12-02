@@ -105,7 +105,8 @@ document.addEventListener("change", ev => {
   if (t.dataset && t.dataset.plat==="emp"){ const b = $("#pn_novaBox"); if (b) b.style.display = t.value==="__nova" ? "" : "none"; if (t.value==="__nova") setTimeout(()=>$("#pn_nova").focus(), 20); }
   if (t.dataset && t.dataset.plat==="modo"){ const s = t.value==="senha"; ["#pn_senhaBox","#pn_trocarBox"].forEach(x=>{ const b = $(x); if (b) b.style.display = s ? "" : "none"; }); }
 });
-document.addEventListener("input", ev => { if (ev.target.id==="platQ"){ PLAT.q = ev.target.value; const pos = ev.target.selectionStart; render(true); const n = $("#platQ"); if (n){ n.focus(); n.setSelectionRange(pos,pos); } } });
+const _debPlatQ = debounce(() => { const el = $("#platQ"); const pos = el ? el.selectionStart : 0; render(true); const n = $("#platQ"); if (n){ n.focus(); n.setSelectionRange(pos,pos); } }, 180);
+document.addEventListener("input", ev => { if (ev.target.id==="platQ"){ PLAT.q = ev.target.value; _debPlatQ(); } });
 
 /* rota e menu (só aparece para o admin global) */
 ROUTES.plataforma = vPlataforma;

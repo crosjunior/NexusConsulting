@@ -15,25 +15,54 @@ function sbInit(){
     if (!window.supabase || !window.supabase.createClient){ SB.erro = "Biblioteca do Supabase indisponível neste ambiente"; return; }
     let storage; try { localStorage.setItem("nx_t","1"); localStorage.removeItem("nx_t"); storage = window.localStorage; } catch(e){ const m = {}; storage = {getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v;},removeItem:k=>{delete m[k];}}; }
     SB.client = window.supabase.createClient(SB_URL, SB_KEY, {auth:{persistSession:true, autoRefreshToken:true, storageKey:"nx-sb-auth", storage}});
-    SB.client.auth.getSession().then(({data}) => { if (data && data.session) sbOnLogin(data.session); }).catch(e => { SB.erro = String(e.message||e); });
-    SB.client.auth.onAuthStateChange((ev, session) => { if (ev==="SIGNED_OUT"){ SB.ok = false; SB.session = null; SB.ctx = null; SB.status = "Desconectado"; sbRefreshBadge(); if (rota()==="banco") render(true); } });
+    SB.client.auth.getSession().then(async ({data}) => {
+      if (data && data.session) await sbOnLogin(data.session);
+      else {
+        if (typeof EXIGE_LOGIN!=="undefined" && EXIGE_LOGIN && !isPubRoute()){
+          try { localStorage.removeItem(LS); } catch(e){}
+        }
+        if (typeof AUTH!=="undefined"){ AUTH.pronto = true; render(); }
+      }
+    }).catch(e => {
+      SB.erro = String(e.message||e);
+      if (typeof AUTH!=="undefined"){ AUTH.pronto = true; render(); }
+    });
+    SB.client.auth.onAuthStateChange((ev, session) => {
+      if (ev==="PASSWORD_RECOVERY" && typeof AUTH!=="undefined"){ AUTH.recuperacao = true; AUTH.pronto = true; render(); }
+      if (ev==="SIGNED_OUT"){
+        SB.ok = false; SB.session = null; SB.ctx = null; SB.status = "Desconectado";
+        if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+        sbRefreshBadge();
+        if (rota()==="banco" || (typeof EXIGE_LOGIN!=="undefined" && EXIGE_LOGIN && !isPubRoute())) render(true);
+      }
+    });
   } catch(e){ SB.erro = String(e.message||e); }
 }
 async function sbOnLogin(session){
   SB.session = session;
   try {
-    const {data, error} = await SB.client.rpc("my_context");
-    if (error) throw error;
+    let data = null;
+    if (typeof DB!=="undefined" && DB.bootstrap){
+      data = await DB.bootstrap();
+    } else {
+      const r = await SB.client.rpc("my_context");
+      if (r.error) throw r.error;
+      data = r.data;
+    }
     if (!data){ SB.erro = "Usuário sem consultoria vinculada"; SB.status = SB.erro; sbRefreshBadge(); return; }
     SB.ctx = data; SB.ok = true; SB.erro = ""; SB.status = "Conectado";
     const mapa = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
     if (mapa[data.perfil]) S.perfil = mapa[data.perfil];
     S.tenant.consultor = data.nome || S.tenant.consultor; S.tenant.nome = data.consultoria || S.tenant.nome;
-    await sbLoadTipos();
+    if (!SB.tipos) await sbLoadTipos();
     await sbPull();
     await sbFlushPendentes();
-    logX("Conectou ao Supabase","Sessão",data.email+" · "+data.consultoria);
-    save(); render(true);
+    if (typeof DB!=="undefined" && DB.loadWorkspace){
+      await DB.loadWorkspace();
+    }
+    if (typeof clearAlertasCache==="function") clearAlertasCache();
+    persistLocal();
+    render(true);
   } catch(e){ SB.ok = false; SB.erro = "Falha ao conectar: "+(e.message||e); SB.status = SB.erro; }
   sbRefreshBadge();
 }
@@ -45,18 +74,19 @@ async function sbPull(){
     if (!S.updatedAt || remoto >= (S.updatedAt||0) || S.exemplo){
       const perfil = S.perfil, tenant = S.tenant;
       S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal();
-      SB.last = new Date(data.updated_at); toast("Dados carregados do Supabase");
+      SB.last = new Date(data.updated_at);
       return;
     }
   }
-  await sbPush(true);   // primeira conexão: grava todo o workspace simulado na base
+  if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
   if (!SB.ok || !SB.client) return;
+  if (typeof can==="function" && !can("editar")) return;
   if (SB.pushing){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1500); return; }
   SB.pushing = true;
   try {
-    const {data, error} = await SB.client.rpc("save_workspace_state", {p_state:S, p_versao:"nexus-2026.11"});
+    const {data, error} = await SB.client.rpc("save_workspace_state", {p_state:S, p_versao:"nexus-2026.12"});
     if (error) throw error;
     SB.last = new Date(data || Date.now()); SB.erro = "";
   } catch(e){ SB.erro = "Falha ao gravar: "+(e.message||e); }
@@ -83,6 +113,7 @@ async function sbFlushPendentes(){
 }
 async function sbContagens(){
   if (!SB.ok) return;
+  if (typeof DB!=="undefined" && DB.loadCounts){ await DB.loadCounts(); return; }
   const T = ["clients","employees","contracts","projects","services","instruments","questions","campaigns","responses","controls","action_plans","diagnostic_types","instrument_imports","audit_events"];
   const out = {};
   await Promise.all(T.map(async t => { const {count} = await SB.client.from(t).select("*",{count:"exact",head:true}); out[t] = count; }));
@@ -93,18 +124,20 @@ async function sbContagens(){
 }
 
 /* ---------- tela: Admin › Banco de dados ---------- */
-const NOMES_T = {clients:"Clientes",employees:"Colaboradores",contracts:"Contratos",projects:"Projetos",services:"Serviços",instruments:"Instrumentos",questions:"Perguntas",campaigns:"Campanhas",responses:"Respostas",controls:"Controles",action_plans:"Planos de ação",diagnostic_types:"Tipos de diagnóstico",instrument_imports:"Importações",audit_events:"Eventos de auditoria"};
+const NOMES_T = {clients:"Clientes",employees:"Colaboradores",contracts:"Contratos",projects:"Projetos",services:"Serviços",instruments:"Instrumentos",questions:"Perguntas",campaigns:"Campanhas",responses:"Respostas (campanhas)",public_links:"Links públicos",public_responses:"Respostas (links públicos)",reports:"Relatórios salvos",controls:"Controles",action_plans:"Planos de ação",diagnostic_types:"Tipos de diagnóstico",instrument_imports:"Importações",audit_events:"Eventos de auditoria"};
 function vBanco(){
   if (SB.ok && !SB.counts) setTimeout(sbContagens, 50);
-  return head("Admin","Banco de dados (Supabase)","Login, sincronização do workspace e conferência do que está gravado no projeto NexusConsulting.",
-    SB.ok ? `<button class="btn" data-act="sb-sync">${ico("send")} Gravar agora</button><button class="btn" data-act="sb-pull">${ico("back")} Recarregar do banco</button><button class="btn danger" data-act="sb-sair">Sair</button>` : `<button class="btn primary" data-act="sb-conta">${ico("lock")} Entrar ou criar conta</button>`)
-  + `<div class="grid g3" style="margin-bottom:20px">${kpi("Conexão",SB.ok?'<span style="color:var(--ok)">Conectado</span>':'<span class="muted">Desconectado</span>',SB.ok?esc(SB.ctx.email):"faça login para gravar na base","shield",SB.ok?"ok":"")}${kpi("Consultoria",SB.ok?esc(SB.ctx.consultoria):"—",SB.ok?"perfil "+esc(SB.ctx.perfil):"tenant do Supabase","building","acc")}${kpi("Última gravação",SB.last?SB.last.toLocaleTimeString("pt-BR"):"—",SB.erro?`<span style="color:var(--crit)">${esc(SB.erro)}</span>`:"estado completo do app","clock")}</div>`
+  const mig009 = typeof DB!=="undefined" && DB.hasV2;
+  return head("Admin","Banco de dados (Supabase)","Login, sincronização relacional e conferência do que está gravado no banco de dados.",
+    SB.ok ? `<button class="btn" data-act="sb-sync">${ico("send")} Sincronizar agora</button><button class="btn" data-act="sb-pull">${ico("back")} Recarregar do banco</button><button class="btn danger" data-act="sb-sair">Sair</button>` : `<button class="btn primary" data-act="sb-conta">${ico("lock")} Entrar ou criar conta</button>`)
+  + `<div class="grid g3" style="margin-bottom:20px">${kpi("Conexão",SB.ok?'<span style="color:var(--ok)">Conectado</span>':'<span class="muted">Desconectado</span>',SB.ok?esc(SB.ctx.email):"faça login para gravar na base","shield",SB.ok?"ok":"")}${kpi("Consultoria",SB.ok?esc(SB.ctx.consultoria):"—",SB.ok?"perfil "+esc(SB.ctx.perfil)+(mig009?" · modo relacional ativo":""):"tenant do Supabase","building","acc")}${kpi("Última sincronização",SB.last?SB.last.toLocaleTimeString("pt-BR"):"—",SB.erro?`<span style="color:var(--crit)">${esc(SB.erro)}</span>`:"leitura e gravação em banco","clock")}</div>`
+  + (SB.ok && typeof DB!=="undefined" && DB.checkedV2 && !DB.hasV2 ? `<div class="card flat small" style="margin-bottom:20px;border-color:var(--warn)">${ico("alert")} <b>Migração de segurança e performance pendente:</b> aplique <code>supabase/migrations/20261201000009_nexusconsulting_security_perf_db.sql</code> no SQL Editor do Supabase para ativar as consultas consolidadas, relatórios persistidos e políticas RLS otimizadas.</div>` : "")
   + (!SB.client ? `<div class="card flat small" style="margin-bottom:20px;border-color:var(--warn)">${ico("alert")} ${esc(SB.erro||"A biblioteca do Supabase não carregou neste ambiente.")} Abra o app publicado (Vercel) para usar o banco. Nesta visualização os dados ficam no navegador.</div>` : "")
   + `<div class="grid g2"><div class="card"><div class="card-h"><h3>Registros no banco</h3>${SB.ok?`<button class="btn sm ghost" data-act="sb-contar">${ico("search",14)} Atualizar</button>`:""}</div>
       ${SB.counts ? tbl(["Tabela",">Registros"], Object.entries(SB.counts).map(([k,v])=>`<tr><td>${esc(NOMES_T[k]||k)}</td><td class="r num b">${v??"—"}</td></tr>`)) : `<p class="small muted">${SB.ok?"Carregando…":"Conecte-se para ver as contagens."}</p>`}</div>
     <div class="card"><div class="card-h"><h3>Importações gravadas</h3><a class="small" href="#importar">Importar</a></div>
       ${SB.imports && SB.imports.length ? SB.imports.map(x=>`<div class="row nowrap" style="gap:10px;padding:9px 0;border-top:1px solid var(--line)"><span class="tag">${esc((x.formato||"").toUpperCase())}</span><div style="flex:1;min-width:0"><div class="small b truncate">${esc(x.arquivo||"Texto colado")}</div><div class="xs muted">${x.n_secoes} seções · ${x.n_perguntas} perguntas · ${new Date(x.created_at).toLocaleString("pt-BR")}</div></div></div>`).join("") : '<p class="small muted">Nenhuma importação gravada ainda.</p>'}
-      <div class="xs muted" style="margin-top:10px">O workspace completo (clientes, contratos, campanhas, conformidade…) é gravado na tabela <b>workspace_state</b>; diagnósticos importados também vão para <b>instruments</b>, <b>instrument_sections</b> e <b>questions</b>.</div></div></div>`;
+      <div class="xs muted" style="margin-top:10px">Clientes, contratos, projetos, diagnósticos, links públicos, respostas, relatórios, planos e controles são lidos e gravados diretamente nas tabelas relacionais do PostgreSQL com isolamento por empresa (RLS).</div></div></div>`;
 }
 function sbContaModal(modo){
   modo = modo || "entrar";
@@ -113,8 +146,8 @@ function sbContaModal(modo){
    <form id="sbForm" data-modo="${modo}" class="stack"><div class="fgrid">
     ${modo==="criar"?`<div class="field full"><label for="sbNome">Nome</label><input id="sbNome" required placeholder="Seu nome"></div>`:""}
     <div class="field full"><label for="sbEmail">E-mail</label><input id="sbEmail" type="email" required autocomplete="email"></div>
-    <div class="field full"><label for="sbSenha">Senha</label><input id="sbSenha" type="password" required minlength="6" autocomplete="${modo==="criar"?"new-password":"current-password"}"></div></div>
-    <p class="xs muted">${modo==="criar"?"E-mails convidados entram direto na consultoria (ex.: crosjunior@gmail.com → Conexão Ágil, perfil dono). Outros e-mails criam uma consultoria nova.":"Ao entrar, o workspace é carregado do Supabase; na primeira vez, os dados atuais do app são gravados na base."}</p>
+    <div class="field full"><label for="sbSenha">Senha</label><input id="sbSenha" type="password" required minlength="${modo==="criar"?8:6}" autocomplete="${modo==="criar"?"new-password":"current-password"}"></div></div>
+    <p class="xs muted">${modo==="criar"?"Se o seu e-mail foi convidado por uma consultoria, você entra direto na equipe. Outros e-mails criam uma nova consultoria (mínimo 8 caracteres na senha).":"Ao entrar, os dados da sua consultoria são carregados diretamente do banco de dados."}</p>
     <div id="sbMsg" class="small" style="color:var(--crit)"></div>
     <div class="row between"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${modo==="entrar"?"Entrar":"Criar conta"}</button></div></form>`);
 }
@@ -125,6 +158,7 @@ document.addEventListener("submit", async ev => {
   msg.style.color = "var(--muted)"; msg.textContent = "Conectando…";
   try {
     if (f.dataset.modo==="criar"){
+      if (senha.length < 8){ msg.style.color = "var(--crit)"; msg.textContent = "A senha deve ter pelo menos 8 caracteres."; return; }
       const {data, error} = await SB.client.auth.signUp({email, password:senha, options:{emailRedirectTo:(location.protocol.startsWith("http")?location.origin+location.pathname:undefined), data:{nome:$("#sbNome").value.trim()}}});
       if (error) throw error;
       if (!data.session){ msg.style.color = "var(--ok)"; msg.textContent = "Conta criada. Confirme o e-mail recebido e depois entre."; return; }

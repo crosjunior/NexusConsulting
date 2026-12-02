@@ -359,7 +359,7 @@ function vImportar(){
      ${IMP.criados.some(r=>!r.db)?`<p class="xs muted" style="margin-top:12px">Itens pendentes são gravados automaticamente quando você entrar no Supabase.</p>`:""}
      <div class="row" style="justify-content:center;margin-top:18px;gap:10px"><button class="btn" data-act="imp-novo">${ico("plus")} Importar outro</button><a class="btn" href="#biblioteca">Ir para a biblioteca</a></div></div>`;
   return head("Diagnósticos","Importar diagnóstico","Traga instrumentos prontos (como o SINAPSE 180°) a partir de Markdown, Word, CSV ou JSON. Na importação você escolhe o tipo de diagnóstico do cadastro ou cria um novo.",
-    `<a class="btn" href="#biblioteca">${ico("back")} Biblioteca</a>`) + barra + corpo
+    `<a class="btn" href="#biblioteca">${ico("back")} Novo Diagnóstico</a>`) + barra + corpo
   + ((S.importacoes||[]).length && IMP.passo===1 ? `<div class="card" style="margin-top:20px"><div class="card-h"><h3>Importações recentes</h3></div>${tbl(["Data","Instrumento","Arquivo","Tipo",">Perguntas","Base"], S.importacoes.slice(0,8).map(x=>`<tr class="click" data-act="go" data-r="form-${x.fid}"><td class="xs num">${new Date(x.data).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</td><td class="b small">${esc(x.nome)}</td><td class="xs">${esc(x.arquivo)}</td><td class="xs">${esc(x.tipo)}</td><td class="r num">${x.perguntas}</td><td><span class="pill ${x.db?"p-ok":"p-warn"}">${x.db?"Supabase":"Pendente"}</span></td></tr>`))}</div>` : "");
 }
 

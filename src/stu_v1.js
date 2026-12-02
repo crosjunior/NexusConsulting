@@ -21,27 +21,30 @@ const lockBanner = f => nativoF(f) ? `<div class="banner" style="margin-bottom:1
   : !can("editar") ? `<div class="card flat small muted" style="margin-bottom:16px">${ico("lock")} O perfil ${esc(S.perfil)} pode visualizar, mas não editar instrumentos.</div>` : "";
 const bloqueado = f => nativoF(f) || isPub(f) || isArq(f) || !can("editar");
 
-/* ---------------- TEL-02 BIBLIOTECA ---------------- */
+/* ---------------- TEL-02 NOVO DIAGNÓSTICO ---------------- */
 function vBiblioteca(){
   const L = S.formularios.map(prepInst);
   const filtro = STU.libF;
   const lista = L.filter(f => filtro==="todas" || (filtro==="pub"&&isPub(f)) || (filtro==="ras"&&!isPub(f)&&!isArq(f)) || (filtro==="arq"&&isArq(f)));
-  return head("Diagnósticos","Biblioteca de diagnósticos","Escolha uma metodologia ou comece em branco. Cada instrumento tem builder visual, regras, testes, simulador e controle de versões.",
+  return head("Diagnósticos","Novo Diagnóstico","Escolha um modelo pronto, comece em branco ou importe um arquivo para criar seu diagnóstico. Na tela seguinte você edita título, descrição, perguntas, regras, testes, simulador e versões.",
    can("editar")?`<button class="btn" data-act="imp-abrir">${ico("doc")} Importar diagnóstico</button><button class="btn primary" data-act="lib-usar" data-m="branco">${ico("plus")} Instrumento em branco</button>`:"")
-  + `<h3 style="margin:0 0 12px">Metodologias</h3><div class="grid g4" style="margin-bottom:28px">${METODOS_DIAG.map(m=>`<div class="card hov stack fade-up" style="gap:10px">
-     <div class="row between"><span class="grid h-11 w-11 place-items-center rounded-xl" style="background:color-mix(in srgb, ${m.cor} 14%, transparent);color:${m.cor}">${ico(m.i,22)}</span>${m.id==="branco"?"":`<span class="tag">${m.mod.length} módulos</span>`}</div>
-     <h3>${esc(m.nome)}</h3><p class="xs muted" style="flex:1">${esc(m.escopo)}</p>
-     <div class="row" style="gap:8px"><button class="btn sm" data-act="lib-det" data-m="${m.id}">Detalhes</button>${can("editar")?`<button class="btn sm primary" data-act="lib-usar" data-m="${m.id}">Usar este diagnóstico</button>`:""}</div></div>`).join("")}</div>
+  + `<h3 style="margin:0 0 10px">Modelos prontos</h3><div class="grid g4" style="gap:12px;margin-bottom:24px">${METODOS_DIAG.map(m=>`<div class="card hov stack fade-up" style="padding:14px 16px;gap:8px">
+     <div class="row nowrap" style="gap:10px;align-items:center">
+      <span class="grid h-9 w-9 flex-none place-items-center rounded-lg" style="background:color-mix(in srgb, ${m.cor} 14%, transparent);color:${m.cor}">${ico(m.i,18)}</span>
+      <div style="min-width:0;flex:1"><h3 style="font-size:14.5px;line-height:1.25;margin:0;white-space:normal;word-break:break-word">${esc(m.nome)}</h3>${m.id==="branco"?"":`<div class="xs muted" style="margin-top:2px">${m.mod.length} módulos</div>`}</div>
+     </div>
+     <p class="xs muted" style="flex:1;line-height:1.4;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(m.escopo)}</p>
+     <div class="row" style="gap:6px;margin-top:2px"><button class="btn sm" data-act="lib-det" data-m="${m.id}">Detalhes</button>${can("editar")?`<button class="btn sm primary" data-act="lib-usar" data-m="${m.id}">Usar este modelo</button>`:""}</div></div>`).join("")}</div>
   <div class="row between" style="margin-bottom:12px"><h3>Instrumentos do workspace</h3><div class="tabs" style="margin:0">${[["todas","Todos"],["pub","Publicados"],["ras","Rascunhos"],["arq","Arquivados"]].map(([k,l])=>`<button class="${filtro===k?"on":""}" data-act="lib-f" data-v="${k}">${l}</button>`).join("")}</div></div>`
   + tbl(["Instrumento","Metodologia","Status",">Perguntas",">Regras","Testes","Campanhas","Link público",""], lista.map(f=>{ cfgDe(f); const st = suite(f), nq = qsDe(f).length, nc = (S.campanhas||[]).filter(c=>c.form===f.id).length;
-     return `<tr class="click" data-act="go" data-r="form-${f.id}"><td><b>${esc(f.nome)}</b><div class="xs muted">${f.anon?"Anônimo (k≥"+S.politicas.k+")":"Exige identificação"}</div></td><td class="small">${esc(f.tipo||"—")}</td><td>${stPill(f)}</td><td class="r num">${nq}</td><td class="r num">${f.regras.length}</td><td>${f.testes.length?`<span class="pill ${st.fail?"p-crit":"p-ok"}">${st.ok}/${f.testes.length} · ${pct(st.cob)} cob.</span>`:'<span class="xs muted">—</span>'}</td><td class="num">${nc}</td><td>${isPub(f)?`<button class="btn sm" data-act="lk-abrir" data-id="${f.id}" title="Copiar link ou QR Code">${ico("send",14)} ${f.link&&f.link.slug?"Link":"Gerar link"}</button>`:'<span class="xs muted">publique para gerar</span>'}</td><td>${ico("arrow")}</td></tr>`; }),{empty:"Nenhum instrumento neste filtro."})
-  + `<h3 style="margin:24px 0 12px">Modelos nativos (somente leitura)</h3><div class="grid g3">${FORMS_NATIVOS.map(f=>`<div class="card hov" data-act="go" data-r="form-${f.id}"><span class="pill p-g">${esc(f.tipo)}</span><h3 style="margin-top:8px">${esc(f.nome)}</h3><p class="xs muted" style="margin-top:4px">${f.secoes.length} seções · ${sum(f.secoes,s=>s.perguntas.length)} perguntas</p></div>`).join("")}</div>`;
+     return `<tr class="click" data-act="go" data-r="form-${f.id}"><td><b>${esc(f.nome)}</b><div class="xs muted">${f.anon?"Anônimo (k≥"+S.politicas.k+")":"Exige identificação"}</div></td><td class="small">${esc(f.tipo||"—")}</td><td>${stPill(f)}</td><td class="r num">${nq}</td><td class="r num">${f.regras.length}</td><td>${f.testes.length?`<span class="pill ${st.fail?"p-crit":"p-ok"}">${st.ok}/${f.testes.length} · ${pct(st.cob)} cob.</span>`:'<span class="xs muted">—</span>'}</td><td class="num">${nc}</td><td>${isPub(f)?`<button class="btn sm" data-act="lk-abrir" data-id="${f.id}" title="Copiar link ou QR Code">${ico("send",14)} ${f.link&&f.link.slug?"Link ("+(f.link.n||0)+")":"Gerar link"}</button>`:'<span class="xs muted">publique para gerar</span>'}</td><td>${ico("arrow")}</td></tr>`; }),{empty:"Nenhum instrumento neste filtro. Escolha um modelo acima ou clique em <b>Instrumento em branco</b> para começar."})
+  + `<h3 style="margin:24px 0 12px">Modelos nativos (somente leitura)</h3><div class="grid g3">${FORMS_NATIVOS.map(f=>`<div class="card hov" style="padding:14px 16px" data-act="go" data-r="form-${f.id}"><span class="pill p-g">${esc(f.tipo)}</span><h3 style="margin-top:8px;font-size:15px">${esc(f.nome)}</h3><p class="xs muted" style="margin-top:4px">${f.secoes.length} seções · ${sum(f.secoes,s=>s.perguntas.length)} perguntas</p></div>`).join("")}</div>`;
 }
 
 /* ---------------- TEL-03 BUILDER ---------------- */
 function vForm(id){
   const f = S.formularios.find(x=>x.id===id) || FORMS_NATIVOS.find(x=>x.id===id);
-  if (!f) return `<div class="empty">Instrumento não encontrado. <a href="#biblioteca">Abrir biblioteca</a></div>`;
+  if (!f) return `<div class="empty">Instrumento não encontrado. <a href="#biblioteca">Abrir Novo Diagnóstico</a></div>`;
   prepInst(f); if (!nativoF(f)) S.stuSel = f.id;
   const lock = bloqueado(f) || !STU.edit;
   if (!STU.q || !qById(f, STU.q)) STU.q = (f.secoes[0]&&f.secoes[0].perguntas[0]||{}).id || null;
@@ -112,9 +115,11 @@ function qInput(q, v, ctx, tmp){
 }
 const respTxt = v => v==null ? "—" : Array.isArray(v) ? v.join(" › ") : typeof v==="object" ? Object.entries(v).map(([a,b])=>a+": "+b).join("; ") : String(v);
 
+const emptyInstHtml = (mod) => `<div class="card fade-up" style="max-width:560px;margin:24px auto;text-align:center;padding:36px 28px"><span class="grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-500" style="margin:0 auto 14px">${ico("pulse",26)}</span><h2>Nenhum diagnóstico criado ainda</h2><p class="small muted" style="margin:8px 0 20px">Para usar <b>${esc(mod)}</b>, crie seu primeiro diagnóstico com o assistente passo a passo ou importe um arquivo Word/Markdown/CSV/JSON.</p><div class="row" style="justify-content:center;gap:10px"><a class="btn primary" href="#assistente-diag">${ico("spark")} Criar passo a passo</a><a class="btn" href="#importar">${ico("doc")} Importar arquivo</a></div></div>`;
+
 /* ---------------- TEL-12 EDITOR DE REGRAS ---------------- */
 function vRegras(){
-  const f = instSel(); if (!f) return `<div class="empty">Crie um instrumento na <a href="#biblioteca">biblioteca</a>.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Editor visual de regras","Configure condições SE/ENTÃO para personalizar o fluxo do diagnóstico.","") + emptyInstHtml("Regras condicionais");
   const lock = bloqueado(f), qs = qsDe(f), V = validarRegras(f), dis = lock?"disabled":"";
   const qOpt = sel => qs.map(q=>`<option value="${q.id}" ${q.id===sel?"selected":""}>${esc((q.secNome+" · "+q.t).slice(0,70))}</option>`).join("");
   const valIn = r => { const q = qs.find(x=>x.id===r.src); if (r.op==="vazio") return `<span class="xs muted">—</span>`; const op = q ? opcoesDe(q) : [];
@@ -154,7 +159,7 @@ function vRegras(){
 
 /* ---------------- TEL-13/14 TESTES E CENÁRIOS ---------------- */
 function vTestes(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Testes automatizados e cenários","Valide regras e salvaguardas antes de publicar seu diagnóstico.","") + emptyInstHtml("Testes e cenários");
   const st = suite(f), lock = bloqueado(f);
   const rNome = id => { const i = f.regras.findIndex(r=>r.id===id); if (i<0) return '<span style="color:var(--crit)">Regra inexistente</span>'; const r = f.regras[i], q = qById(f,r.src); return `Regra ${i+1} · ${esc(((q||{}).t||"?").slice(0,34))} ${esc(opNome(r.op))} ${esc(r.val||"")}`; };
   const cen = S.cenRes || {};
@@ -176,7 +181,7 @@ function vTestes(){
 let SIM = null;
 function simCtx(){ const f = instSel(); if (!SIM || SIM.fid!==f.id) SIM = {fid:f.id, modo:"manual", resp:{}, mem:{}, tmp:{}, ts:{}}; return SIM; }
 function vSimulador(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Simulador completo","Execute o diagnóstico como um respondente antes de publicar.","") + emptyInstHtml("Simulador");
   const C = simCtx(), m = motor(f, C.resp), qs = qsDe(f), q = m.atual ? qs.find(x=>x.id===m.atual) : null;
   m.trace.forEach(t => { const k = t.regra+t.q; if (!C.ts[k]) C.ts[k] = new Date().toLocaleTimeString("pt-BR"); });
   const avaliadas = new Set(m.trace.map(t=>t.regra)), acion = m.trace.filter(t=>t.res);
@@ -218,7 +223,7 @@ function autoResp(q, modo){
 
 /* ---------------- TEL-10 VERSÕES ---------------- */
 function vVersoes(){
-  const f = instSel(); if (!f) return `<div class="empty">Sem instrumentos.</div>`;
+  const f = instSel(); if (!f) return head("Diagnósticos","Controle de versões","Histórico imutável de versões publicadas com hash SHA-256.","") + emptyInstHtml("Controle de versões");
   const V = f.versoes.slice().sort((a,b)=>b.v-a.v);
   const A = V.find(v=>v.v===+STU.cmpA), B = V.find(v=>v.v===+STU.cmpB);
   return head("Diagnósticos","Controle de versões","Rascunho → Publicada (snapshot congelado com hash SHA-256) → Arquivada. Restaure versões antigas como novo rascunho e compare alterações.",

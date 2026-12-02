@@ -5,15 +5,40 @@
 const PERFIS_UI = ["Dono","Consultor","Analista","Gestor","Respondente","RH Cliente"];
 const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["acessos","Gerenciar acessos"]];
 const PERM_PADRAO = {Dono:{editar:1,publicar:1,exportar:1,acessos:1},Consultor:{editar:1,publicar:1,exportar:1,acessos:0},Analista:{editar:0,publicar:0,exportar:1,acessos:0},Gestor:{editar:0,publicar:0,exportar:1,acessos:0},Respondente:{editar:0,publicar:0,exportar:0,acessos:0},"RH Cliente":{editar:0,publicar:0,exportar:1,acessos:0}};
-const can = cap => !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap];
+const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+function podeSimularPerfil(){
+  if (typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN) return true;
+  if (typeof SB === "undefined" || !SB.ok || !SB.ctx) return false;
+  return SB.ctx.perfil === "dono" || !!SB.ctx.admin_global;
+}
+function perfilEfetivo(){
+  if (typeof SB !== "undefined" && SB.ok && SB.ctx && !podeSimularPerfil()){
+    return PERFIL_DB_MAP[SB.ctx.perfil] || "Analista";
+  }
+  return S.perfil;
+}
+const CAP_DB_ALIAS = {verIdent:"respostas_identificadas", verTodosClientes:"todos_clientes"};
+function can(cap){
+  const dbCap = CAP_DB_ALIAS[cap] || cap;
+  if (typeof SB !== "undefined" && SB.ok && SB.ctx){
+    const realPerfil = PERFIL_DB_MAP[SB.ctx.perfil] || "Analista";
+    const srvPerm = SB.ctx.permissoes || {};
+    const temNoServidor = realPerfil === "Dono" || !!SB.ctx.admin_global || !!srvPerm[dbCap] || !!srvPerm[cap];
+    if (!temNoServidor) return false;
+    if (podeSimularPerfil() && S.perfil !== realPerfil) return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap];
+    return true;
+  }
+  return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap] || !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[dbCap];
+}
 /* telas visíveis por perfil (null = todas) */
 const TELAS_PERFIL = {
   Analista: r => !["financeiro","permissoes","governanca"].includes(r),
-  Gestor: r => ["dashdiag","resultados","res","relatorios","rel","planos","notificacoes","td","pdi","conformidade","minhas","r"].includes(r),
-  Respondente: r => ["minhas","r"].includes(r)
+  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","conformidade","minhas","r","ajuda"].includes(r),
+  Respondente: r => ["minhas","r","ajuda"].includes(r),
+  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","ajuda"].includes(r)
 };
-function podeVer(r){ const f = TELAS_PERFIL[S.perfil]; return !f || f(r); }
-const sem403 = r => `<div class="card" style="max-width:560px;margin:40px auto;text-align:center"><div style="display:grid;place-items:center;margin-bottom:12px"><span class="grid h-14 w-14 place-items-center rounded-full bg-error-50 text-error-600 dark:bg-error-500/15">${ico("lock",26)}</span></div><h2>Acesso restrito</h2><p class="small muted" style="margin-top:6px">O perfil <b>${esc(S.perfil)}</b> não tem permissão para abrir esta tela. A tentativa foi registrada na auditoria.</p><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#${S.perfil==="Respondente"?"minhas":S.perfil==="Gestor"?"dashdiag":"painel"}">Voltar ao início</a></div></div>`;
+function podeVer(r){ const f = TELAS_PERFIL[perfilEfetivo()]; return !f || f(r); }
+const sem403 = r => `<div class="card" style="max-width:560px;margin:40px auto;text-align:center"><div style="display:grid;place-items:center;margin-bottom:12px"><span class="grid h-14 w-14 place-items-center rounded-full bg-error-50 text-error-600 dark:bg-error-500/15">${ico("lock",26)}</span></div><h2>Acesso restrito</h2><p class="small muted" style="margin-top:6px">O perfil <b>${esc(perfilEfetivo())}</b> não tem permissão para abrir esta tela. A tentativa foi registrada na auditoria.</p><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#${perfilEfetivo()==="Respondente"?"minhas":perfilEfetivo()==="RH Cliente"?"portal":perfilEfetivo()==="Gestor"?"dashdiag":"painel"}">Voltar ao início</a></div></div>`;
 
 /* ---------- auditoria com perfil, entidade, antes/depois ---------- */
 function logA(acao, obj, just, ent, antes, depois){

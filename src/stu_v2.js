@@ -59,7 +59,7 @@ function vDashDiag(){
   const metric = (icn,l,v,b,r) => `<a href="#${r}" class="card kpi fade-up" style="text-decoration:none"><div class="ic">${ico(icn,24)}</div><div class="row between" style="align-items:flex-end"><div><span class="small muted">${l}</span><span class="v num" style="display:block">${v}</span></div>${b}</div></a>`;
   const bdg = (t,c) => `<span class="pill ${c}">${t}</span>`;
   return head("Painel","Diagnósticos e conformidade",`${ativas.length} campanha(s) em coleta, ${abertas.length} ação(ões) abertas e prontidão de ${pct(pr)}.`,
-    `<button class="btn" data-act="go" data-r="biblioteca">${ico("form")} Biblioteca</button>${can("editar")?`<button class="btn primary" data-act="criar-diag">${ico("plus")} Criar</button>`:""}`)
+    `<button class="btn" data-act="go" data-r="biblioteca">${ico("form")} Novo Diagnóstico</button>${can("editar")?`<button class="btn primary" data-act="criar-diag">${ico("plus")} Criar</button>`:""}`)
   + `<div class="grid g3" style="margin-bottom:24px">
      ${metric("form","Instrumentos publicados",pubs,bdg(S.formularios.length-pubs+" rascunho(s)","p-acc"),"biblioteca")}
      ${metric("send","Campanhas ativas",ativas.length,bdg(C.filter(c=>c.status==="Rascunho"||c.status==="Revisão").length+" em preparo","p-v"),"campanhas")}
@@ -93,7 +93,9 @@ function vCampanhas(){
 function vCamp(){
   const id = rota().slice(5), c = CAMP(id); if (!c) return `<div class="empty">Campanha não encontrada. <a href="#campanhas">Voltar</a></div>`;
   const f = formById(c.form), R = c.respostas.filter(r=>r.ok), a = c.volume?R.length/c.volume*100:0, k = c.k;
-  const url = `https://nexusconsulting.com.br/r/${c.id}`;
+  const baseUrl = typeof PUB_BASE !== "undefined" ? PUB_BASE : (location.origin + location.pathname);
+  const url = f && f.link && f.link.slug ? baseUrl + "#pub-" + f.link.slug : baseUrl + "#r-" + c.id;
+  const realQr = typeof qrDataUrl === "function" ? qrDataUrl(url, 5) : "";
   const D = []; for (let i=-13;i<=0;i++){ const d = addD(i); D.push({l:fd(d).slice(0,6),v:R.filter(r=>r.data===d).length}); }
   const prox = {Rascunho:"Revisão",Revisão:"Ativa",Ativa:"Pausada",Pausada:"Ativa"}[c.status];
   return head(`Campanha · ${esc(cliNome(c.cliente))}`, esc(c.nome), `${esc(f.nome)} v${c.versao} · ${esc(c.publico)} · prazo ${fd(c.prazo)}`,
@@ -103,7 +105,7 @@ function vCamp(){
    <div class="col-span-12 xl:col-span-8"><div class="card fade-up" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">14 dias</span></div>${chartCols(D,{h:200,name:"Respostas"})}</div>
     <div class="card fade-up"><div class="card-h"><h3>Adesão por setor</h3><span class="xs muted">contagens abaixo de k aparecem como "&lt;${k}"</span></div>
      ${(c.setores||[]).map(s=>{ const n = R.filter(r=>r.setor===s).length, vol = Math.max(n, Math.round(c.volume/(c.setores.length||1))); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row between small"><b>${esc(s)}</b><span class="num">${n<k?"&lt;"+k:n} respostas</span></div><div class="bar" style="margin-top:6px"><i style="width:${n<k?4:Math.min(100,n/vol*100)}%;background:${n<k?"var(--muted)":"var(--accent)"}"></i></div></div>`; }).join("")}</div></div>
-   <div class="col-span-12 xl:col-span-4"><div class="card fade-up" style="text-align:center;margin-bottom:20px"><h3 style="margin-bottom:12px">Acesso</h3><div style="display:grid;place-items:center">${qrSvg(c.id)}</div>
+   <div class="col-span-12 xl:col-span-4"><div class="card fade-up" style="text-align:center;margin-bottom:20px"><h3 style="margin-bottom:12px">Acesso e QR Code</h3><div style="display:grid;place-items:center">${realQr?`<img src="${realQr}" alt="QR Code da campanha" width="168" height="168" style="image-rendering:pixelated;border-radius:10px;border:1px solid var(--line);background:#fff;padding:6px">`:qrSvg(c.id)}</div>
      <div class="xs muted" style="margin:10px 0;word-break:break-all">${esc(url)}</div><div class="row" style="justify-content:center;gap:8px"><button class="btn sm" data-act="copy-txt" data-v="${esc(url)}">${ico("link")} Copiar link</button><button class="btn sm" data-act="camp-tokens" data-id="${c.id}">${ico("users")} Convites</button></div>
      <a class="btn sm" style="margin-top:8px" href="https://wa.me/?text=${encodeURIComponent("Sua opinião importa! Responda a pesquisa: "+url)}" target="_blank" rel="noopener">${ico("whats")} WhatsApp</a></div>
     <div class="card fade-up"><div class="card-h"><h3>Lembretes</h3><span class="pill ${c.lembretes?"p-ok":"p-mut"}">${c.lembretes?"Automáticos":"Desligados"}</span></div><p class="xs muted">Enviados a quem ainda não concluiu, a cada 3 dias até o prazo.</p>
@@ -177,6 +179,7 @@ const RELST = {c:null, modelo:"exec", setor:"", tok:""};
 function relHtml(c, x, modelo){
   const wm = S.politicas.marcaDagua ? `<div class="wm">CONFIDENCIAL · ${esc(S.tenant.nome)} · ${esc(S.perfil)} · ${new Date().toLocaleDateString("pt-BR")}</div>` : "";
   const dims = x.dimL.filter(d=>d.d!=="eNPS"), forc = dims.slice().sort((a,b)=>b.pct-a.pct).slice(0,2), risc = dims.slice().sort((a,b)=>a.pct-b.pct).slice(0,2);
+  const antCalc = x.ant ? calcCamp(x.ant) : null;
   const planos = S.planos.filter(p=>p.origem===c.id);
   const bar = d => `<tr><td>${esc(d.d)}</td><td style="width:55%"><div style="height:8px;border-radius:9px;background:#eef1f5"><div style="height:8px;border-radius:9px;width:${d.pct}%;background:${d.pct>=70?"#12b76a":d.pct>=55?"#f79009":"#f04438"}"></div></div></td><td style="text-align:right"><b>${Math.round(d.pct)}</b></td></tr>`;
   const cab = (t) => `<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #465fff;padding-bottom:12px;margin-bottom:16px"><div><div style="font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:.06em">${esc(t)}</div><h2 style="margin:4px 0 0;font-size:22px">${esc(c.nome)}</h2><div style="font-size:12px;color:#667085">${esc(cliNome(c.cliente))} · ${esc(x.f.nome)} v${c.versao} · ${x.R.length} respostas · k=${x.k}</div></div><div style="text-align:right;font-size:12px;color:#667085"><b style="color:#465fff">${esc(S.tenant.nome)}</b><br>${new Date().toLocaleDateString("pt-BR")}</div></div>`;
@@ -184,7 +187,7 @@ function relHtml(c, x, modelo){
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px">${[["Índice geral",Math.round(x.indice)],["Favorabilidade",pct(x.fav)],["eNPS",x.enps==null?"—":Math.round(x.enps)],["Adesão",pct(x.ades)]].map(([l,v])=>`<div style="border:1px solid #e4e7ec;border-radius:12px;padding:12px"><div style="font-size:11px;color:#667085">${l}</div><div style="font-size:22px;font-weight:700">${v}</div></div>`).join("")}</div>
     <h3 style="font-size:14px">Dimensões</h3><table style="width:100%;font-size:13px;border-collapse:collapse">${dims.map(bar).join("")}</table>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px"><div><h3 style="font-size:14px;color:#039855">Forças</h3><ul style="font-size:13px">${forc.map(d=>`<li>${esc(d.d)} (${Math.round(d.pct)})</li>`).join("")}</ul></div><div><h3 style="font-size:14px;color:#d92d20">Riscos</h3><ul style="font-size:13px">${risc.map(d=>`<li>${esc(d.d)} (${Math.round(d.pct)})</li>`).join("")}${x.alertas.map(a=>`<li>${esc(a.m)}</li>`).join("")}</ul></div></div>
-    ${x.ant?`<h3 style="font-size:14px">Comparação com ${esc(x.ant.nome)}</h3><p style="font-size:13px">${x.ant.versao!==c.versao?"Versões diferentes do instrumento: comparação apenas por dimensão. ":""}${dims.map(d=>{ const o = calcCamp(x.ant).dimL.find(y=>y.d===d.d); return o?`${esc(d.d)} ${d.pct-o.pct>=0?"+":""}${Math.round(d.pct-o.pct)}`:""; }).filter(Boolean).join(" · ")}</p>`:""}
+    ${antCalc?`<h3 style="font-size:14px">Comparação com ${esc(x.ant.nome)}</h3><p style="font-size:13px">${x.ant.versao!==c.versao?"Versões diferentes do instrumento: comparação apenas por dimensão. ":""}${dims.map(d=>{ const o = antCalc.dimL.find(y=>y.d===d.d); return o?`${esc(d.d)} ${d.pct-o.pct>=0?"+":""}${Math.round(d.pct-o.pct)}`:""; }).filter(Boolean).join(" · ")}</p>`:""}
     <h3 style="font-size:14px">Plano de ação</h3>${planos.length?`<ul style="font-size:13px">${planos.map(p=>`<li>${esc(p.titulo)} — ${esc(p.resp)}, prazo ${fd(p.prazo)} (${esc(p.status)})</li>`).join("")}</ul>`:`<p style="font-size:13px;color:#667085">Nenhuma ação vinculada a esta campanha. Crie ações a partir das perguntas críticas.</p>`}
     <p style="font-size:11px;color:#98a2b3;margin-top:18px">Resultados de grupos com menos de ${x.k} respostas foram omitidos. Questionários não substituem processos técnicos nem revisão profissional.</p></div>`;
   if (modelo==="gestor"){ const s = RELST.setor || x.setores[0], n = x.nSet[s]||0;

@@ -84,7 +84,16 @@ let AI = null;
 })();
 function logA(acao, obj, just){ S.auditoria.unshift({data:new Date().toISOString(),user:S.tenant.consultor+" ("+S.perfil+")",acao,obj,just:just||""}); S.auditoria = S.auditoria.slice(0,300); }
 
-/* lookups */
+const safeHex = (c, fb="#465fff") => /^#[0-9a-f]{3,8}$/i.test(String(c||"").trim()) ? String(c).trim() : fb;
+const safeHttpUrl = u => /^https?:\/\//i.test(String(u||"").trim()) ? String(u).trim() : "";
+function debounce(fn, ms=180){ let t; return (...a)=>{ clearTimeout(t); t = setTimeout(()=>fn(...a), ms); }; }
+function consultoresOpts(){
+  const set = new Set();
+  if (S && S.tenant && S.tenant.consultor) set.add(S.tenant.consultor);
+  (S && S.usuarios || []).filter(u => !u.convite && u.ativo !== false && ["Dono","Consultor","Analista","dono","consultor","analista"].includes(u.perfil)).forEach(u => { if (u.nome) set.add(u.nome); });
+  const arr = [...set].filter(Boolean);
+  return arr.length ? arr : ["Consultor principal"];
+}
 const CLI = id => S.clientes.find(c=>c.id===id);
 const cliNome = id => (CLI(id)||{}).fantasia || "—";
 const PES = id => S.colaboradores.find(p=>p.id===id);
@@ -93,7 +102,7 @@ const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
 const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
-const monoCli = (c, sz="") => `<span class="mono" style="background:${c.cor||hashCor(c.fantasia)};${sz}">${esc(ini(c.fantasia))}</span>`;
+const monoCli = (c, sz="") => `<span class="mono" style="background:${safeHex(c&&c.cor, hashCor(c&&c.fantasia||""))};${sz}">${esc(ini(c&&c.fantasia||""))}</span>`;
 
 /* ================= UI ================= */
 function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("show"), 2300); }
@@ -218,19 +227,27 @@ function saudeCliente(c){
   s = Math.max(0,Math.min(100,Math.round(s)));
   return {s, cor: s>=70?"var(--ok)":s>=50?"var(--warn)":"var(--crit)", txt: s>=70?"Saudável":s>=50?"Atenção":"Risco"};
 }
+let _alCache = null, _alTs = 0, _alKey = "";
+function clearAlertasCache(){ _alCache = null; _alTs = 0; }
 function alertas(){
+  const key = (S.clienteSel||"") + "|" + (S.updatedAt||0);
+  const now = Date.now();
+  if (_alCache && _alKey === key && now - _alTs < 400) return _alCache;
   const A = [];
-  S.contratos.forEach(c => { if (c.status!=="Assinado") return; const d = dias(c.fim);
-    if (d < 0) A.push({t:"crit",i:"file",m:`Contrato ${c.numero} (${cliNome(c.cliente)}) venceu há ${-d} dias`,r:"contrato-"+c.id});
-    else if (d<=90) A.push({t:d<=30?"crit":d<=60?"warn":"acc",i:"file",m:`Contrato ${c.numero} (${cliNome(c.cliente)}) vence em ${d} dias`,r:"contrato-"+c.id,act:"renovar",id:c.id});
-    if (c.horasPrev && c.horasUsadas/c.horasPrev>=.8) A.push({t:"warn",i:"clock",m:`${c.numero}: ${pct(c.horasUsadas/c.horasPrev*100)} das horas previstas consumidas`,r:"contrato-"+c.id});
-    c.parcelas.filter(p=>p.status==="Atrasado").forEach(p=>A.push({t:"crit",i:"money",m:`Parcela de ${brl(p.valor)} em atraso — ${cliNome(c.cliente)}`,r:"financeiro"})); });
-  S.ciclos.forEach(cy => { const e = engajCiclo(cy); if (cy.status!=="Encerrado" && e.pct<85) A.push({t:dias(cy.prazo)<=7?"warn":"acc",i:"star",m:`${cy.nome}: engajamento ${pct(e.pct)} (prazo ${fd(cy.prazo)})`,r:"ciclo-"+cy.id}); });
-  S.projetos.forEach(p => { const at = p.tarefas.filter(t=>t.status!=="Concluída"&&dias(t.venc)<0).length; if (at) A.push({t:"warn",i:"kanban",m:`${p.nome}: ${at} tarefa(s) atrasada(s)`,r:"projeto-"+p.id}); if (p.fase!=="Encerrado"&&dias(p.prazo)<0) A.push({t:"crit",i:"kanban",m:`${p.nome}: prazo vencido`,r:"projeto-"+p.id}); });
-  S.entregaveis.filter(e=>e.status==="Aguardando aprovação").forEach(e=>A.push({t:"acc",i:"doc",m:`Entregável aguardando aprovação: ${e.nome} (${cliNome(e.cliente)})`,r:"projeto-"+e.projeto}));
-  S.treinamentos.filter(t=>t.obrig&&t.validade&&dias(t.validade)<=45).forEach(t=>A.push({t:"warn",i:"grad",m:`Treinamento obrigatório vence em ${dias(t.validade)} dias: ${t.tema}`,r:"td"}));
-  S.pdis.filter(p=>dias(p.revisao)<0).slice(0,3).forEach(p=>A.push({t:"acc",i:"route",m:`PDI de ${pesNome(p.colab)} com revisão trimestral vencida`,r:"pdi"}));
-  const ord = {crit:0,warn:1,acc:2}; return A.filter(a => !S.clienteSel || !a.m || true).sort((a,b)=>ord[a.t]-ord[b.t]);
+  (S.contratos||[]).forEach(c => { if (c.status!=="Assinado") return; const d = dias(c.fim);
+    if (d < 0) A.push({t:"crit",i:"file",cid:c.cliente,m:`Contrato ${c.numero} (${cliNome(c.cliente)}) venceu há ${-d} dias`,r:"contrato-"+c.id});
+    else if (d<=90) A.push({t:d<=30?"crit":d<=60?"warn":"acc",i:"file",cid:c.cliente,m:`Contrato ${c.numero} (${cliNome(c.cliente)}) vence em ${d} dias`,r:"contrato-"+c.id,act:"renovar",id:c.id});
+    if (c.horasPrev && c.horasUsadas/c.horasPrev>=.8) A.push({t:"warn",i:"clock",cid:c.cliente,m:`${c.numero}: ${pct(c.horasUsadas/c.horasPrev*100)} das horas previstas consumidas`,r:"contrato-"+c.id});
+    (c.parcelas||[]).filter(p=>p.status==="Atrasado").forEach(p=>A.push({t:"crit",i:"money",cid:c.cliente,m:`Parcela de ${brl(p.valor)} em atraso — ${cliNome(c.cliente)}`,r:"financeiro"})); });
+  (S.ciclos||[]).forEach(cy => { const e = engajCiclo(cy); if (cy.status!=="Encerrado" && e.pct<85) A.push({t:dias(cy.prazo)<=7?"warn":"acc",i:"star",cid:cy.cliente,m:`${cy.nome}: engajamento ${pct(e.pct)} (prazo ${fd(cy.prazo)})`,r:"ciclo-"+cy.id}); });
+  (S.projetos||[]).forEach(p => { const at = (p.tarefas||[]).filter(t=>t.status!=="Concluída"&&dias(t.venc)<0).length; if (at) A.push({t:"warn",i:"kanban",cid:p.cliente,m:`${p.nome}: ${at} tarefa(s) atrasada(s)`,r:"projeto-"+p.id}); if (p.fase!=="Encerrado"&&dias(p.prazo)<0) A.push({t:"crit",i:"kanban",cid:p.cliente,m:`${p.nome}: prazo vencido`,r:"projeto-"+p.id}); });
+  (S.entregaveis||[]).filter(e=>e.status==="Aguardando aprovação").forEach(e=>A.push({t:"acc",i:"doc",cid:e.cliente,m:`Entregável aguardando aprovação: ${e.nome} (${cliNome(e.cliente)})`,r:"projeto-"+e.projeto}));
+  (S.treinamentos||[]).filter(t=>t.obrig&&t.validade&&dias(t.validade)<=45).forEach(t=>A.push({t:"warn",i:"grad",cid:t.cliente,m:`Treinamento obrigatório vence em ${dias(t.validade)} dias: ${t.tema}`,r:"td"}));
+  (S.pdis||[]).filter(p=>dias(p.revisao)<0).slice(0,3).forEach(p=>A.push({t:"acc",i:"route",cid:p.cliente,m:`PDI de ${pesNome(p.colab)} com revisão trimestral vencida`,r:"pdi"}));
+  const ord = {crit:0,warn:1,acc:2};
+  _alCache = A.filter(a => !S.clienteSel || !a.cid || a.cid === S.clienteSel).sort((a,b)=>ord[a.t]-ord[b.t]);
+  _alTs = now; _alKey = key;
+  return _alCache;
 }
 
 /* ================= NAV + TOPBAR ================= */
