@@ -2240,8 +2240,15 @@ document.addEventListener("drop", e => { const col = e.target.closest && e.targe
    ESTÚDIO DE DIAGNÓSTICOS + CONFORMIDADE (Diagnostica RH) — NÚCLEO
    ===================================================================== */
 const PERFIS_UI = ["Dono","Consultor","Analista","Gestor","Respondente","RH Cliente"];
-const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["acessos","Gerenciar acessos"]];
-const PERM_PADRAO = {Dono:{editar:1,publicar:1,exportar:1,acessos:1},Consultor:{editar:1,publicar:1,exportar:1,acessos:0},Analista:{editar:0,publicar:0,exportar:1,acessos:0},Gestor:{editar:0,publicar:0,exportar:1,acessos:0},Respondente:{editar:0,publicar:0,exportar:0,acessos:0},"RH Cliente":{editar:0,publicar:0,exportar:1,acessos:0}};
+const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["ver_resultados","Visualizar resultados"],["ver_relatorios","Visualizar relatórios"],["acessos","Gerenciar acessos"]];
+const PERM_PADRAO = {
+  Dono:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:1},
+  Consultor:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Analista:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Gestor:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Respondente:{editar:0,publicar:0,exportar:0,ver_resultados:0,ver_relatorios:0,acessos:0},
+  "RH Cliente":{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0}
+};
 const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 function podeSimularPerfil(){
   if (typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN) return true;
@@ -2260,19 +2267,39 @@ function can(cap){
   if (typeof SB !== "undefined" && SB.ok && SB.ctx){
     const realPerfil = PERFIL_DB_MAP[SB.ctx.perfil] || "Analista";
     const srvPerm = SB.ctx.permissoes || {};
-    const temNoServidor = realPerfil === "Dono" || !!SB.ctx.admin_global || !!srvPerm[dbCap] || !!srvPerm[cap];
+    const temNoServidor = realPerfil === "Dono" || !!SB.ctx.admin_global || (srvPerm[dbCap] !== undefined ? !!srvPerm[dbCap] : (srvPerm[cap] !== undefined ? !!srvPerm[cap] : !!((PERM_PADRAO[realPerfil]||{})[cap])));
     if (!temNoServidor) return false;
     if (podeSimularPerfil() && S.perfil !== realPerfil) return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap];
     return true;
   }
   return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap] || !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[dbCap];
 }
+function canViewDiagResult(f, tipo){
+  const cap = tipo === "relatorio" ? "ver_relatorios" : "ver_resultados";
+  if (!can(cap)) return false;
+  const p = perfilEfetivo();
+  if (p === "Dono" || (typeof SB !== "undefined" && SB.ok && SB.ctx && SB.ctx.admin_global)) return true;
+  const rc = f && f.resultConfig;
+  if (!rc) return true;
+  const vis = rc.visibilidade || "equipe";
+  if (vis === "admin_apenas") return false;
+  if (vis === "admin_consultor") return p === "Consultor";
+  if (vis === "equipe") return ["Consultor","Analista"].includes(p);
+  if (vis === "todos_clientes") return ["Consultor","Analista","Gestor","RH Cliente"].includes(p);
+  if (vis === "personalizado"){
+    const uid = typeof SB !== "undefined" && SB.ctx && SB.ctx.user_id;
+    const okPerfil = Array.isArray(rc.perfis) && rc.perfis.includes(p);
+    const okUser = uid && Array.isArray(rc.usuarios) && rc.usuarios.includes(uid);
+    return okPerfil || okUser;
+  }
+  return true;
+}
 /* telas visíveis por perfil (null = todas) */
 const TELAS_PERFIL = {
   Analista: r => !["financeiro","permissoes","governanca"].includes(r),
-  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","conformidade","minhas","r","ajuda"].includes(r),
-  Respondente: r => ["minhas","r","ajuda"].includes(r),
-  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","ajuda"].includes(r)
+  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","trilhas","trilha","conformidade","minhas","r","ajuda"].includes(r),
+  Respondente: r => ["minhas","r","trilhas","trilha","ajuda"].includes(r),
+  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","trilhas","trilha","ajuda"].includes(r)
 };
 function podeVer(r){ const f = TELAS_PERFIL[perfilEfetivo()]; return !f || f(r); }
 const sem403 = r => `<div class="card" style="max-width:560px;margin:40px auto;text-align:center"><div style="display:grid;place-items:center;margin-bottom:12px"><span class="grid h-14 w-14 place-items-center rounded-full bg-error-50 text-error-600 dark:bg-error-500/15">${ico("lock",26)}</span></div><h2>Acesso restrito</h2><p class="small muted" style="margin-top:6px">O perfil <b>${esc(perfilEfetivo())}</b> não tem permissão para abrir esta tela. A tentativa foi registrada na auditoria.</p><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#${perfilEfetivo()==="Respondente"?"minhas":perfilEfetivo()==="RH Cliente"?"portal":perfilEfetivo()==="Gestor"?"dashdiag":"painel"}">Voltar ao início</a></div></div>`;
@@ -4150,6 +4177,13 @@ function cfgDe(f){
   for (const [k,l,t] of CAMPOS_ID) if (!f.ident.campos.some(c=>c.k===k)) f.ident.campos.push({k, l, t, ativo:CAMPOS_FIXOS.includes(k), obrig:CAMPOS_FIXOS.includes(k)});
   for (const c of f.ident.campos) if (CAMPOS_FIXOS.includes(c.k)){ c.ativo = true; c.obrig = true; }
   if (!f.resultado) f.resultado = {exibir:false, email:false};
+  if (!f.resultConfig || typeof f.resultConfig !== "object"){
+    f.resultConfig = {
+      formato:"completo", mostrar_indice:true, mostrar_dimensoes:true,
+      mostrar_forcas_riscos:true, mostrar_recomendacoes:true, mostrar_comentarios:true,
+      visibilidade:"equipe", perfis:["Dono","Consultor","Analista"], usuarios:[]
+    };
+  }
   f.anon = f.ident.modo === "anonimo";
   f.tempo = f.tempoMin ? f.tempoMin + " min" : "sem tempo definido";
   return f;
@@ -4162,6 +4196,7 @@ function cfgPub(f){
   return {descricao:f.descricao||"", objetivo:f.objetivo||"", tempo_minutos:+f.tempoMin||0, data_inicio:f.dataIni||"", data_limite:f.dataFim||"",
     identificacao:{modo:f.ident.modo, campos:f.ident.modo==="identificado" ? f.ident.campos.filter(c=>c.ativo).map(c=>({k:c.k,l:c.l,t:c.t,ativo:true,obrig:!!c.obrig,opcoes:c.opcoes||[]})) : []},
     resultado_exibir:!!f.resultado.exibir, resultado_email:!!f.resultado.email && f.ident.modo==="identificado",
+    result_config:f.resultConfig,
     mensagem_final:f.msgFinal||"", termo:S.politicas.termo, finalidade:S.politicas.finalidade};
 }
 function snapPub(f){ const I = prepInst(JSON.parse(JSON.stringify(f))); return {id:I.id, nome:I.nome, tipo:I.tipo, versao:I.versao, secoes:I.secoes, regras:I.regras}; }
@@ -4170,9 +4205,13 @@ function snapPub(f){ const I = prepInst(JSON.parse(JSON.stringify(f))); return {
 async function linkGerar(f){
   cfgDe(f);
   if (SB.ok && SB.client){
-    const {data, error} = await SB.client.rpc("publish_public_link", {p_ref:f.id, p_nome:f.nome, p_snapshot:snapPub(f), p_config:cfgPub(f), p_ativo:f.link ? f.link.ativo!==false : true, p_instrument_id:f.dbId||null});
-    if (error) throw error;
-    f.link = {...(f.link||{}), id:data.id, slug:data.slug, ativo:data.ativo, n:data.respostas, db:true, sync:new Date().toISOString()};
+    if (typeof DB !== "undefined" && DB.publishPublicLink){
+      await DB.publishPublicLink(f, f.link ? f.link.ativo !== false : true, f.cliente);
+    } else {
+      const {data, error} = await SB.client.rpc("publish_public_link", {p_ref:f.id, p_nome:f.nome, p_snapshot:snapPub(f), p_config:cfgPub(f), p_ativo:f.link ? f.link.ativo!==false : true, p_instrument_id:f.dbId||null});
+      if (error) throw error;
+      f.link = {...(f.link||{}), id:data.id, slug:data.slug, ativo:data.ativo, n:data.respostas, db:true, sync:new Date().toISOString()};
+    }
   } else if (!f.link || !f.link.slug){
     f.link = {slug:"l" + Math.random().toString(36).slice(2,10), ativo:true, db:false};
   }
@@ -4250,7 +4289,37 @@ function diagCfgHtml(f){
    : `<p class="xs muted" style="margin-bottom:8px">Nome e e-mail são sempre obrigatórios. Ative os demais campos que o respondente deve preencher e marque os obrigatórios.</p>
      <div class="tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Campo</th><th>Tipo</th><th>Solicitar</th><th>Obrigatório</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
      ${lock?"":`<button class="btn sm" data-act="cfg-campo-novo" data-id="${f.id}" style="margin-top:12px">${ico("plus")} Campo personalizado</button>`}`}</div>`;
-  return header + part;
+  const rc = f.resultConfig;
+  const usersAtivos = (S.usuarios || []).filter(u => !u.convite && u.db);
+  const resCfg = `<div class="card fade-up" style="margin-bottom:16px">
+   <div class="card-h"><div><h3>Configuração do resultado e visibilidade</h3><p class="xs muted">Defina o formato, quais informações compõem o resultado deste diagnóstico e quem pode visualizar resultados e relatórios.</p></div></div>
+   <div class="grid g3" style="gap:14px">
+    <div>
+     <label class="xs muted b" for="rcFmt_${f.id}">Formato do resultado</label>
+     <select id="rcFmt_${f.id}" data-rc="formato" data-f="${f.id}" ${dis} style="margin-top:6px">
+      ${[["completo","Completo (índice, dimensões, forças e ações)"],["resumo","Resumido (índice geral e classificação)"],["dimensoes","Por dimensões (barras e comparativos)"],["qualitativo","Qualitativo (parecer e comentários, sem nota)"]].map(([k,l])=>`<option value="${k}" ${rc.formato===k?"selected":""}>${l}</option>`).join("")}
+     </select>
+    </div>
+    <div>
+     <span class="xs muted b">Informações exibidas</span>
+     <div class="stack" style="gap:5px;margin-top:6px">
+      ${[["mostrar_indice","Índice geral (0–100)"],["mostrar_dimensoes","Gráfico e notas por dimensão"],["mostrar_forcas_riscos","Pontos fortes e riscos"],["mostrar_recomendacoes","Recomendações / plano de ação"],["mostrar_comentarios","Comentários abertos"]].map(([k,l])=>`<label class="row nowrap xs" style="gap:7px"><input type="checkbox" data-rc-ck="${k}" data-f="${f.id}" ${rc[k]!==false?"checked":""} ${dis}> ${l}</label>`).join("")}
+     </div>
+    </div>
+    <div>
+     <label class="xs muted b" for="rcVis_${f.id}">Quem pode visualizar resultados e relatórios</label>
+     <select id="rcVis_${f.id}" data-rc="visibilidade" data-f="${f.id}" ${dis} style="margin-top:6px">
+      ${[["equipe","Equipe interna (Dono, Consultor, Analista)"],["admin_apenas","Somente Administrador (Dono)"],["admin_consultor","Administrador e Consultores"],["todos_clientes","Toda equipe + Gestores e RH Cliente"],["personalizado","Personalizado (escolher perfis e usuários)"]].map(([k,l])=>`<option value="${k}" ${rc.visibilidade===k?"selected":""}>${l}</option>`).join("")}
+     </select>
+     ${rc.visibilidade==="personalizado" ? `<div class="stack" style="gap:6px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px">
+      <div class="xs muted b">Perfis autorizados:</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${["Dono","Consultor","Analista","Gestor","RH Cliente"].map(pf=>`<label class="row nowrap xs" style="gap:4px"><input type="checkbox" data-rc-pf="${esc(pf)}" data-f="${f.id}" ${(rc.perfis||[]).includes(pf)?"checked":""} ${dis}> ${esc(pf)}</label>`).join("")}</div>
+      ${usersAtivos.length ? `<div class="xs muted b" style="margin-top:4px">Usuários específicos:</div><div class="row" style="gap:8px;flex-wrap:wrap">${usersAtivos.map(u=>`<label class="row nowrap xs" style="gap:4px"><input type="checkbox" data-rc-us="${esc(u.id)}" data-f="${f.id}" ${(rc.usuarios||[]).includes(u.id)?"checked":""} ${dis}> ${esc(u.nome)}</label>`).join("")}</div>` : ""}
+     </div>` : ""}
+    </div>
+   </div>
+  </div>`;
+  return header + part + resCfg;
 }
 
 /* ---------- campos numéricos com setas (minutos) ---------- */
@@ -4408,6 +4477,29 @@ Object.assign(HANDLERS, {
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.dataset && ev.target.dataset.select) ev.target.select(); });
 document.addEventListener("change", ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.rc){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    f.resultConfig[t.dataset.rc] = t.value;
+    logX("Alterou configuração de resultado","Instrumento",f.nome);
+    cfgSaveLive(f, true); render(true); return;
+  }
+  if (t.dataset && t.dataset.rcCk){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    f.resultConfig[t.dataset.rcCk] = t.checked;
+    cfgSaveLive(f, true); return;
+  }
+  if (t.dataset && t.dataset.rcPf){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    const arr = Array.isArray(f.resultConfig.perfis) ? f.resultConfig.perfis : [];
+    f.resultConfig.perfis = t.checked ? [...new Set([...arr, t.dataset.rcPf])] : arr.filter(x => x !== t.dataset.rcPf);
+    cfgSaveLive(f, true); return;
+  }
+  if (t.dataset && t.dataset.rcUs){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    const arr = Array.isArray(f.resultConfig.usuarios) ? f.resultConfig.usuarios : [];
+    f.resultConfig.usuarios = t.checked ? [...new Set([...arr, t.dataset.rcUs])] : arr.filter(x => x !== t.dataset.rcUs);
+    cfgSaveLive(f, true); return;
+  }
   if (t.dataset && t.dataset.cfgSw){
     const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return;
     cfgDe(f);
@@ -4581,11 +4673,14 @@ async function pubEnviar(){
 }
 function pubFim(){
   const c = PUB.d.config || {}, r = PUB.res, email = PUB.ident && PUB.ident.email;
+  const rc = c.result_config || {};
   const msg = (c.mensagem_final || "").trim() || MSG_FINAL_PADRAO;
+  const showIdx = rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+  const showDims = rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
   return pubShell(`<div class="card fade-up pub-card" style="padding:36px 28px"><div style="text-align:center"><span class="grid h-16 w-16 place-items-center rounded-full bg-success-50 text-success-600" style="margin:0 auto 14px">${ico("check",30)}</span><h2>Diagnóstico concluído</h2>
     <p class="pub-desc" style="margin:10px auto 0;max-width:560px;white-space:pre-line">${esc(msg)}</p>
     ${(c.identificacao||{}).modo==="identificado" && email ? `<p class="xs muted" style="margin-top:10px">Enviamos uma confirmação para ${esc(email)}${c.resultado_email?" com o seu resultado":""}.</p>` : ""}</div>
-    ${c.resultado_exibir && r ? `<div style="margin-top:24px"><div class="row between"><h3>Seu resultado</h3><span class="pill p-acc">Índice geral ${r.geral}</span></div>${r.dims.map(x=>`<div style="padding:9px 0"><div class="row between small"><b>${esc(x.d)}</b><b class="num">${x.pct}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2,x.pct)}%;animation:none;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div></div>`).join("")}<p class="xs muted" style="margin-top:8px">Escala de 0 a 100. O resultado apoia a conversa de desenvolvimento e não é critério único de decisão.</p></div>` : ""}
+    ${c.resultado_exibir && r && (showIdx || showDims) ? `<div style="margin-top:24px"><div class="row between"><h3>Seu resultado</h3>${showIdx&&r.geral!=null?`<span class="pill p-acc">Índice geral ${r.geral}</span>`:""}</div>${showDims?(r.dims||[]).map(x=>`<div style="padding:9px 0"><div class="row between small"><b>${esc(x.d)}</b><b class="num">${x.pct}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2,x.pct)}%;animation:none;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div></div>`).join(""):""}<p class="xs muted" style="margin-top:8px">Escala de 0 a 100. O resultado apoia a conversa de desenvolvimento e não é critério único de decisão.</p></div>` : ""}
     ${PUB.d.fonte!=="db" ? `<p class="xs muted" style="margin-top:18px;text-align:center">Modo demonstração: resposta e e-mails registrados apenas neste navegador.</p>` : ""}
     <div class="row" style="justify-content:center;margin-top:20px"><button class="btn" data-act="pub-novo">Responder novamente</button></div></div>`);
 }
@@ -5536,6 +5631,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           resExibir: !!i.resultado_exibir, resEmail: !!i.resultado_email,
           resultado: {exibir: !!i.resultado_exibir, email: !!i.resultado_email},
           msgFim: i.mensagem_final || "", msgFinal: i.mensagem_final || "",
+          resultConfig: i.result_config || undefined,
           secoes: Array.isArray(i.secoes) ? i.secoes : [],
           regras: Array.isArray(i.regras) ? i.regras : [],
           testes: Array.isArray(i.testes) ? i.testes : [],
@@ -5680,6 +5776,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           if (!lb) return;
           S.permissoes[lb] = {
             editar: !!pm.editar, publicar: !!pm.publicar, exportar: !!pm.exportar,
+            ver_resultados: pm.ver_resultados !== false, ver_relatorios: pm.ver_relatorios !== false,
             verIdent: !!pm.respostas_identificadas, financeiro: !!pm.financeiro,
             acessos: !!pm.acessos, verTodosClientes: !!pm.todos_clientes
           };
@@ -6068,6 +6165,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         resultado_exibir: !!(f.resultado ? f.resultado.exibir : f.resExibir),
         resultado_email: !!(f.resultado ? f.resultado.email : f.resEmail),
         mensagem_final: f.msgFinal != null ? f.msgFinal : (f.msgFim || ""),
+        result_config: f.resultConfig || null,
         secoes: f.secoes || [], regras: f.regras || [], testes: f.testes || []
       };
       try {
@@ -6297,11 +6395,86 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     async updatePermissao(perfilLabel, capKey, val){
       if (!ready() || !can("acessos")) return;
       const pDb = PERFIL_DB[perfilLabel]; if (!pDb) return;
-      const colMap = {editar:"editar", publicar:"publicar", exportar:"exportar", verIdent:"respostas_identificadas", financeiro:"financeiro", acessos:"acessos", verTodosClientes:"todos_clientes"};
+      const colMap = {editar:"editar", publicar:"publicar", exportar:"exportar", ver_resultados:"ver_resultados", ver_relatorios:"ver_relatorios", verIdent:"respostas_identificadas", financeiro:"financeiro", acessos:"acessos", verTodosClientes:"todos_clientes"};
       const col = colMap[capKey]; if (!col) return;
       try {
         await SB.client.from("permissoes").update({[col]: !!val}).eq("tenant_id", tid()).eq("perfil", pDb);
       } catch(e){}
+    },
+
+    /* ================================================================
+       5) TRILHAS DE DESENVOLVIMENTO E AVALIAÇÕES (etapas sequenciais)
+       ================================================================ */
+    async loadTracks(force){
+      const key = "tracks:all";
+      if (!force){ const hit = this.cacheGet(key); if (hit) return hit; }
+      if (!ready()) return S.trilhas || [];
+      try {
+        const {data, error} = await SB.client.rpc("nx_load_tracks");
+        if (error){
+          if (isMissingRpc(error)) return S.trilhas || [];
+          throw error;
+        }
+        const list = Array.isArray(data) ? data : [];
+        S.trilhas = list;
+        return this.cacheSet(key, list, 20000);
+      } catch(e){ return S.trilhas || []; }
+    },
+
+    async saveTrack(tr){
+      if (!ready()) return null;
+      try {
+        const {data, error} = await SB.client.rpc("nx_save_track", {
+          p_payload: {
+            id: isUuid(tr.id) ? tr.id : null,
+            client_id: resolveClientUuid(tr.client_id),
+            nome: tr.nome, descricao: tr.descricao || "",
+            obrigatoria: tr.obrigatoria !== false, ativa: tr.ativa !== false,
+            etapas: (tr.etapas || []).map(e => ({
+              titulo: e.titulo, descricao: e.descricao || "", tipo: e.tipo || "diagnostico",
+              instrument_id: resolveInstUuid(e.instrument_id || e.instrument_ref),
+              instrument_ref: e.instrument_ref || e.instrument_id || null,
+              training_id: isUuid(e.training_id) ? e.training_id : null,
+              obrigatoria: e.obrigatoria !== false
+            }))
+          }
+        });
+        if (error){ if (isMissingRpc(error)) return null; throw error; }
+        this.clearCache("tracks:");
+        return data;
+      } catch(e){ toast("Erro ao salvar trilha: " + (e.message || e)); return null; }
+    },
+
+    async enrollTrack(trackId, empIds, userIds){
+      if (!ready() || !isUuid(trackId)) return null;
+      try {
+        const {data, error} = await SB.client.rpc("nx_enroll_track", {
+          p_track_id: trackId,
+          p_employee_ids: (empIds || []).filter(isUuid),
+          p_user_ids: (userIds || []).filter(isUuid)
+        });
+        if (error){ if (isMissingRpc(error)) return null; throw error; }
+        this.clearCache("tracks:");
+        return data;
+      } catch(e){ toast("Erro ao inscrever: " + (e.message || e)); return null; }
+    },
+
+    async completeTrackStep(enrollmentId, stepId, score, obs, pubRespId){
+      if (!ready() || !isUuid(enrollmentId) || !isUuid(stepId)) return null;
+      const {data, error} = await SB.client.rpc("nx_complete_track_step", {
+        p_enrollment_id: enrollmentId, p_step_id: stepId,
+        p_score: score != null ? Number(score) : null,
+        p_observacao: obs || null,
+        p_public_response_id: isUuid(pubRespId) ? pubRespId : null
+      });
+      if (error){ if (isMissingRpc(error)) return null; throw error; }
+      this.clearCache("tracks:");
+      return data;
+    },
+
+    async deleteTrack(trackId){
+      if (!ready() || !isUuid(trackId)) return;
+      try { await SB.client.from("development_tracks").delete().eq("id", trackId); this.clearCache("tracks:"); } catch(e){}
     },
 
     async delRow(table, id){
@@ -6683,10 +6856,47 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     if (rota() === "respub-" + linkId || rota() === "relatorios") render(true);
   }
 
+  function instByRef(refId, instId){
+    return (S.formularios || []).find(f => f.id === refId || f.dbId === instId || f.id === instId)
+      || (FORMS_NATIVOS || []).find(f => f.id === refId || f.id === instId) || null;
+  }
+
+  function localPubSources(){
+    const bySlug = {};
+    (S.respPub || []).forEach(r => {
+      if (!r || !r.slug) return;
+      (bySlug[r.slug] = bySlug[r.slug] || []).push(r);
+    });
+    const out = [];
+    Object.entries(bySlug).forEach(([slug, rows]) => {
+      const f = (S.formularios || []).find(x => x.link && x.link.slug === slug);
+      if (f && f.link && f.link.db && (RES_HUB.data.links || []).some(l => l.slug === slug)) return;
+      const indVals = rows.map(r => r.res && r.res.geral).filter(v => v != null).map(Number);
+      out.push({
+        id: "loc_" + slug, slug, nome: f ? f.nome : ("Link #" + slug),
+        client_id: f ? f.cliente : null, instrument_id: f ? f.id : null,
+        ativo: !f || !f.link || f.link.ativo !== false, anonimo: f ? f.anon : true,
+        total: rows.length, indice: indVals.length ? Math.round(avg(indVals)) : null, local: true, rows, form: f
+      });
+    });
+    return out;
+  }
+
   function vResultadosUnificado(){
+    if (!can("ver_resultados")){
+      return head("Diagnósticos", "Central de resultados", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar resultados. Solicite liberação ao administrador.</div>`;
+    }
     if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
-    const links = (RES_HUB.data.links || []).filter(l => !S.clienteSel || !l.client_id || l.client_id === S.clienteSel);
-    const camps = fc(S.campanhas || []).filter(c => c.respostas.length);
+    if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
+      RGW.reportsLoaded = true;
+      DB.listReports(S.clienteSel || null, false).then(() => { if (rota() === "resultados") render(true); });
+    }
+    const dbLinks = (RES_HUB.data.links || []).filter(l => (!S.clienteSel || !l.client_id || l.client_id === S.clienteSel) && canViewDiagResult(instByRef(l.instrument_ref, l.instrument_id), "resultado"));
+    const locLinks = localPubSources().filter(l => (!S.clienteSel || !l.client_id || l.client_id === S.clienteSel) && canViewDiagResult(l.form, "resultado"));
+    const links = [...dbLinks, ...locLinks];
+    const camps = fc(S.campanhas || []).filter(c => c.respostas.length && canViewDiagResult(instByRef(c.form, c.form), "resultado"));
+    const apls = fc(S.aplicacoes || []).filter(a => canViewDiagResult(instByRef(a.form, a.form), "resultado"));
+
     const totalLinksResp = sum(links, l => Number(l.total || 0));
     const totalCampResp = sum(camps, c => c.respostas.filter(r => r.ok).length);
     const fontes = [];
@@ -6704,18 +6914,28 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         rota: "res-" + c.id, srcKey: "camp:" + c.id
       });
     });
+    apls.forEach(a => {
+      const f = formById(a.form), r = apurar(f, a.resp);
+      fontes.push({
+        tipo:"Aplicado", id:a.id, nome:f.nome, cliente:cliNome(a.cliente),
+        status:'<span class="pill p-ok">Concluído</span>', total:1, indice:Math.round(r.pctGeral),
+        rota:"diag-" + a.id, srcKey:"apl:" + a.id
+      });
+    });
+
+    const saved = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
 
     return head("Diagnósticos", "Central de resultados",
-      "Resultados em tempo real de todos os diagnósticos por Link Público e por Campanha, respeitando o k-anonimato (LGPD).",
-      `<button class="btn" data-act="res-refresh">${ico("search",14)} Atualizar do banco</button><a class="btn" href="#assistente-diag">${ico("plus",14)} Novo diagnóstico</a><a class="btn primary" href="#relatorios">${ico("doc",14)} Gerar relatório</a>`)
+      "Resultados em tempo real de todos os diagnósticos (Links Públicos, Campanhas e Aplicados), respeitando k-anonimato e visibilidade.",
+      `<button class="btn" data-act="res-refresh">${ico("search",14)} Atualizar</button><a class="btn" href="#biblioteca">${ico("plus",14)} Novo diagnóstico</a>${can("ver_relatorios")?`<a class="btn primary" href="#relatorios">${ico("doc",14)} Relatórios</a>`:""}`)
     + `<div class="grid g4" style="margin-bottom:20px">
-        ${kpi("Fontes com coleta", fontes.length, `${links.length} link(s) · ${camps.length} campanha(s)`, "pulse", "acc")}
-        ${kpi("Respostas em links públicos", totalLinksResp, "gravadas em public_responses", "link", totalLinksResp ? "ok" : "")}
-        ${kpi("Respostas em campanhas", totalCampResp, "coleta estruturada por convite", "users", totalCampResp ? "ok" : "")}
-        ${kpi("Relatórios salvos", ((typeof DB!=="undefined"&&DB.reports)||[]).length || (S.relatoriosSalvos||[]).length, "histórico versionado (SHA-256)", "doc", "g")}
+        ${kpi("Diagnósticos com dados", fontes.length, `${links.length} link(s) · ${camps.length} campanha(s) · ${apls.length} aplicado(s)`, "pulse", "acc")}
+        ${kpi("Respostas em links públicos", totalLinksResp, "coleta por link / QR Code", "link", totalLinksResp ? "ok" : "")}
+        ${kpi("Respostas em campanhas", totalCampResp, "coleta por convite", "users", totalCampResp ? "ok" : "")}
+        ${kpi("Relatórios salvos", saved.length, "histórico versionado (SHA-256)", "doc", "g")}
       </div>`
-    + (RES_HUB.loading ? `<div class="card small muted" style="text-align:center;padding:24px">Consultando resultados no banco de dados…</div>`
-      : fontes.length ? tbl(["Diagnóstico","Canal","Cliente","Status",">Respostas",">Índice","Ações"], fontes.map(f => `<tr>
+    + (RES_HUB.loading ? `<div class="card small muted" style="text-align:center;padding:24px;margin-bottom:18px">Consultando resultados no banco de dados…</div>`
+      : fontes.length ? `<div style="margin-bottom:20px">${tbl(["Diagnóstico","Canal","Cliente","Status",">Respostas",">Índice","Ações"], fontes.map(f => `<tr>
           <td class="b"><a href="#${f.rota}" style="color:inherit;text-decoration:none">${esc(f.nome)}</a></td>
           <td><span class="tag">${esc(f.tipo)}</span></td>
           <td>${esc(f.cliente)}</td>
@@ -6724,24 +6944,58 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           <td class="r num b">${f.indice}</td>
           <td class="r"><div class="row" style="justify-content:flex-end;gap:6px">
             <a class="btn sm" href="#${f.rota}">${ico("chart",13)} Analisar</a>
-            ${f.total > 0 ? `<button class="btn sm primary" data-act="rel-abrir-fonte" data-src="${esc(f.srcKey)}">${ico("doc",13)} Relatório</button>` : ""}
+            ${f.total > 0 && can("ver_relatorios") ? `<button class="btn sm primary" data-act="rel-abrir-fonte" data-src="${esc(f.srcKey)}">${ico("doc",13)} Relatório</button>` : ""}
           </div></td>
-        </tr>`))
-      : `<div class="card" style="text-align:center;padding:36px">
+        </tr>`))}</div>`
+      : `<div class="card" style="text-align:center;padding:36px;margin-bottom:20px">
           <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-500" style="margin:0 auto 12px">${ico("chart",22)}</span>
-          <h3>Nenhuma resposta coletada ainda</h3>
-          <p class="small muted" style="max-width:460px;margin:6px auto 16px">Crie e publique seu primeiro diagnóstico no assistente passo a passo para gerar um link público ou QR Code e começar a coletar respostas.</p>
-          <a class="btn primary" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a>
-        </div>`);
+          <h3>Nenhum diagnóstico com respostas visíveis ainda</h3>
+          <p class="small muted" style="max-width:480px;margin:6px auto 16px">Crie e publique um diagnóstico em <b>Novo Diagnóstico</b> para gerar um link público ou QR Code e começar a receber respostas.</p>
+          <a class="btn primary" href="#biblioteca">${ico("plus",14)} Novo Diagnóstico</a>
+        </div>`)
+    + (can("ver_relatorios") ? `<div class="card"><div class="card-h"><div><h3>Relatórios gerados</h3><p class="xs muted">Relatórios salvos disponíveis para visualização e impressão em PDF.</p></div><a class="btn sm" href="#relatorios">${ico("plus",13)} Gerar novo relatório</a></div>
+        ${tbl(["Data","Título","Modelo","Assinatura","Ações"], saved.slice(0,10).map(r=>`<tr>
+          <td class="num small">${new Date(r.created_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
+          <td class="b small">${esc(r.titulo)}</td>
+          <td><span class="tag">${esc(r.modelo||"exec")}</span></td>
+          <td class="xs muted num">${r.sha256?esc(r.sha256.slice(0,14))+"…":"—"}</td>
+          <td class="r"><button class="btn sm" data-act="rep-ver" data-id="${esc(r.id)}">${ico("doc",13)} Abrir / PDF</button></td>
+        </tr>`), {empty:"Nenhum relatório salvo ainda. Clique em <b>Relatório</b> em qualquer diagnóstico acima para gerar o primeiro."})}</div>` : "");
   }
 
   function vResPub(){
     const linkId = rota().slice(7);
-    const d = RES_HUB.detail[linkId];
+    let d = RES_HUB.detail[linkId];
+    if (linkId.startsWith("loc_")){
+      const loc = localPubSources().find(x => x.id === linkId);
+      if (loc){
+        const dimsMap = {}, dailyMap = {};
+        loc.rows.forEach(r => {
+          (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct)));
+          const dia = String(r.data || "").slice(0,10);
+          if (dia) dailyMap[dia] = (dailyMap[dia]||0)+1;
+        });
+        d = {
+          fonte:"public_link", id:loc.id, instrument_id:loc.instrument_id, slug:loc.slug, nome:loc.nome,
+          ativo:loc.ativo, anonimo:loc.anonimo, k:S.politicas.k||5, total:loc.total, indice:loc.indice,
+          favorabilidade:null, enps:null,
+          dimensoes:Object.entries(dimsMap).map(([dm,vs])=>({d:dm,pct:Math.round(avg(vs)),n:vs.length})),
+          diario:Object.entries(dailyMap).sort((a,b)=>a[0].localeCompare(b[0])).map(([dia,n])=>({dia,n})),
+          respostas:loc.rows.map(r=>({data:r.data, anon:r.anon, ident:can("verIdent")?(r.ident||{}):{}, geral:r.res&&r.res.geral, dims:r.res&&r.res.dims}))
+        };
+      }
+    }
     if (!d && SB.ok){ setTimeout(() => ensureResPubDetail(linkId, false), 30); return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Buscando respostas e indicadores no banco de dados…</div>`; }
     if (!d || d.loading) return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Calculando indicadores…</div>`;
     if (d.erro) return head("Resultados","Não foi possível carregar","","") + `<div class="empty">${esc(d.erro)} <a href="#resultados">Voltar</a></div>`;
 
+    const inst = instByRef(d.instrument_id, d.instrument_id);
+    if (!canViewDiagResult(inst, "resultado")){
+      return head("Resultados","Acesso restrito","","") + `<div class="empty">O administrador restringiu a visualização dos resultados deste diagnóstico. <a href="#resultados">Voltar</a></div>`;
+    }
+    const rc = (inst && inst.resultConfig) || {};
+    const showIdx = rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+    const showDims = rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
     const dims = Array.isArray(d.dimensoes) ? d.dimensoes : [];
     const diario = (d.diario || []).map(x => ({l: String(x.dia || "").slice(5), v: Number(x.n || 0)}));
     const resps = Array.isArray(d.respostas) ? d.respostas : [];
@@ -6749,16 +7003,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     const pubUrl = d.slug ? base + "#pub-" + d.slug : "";
 
     return `<div class="crumbs" style="margin-bottom:8px"><a href="#resultados">Resultados</a> / ${esc(d.nome)}</div>`
-    + head("Resultados · Link público", esc(d.nome), `${d.total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"}`,
-      `<button class="btn" data-act="respub-refresh" data-id="${esc(linkId)}">${ico("search",14)} Atualizar</button>${pubUrl?`<button class="btn" data-act="copy-txt" data-v="${esc(pubUrl)}">${ico("link",14)} Copiar link</button>`:""}<button class="btn primary" data-act="rel-abrir-fonte" data-src="link:${esc(linkId)}">${ico("doc",14)} Gerar relatório</button>`)
+    + head("Resultados · Link público", esc(d.nome), `${d.total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"} · Formato: ${esc(rc.formato||"completo")}`,
+      `<button class="btn" data-act="respub-refresh" data-id="${esc(linkId)}">${ico("search",14)} Atualizar</button>${pubUrl?`<button class="btn" data-act="copy-txt" data-v="${esc(pubUrl)}">${ico("link",14)} Copiar link</button>`:""}${can("ver_relatorios")?`<button class="btn primary" data-act="rel-abrir-fonte" data-src="link:${esc(linkId)}">${ico("doc",14)} Gerar relatório</button>`:""}`)
     + (d.anonimo && d.total > 0 && d.total < (d.k || 5) ? `<div class="banner info"><span><b>Proteção LGPD (k-anonimato):</b> este diagnóstico tem ${d.total} resposta(s), abaixo do limiar k=${d.k||5}. Aguarde mais participações antes de compartilhar recortes por área.</span></div>` : "")
     + `<div class="grid g4" style="margin-bottom:20px">
-        ${kpi("Respostas válidas", d.total, "salvas no PostgreSQL", "users", d.total >= (d.k||5) ? "ok" : "warn")}
-        ${kpi("Índice geral", d.indice != null ? Math.round(d.indice) : "—", "média 0–100 das dimensões", "chart", d.indice >= 70 ? "ok" : d.indice >= 55 ? "warn" : "crit")}
-        ${kpi("Favorabilidade", d.favorabilidade != null ? pct(d.favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc")}
-        ${kpi("eNPS", d.enps != null ? Math.round(d.enps) : "—", "promotores − detratores", "star", d.enps == null ? "" : d.enps >= 30 ? "ok" : "warn")}
+        ${kpi("Respostas válidas", d.total, "coletadas pelo link", "users", d.total >= (d.k||5) ? "ok" : "warn")}
+        ${showIdx ? kpi("Índice geral", d.indice != null ? Math.round(d.indice) : "—", "média 0–100 das dimensões", "chart", d.indice >= 70 ? "ok" : d.indice >= 55 ? "warn" : "crit") : ""}
+        ${showIdx ? kpi("Favorabilidade", d.favorabilidade != null ? pct(d.favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc") : ""}
+        ${showIdx ? kpi("eNPS", d.enps != null ? Math.round(d.enps) : "—", "promotores − detratores", "star", d.enps == null ? "" : d.enps >= 30 ? "ok" : "warn") : ""}
       </div>`
-    + `<div class="grid g2" style="margin-bottom:20px">
+    + (showDims ? `<div class="grid g2" style="margin-bottom:20px">
         <div class="card"><div class="card-h"><h3>Resultado por dimensão</h3><span class="xs muted">menor para maior</span></div>
           ${dims.length ? dims.map(x => `<div style="padding:9px 0;border-top:1px solid var(--line)">
             <div class="row between small"><b>${esc(x.d)}</b><div class="row" style="gap:8px"><b class="num">${Math.round(x.pct)}</b>${can("editar") && x.pct < 65 ? `<button class="btn sm ghost" data-act="plano-de-dim" data-t="${esc(x.d + " — " + d.nome)}" title="Criar plano de ação">${ico("plus",12)} Ação</button>` : ""}</div></div>
@@ -6770,14 +7024,14 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           ${dims.length >= 3 ? chartRadar(dims.map(x => x.d), [{name:"Atual", vals:dims.map(x => Math.round(x.pct)), c:"#465fff"}], {max:100})
             : (diario.length ? chartCols(diario, {h:220, name:"Respostas"}) : `<p class="small muted">Aguardando mais respostas para exibir o gráfico.</p>`)}
         </div>
-      </div>`
-    + (dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:180, name:"Respostas"})}</div>` : "")
+      </div>` : "")
+    + (showDims && dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:180, name:"Respostas"})}</div>` : "")
     + `<div class="card"><div class="card-h"><h3>Participações recentes</h3><span class="xs muted">${d.anonimo ? "Modo anônimo — nomes não coletados" : (can("verIdent") ? "Identificação visível pelo seu perfil" : "Identificação protegida pelo seu perfil")}</span></div>
-        ${tbl(["Data","Participante",">Índice geral","Resumo das dimensões"], resps.slice(0, 30).map(r => `<tr>
+        ${tbl(["Data","Participante", ...(showIdx?[">Índice geral"]:[]),"Resumo das dimensões"], resps.slice(0, 30).map(r => `<tr>
           <td class="num small">${new Date(r.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
           <td class="small">${r.anon ? '<span class="muted">Anônimo</span>' : (r.ident && (r.ident.nome || r.ident.email) ? `<b>${esc(r.ident.nome||"")}</b> <span class="xs muted">${esc(r.ident.email||"")}</span>` : '<span class="muted">Protegido (LGPD)</span>')}</td>
-          <td class="r num b">${r.geral != null ? Math.round(r.geral) : "—"}</td>
-          <td class="xs muted">${(r.dims || []).slice(0, 4).map(dm => `${esc(dm.d)}: ${Math.round(dm.pct)}`).join(" · ") || "—"}</td>
+          ${showIdx?`<td class="r num b">${r.geral != null ? Math.round(r.geral) : "—"}</td>`:""}
+          <td class="xs muted">${showDims ? ((r.dims || []).slice(0, 4).map(dm => `${esc(dm.d)}: ${Math.round(dm.pct)}`).join(" · ") || "—") : "Oculto pela configuração do diagnóstico"}</td>
         </tr>`), {empty:"Nenhuma resposta recebida neste link ainda."})}
       </div>`;
   }
@@ -6794,10 +7048,21 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
   function rgwAllSources(){
     const out = [];
     ((RES_HUB.data && RES_HUB.data.links) || []).forEach(l => {
-      if (Number(l.total || 0) > 0) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0)});
+      const inst = instByRef(l.instrument_ref, l.instrument_id);
+      if (Number(l.total || 0) > 0 && canViewDiagResult(inst, "relatorio")) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+    });
+    localPubSources().forEach(l => {
+      if (l.total > 0 && canViewDiagResult(l.form, "relatorio")) out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
     });
     (S.campanhas || []).filter(c => (c.respostas || []).length > 0).forEach(c => {
-      out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length});
+      const inst = instByRef(c.form, c.form);
+      if (!canViewDiagResult(inst, "relatorio")) return;
+      out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length, rc:(inst&&inst.resultConfig)||null});
+    });
+    fc(S.aplicacoes || []).forEach(a => {
+      const f = formById(a.form);
+      if (!canViewDiagResult(f, "relatorio")) return;
+      out.push({key:"apl:"+a.id, kind:"apl", id:a.id, nome:`${f.nome} — ${cliNome(a.cliente)}`, sub:`Diagnóstico aplicado · ${fd(a.data)}`, client_id:a.cliente, instrument_id:a.form, total:1, apl:a, rc:(f&&f.resultConfig)||null});
     });
     return out;
   }
@@ -6807,6 +7072,29 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     const modLabel = {exec:"Relatório Executivo", gestor:"Relatório para Gestor", ind:"Devolutiva Individual", nr01:"Relatório NR-01 · Riscos Psicossociais"}[RGW.modelo] || "Relatório";
     const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
     const notaHtml = (RGW.nota || "").trim() ? `<div style="background:#f8fafc;border-left:3px solid #465fff;padding:12px 14px;border-radius:0 8px 8px 0;margin:14px 0"><div style="font-size:11px;font-weight:700;color:#465fff;text-transform:uppercase;letter-spacing:.05em">Análise do consultor</div><p style="font-size:13px;line-height:1.6;margin:4px 0 0;white-space:pre-line">${esc(RGW.nota)}</p></div>` : "";
+    const rc = srcObj.rc || {};
+
+    if (srcObj.kind === "apl"){
+      const a = srcObj.apl, f = formById(a.form), r = apurar(f, a.resp);
+      const dims = Object.entries(r.por || {}).map(([d, v]) => ({d, pct:(v-1)/4*100, n:1}));
+      const forc = dims.slice().sort((x,y) => y.pct - x.pct).slice(0, 3);
+      const risc = dims.slice().sort((x,y) => x.pct - y.pct).slice(0, 3);
+      const planos = S.planos.filter(p => (p.origem || "").includes(a.id) || (p.titulo || "").includes(f.nome));
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliNome(a.cliente)} · ${f.nome} · ${fd(a.data)}`,
+        indice: Math.round(r.pctGeral), fav: "—", enps: "—", total: 1,
+        dims, forc, risc, alertas: r.gaps.slice(0,5).map(g=>`${g.d}: ${g.q.t}`), temas: [], planos, notaHtml, k: 1, isNr01: RGW.modelo === "nr01", rc});
+    }
+
+    if (srcObj.kind === "link_local"){
+      const loc = srcObj.loc, dimsMap = {};
+      loc.rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
+      const dims = Object.entries(dimsMap).map(([d, vs]) => ({d, pct:avg(vs), n:vs.length}));
+      const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
+      const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${loc.slug}) · ${loc.total} resposta(s)`,
+        indice: loc.indice != null ? Math.round(loc.indice) : "—", fav: "—", enps: "—", total: loc.total,
+        dims, forc, risc, alertas: [], temas: [], planos: [], notaHtml, k: S.politicas.k||5, isNr01: RGW.modelo === "nr01", rc});
+    }
 
     /* Campanha local/relacional */
     if (srcObj.kind === "camp"){
@@ -6823,7 +7111,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const planos = S.planos.filter(p => p.origem === c.id || (p.titulo || "").includes(c.nome));
       return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliNome(c.cliente)} · ${x.f.nome} v${c.versao} · ${x.R.length} respostas · k ≥ ${x.k}`,
         indice: Math.round(x.indice), fav: pct(x.fav), enps: x.enps == null ? "—" : Math.round(x.enps), total: x.R.length,
-        dims, forc, risc, alertas: x.alertas.map(a => a.m), temas: x.temas, planos, notaHtml, k: x.k, isNr01: RGW.modelo === "nr01"});
+        dims, forc, risc, alertas: x.alertas.map(a => a.m), temas: x.temas, planos, notaHtml, k: x.k, isNr01: RGW.modelo === "nr01", rc});
     }
 
     /* Link Público (dados reais do PostgreSQL via nx_diagnostic_analytics) */
@@ -6842,11 +7130,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${d.slug}) · ${d.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
       indice: d.indice != null ? Math.round(d.indice) : "—", fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
       enps: d.enps != null ? Math.round(d.enps) : "—", total: d.total,
-      dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01"});
+      dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01", rc});
   }
 
   function rgwComposeEditorial(p){
-    const s = RGW.secoes;
+    const s = RGW.secoes, rc = p.rc || {};
+    const showKpis = s.kpis && rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+    const showDims = s.dims && rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
+    const showForc = s.forcas && rc.mostrar_forcas_riscos !== false && rc.formato !== "resumo";
+    const showPlanos = s.planos && rc.mostrar_recomendacoes !== false;
+    const showCom = s.comentarios && rc.mostrar_comentarios !== false;
     const bar = d => `<tr><td style="padding:6px 0">${esc(d.d)}</td><td style="width:52%;padding:6px 10px"><div style="height:8px;border-radius:9px;background:#eef1f5"><div style="height:8px;border-radius:9px;width:${Math.min(100,Math.max(0,d.pct))}%;background:${d.pct>=70?"#12b76a":d.pct>=55?"#f79009":"#f04438"}"></div></div></td><td style="text-align:right;font-weight:700">${Math.round(d.pct)}${p.isNr01 ? ` <span style="font-size:11px;color:${d.pct<55?"#d92d20":d.pct<70?"#b54708":"#027a48"}">(${d.pct<55?"Risco alto":d.pct<70?"Moderado":"Baixo"})</span>`:""}</td></tr>`;
     return `<div class="relpage">${p.wm}
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #465fff;padding-bottom:12px;margin-bottom:16px">
@@ -6854,20 +7147,23 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         <div style="text-align:right;font-size:12px;color:#667085"><b style="color:#465fff">${esc(S.tenant.nome)}</b><br>${new Date().toLocaleDateString("pt-BR")}</div>
       </div>
       ${p.notaHtml}
-      ${s.kpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px">${[["Respostas válidas",p.total],["Índice geral",p.indice],["Favorabilidade",p.fav],["eNPS",p.enps]].map(([l,v])=>`<div style="border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px"><div style="font-size:11px;color:#667085">${l}</div><div style="font-size:21px;font-weight:700;color:#101828;margin-top:2px">${v}</div></div>`).join("")}</div>` : ""}
-      ${s.dims && p.dims.length ? `<h3 style="font-size:14px;margin:14px 0 6px;color:#101828">${p.isNr01 ? "Matriz de fatores psicossociais (NR-01)" : "Pontuação por dimensão (0–100)"}</h3><table style="width:100%;font-size:13px;border-collapse:collapse">${p.dims.map(bar).join("")}</table>` : ""}
-      ${s.forcas && p.dims.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">
+      ${showKpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px">${[["Respostas válidas",p.total],["Índice geral",p.indice],["Favorabilidade",p.fav],["eNPS",p.enps]].map(([l,v])=>`<div style="border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px"><div style="font-size:11px;color:#667085">${l}</div><div style="font-size:21px;font-weight:700;color:#101828;margin-top:2px">${v}</div></div>`).join("")}</div>` : ""}
+      ${showDims && p.dims.length ? `<h3 style="font-size:14px;margin:14px 0 6px;color:#101828">${p.isNr01 ? "Matriz de fatores psicossociais (NR-01)" : "Pontuação por dimensão (0–100)"}</h3><table style="width:100%;font-size:13px;border-collapse:collapse">${p.dims.map(bar).join("")}</table>` : ""}
+      ${showForc && p.dims.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">
         <div style="border:1px solid #d1fadf;background:#f6fef9;border-radius:10px;padding:12px"><h3 style="font-size:13px;color:#027a48;margin:0 0 6px">Principais forças</h3><ul style="font-size:13px;margin:0;padding-left:18px">${p.forc.map(d=>`<li><b>${esc(d.d)}</b> (${Math.round(d.pct)}/100)</li>`).join("")}</ul></div>
         <div style="border:1px solid #fee4e2;background:#fffbfa;border-radius:10px;padding:12px"><h3 style="font-size:13px;color:#b42318;margin:0 0 6px">${p.isNr01 ? "Fatores de risco prioritários (PGR)" : "Pontos de atenção"}</h3><ul style="font-size:13px;margin:0;padding-left:18px">${p.risc.map(d=>`<li><b>${esc(d.d)}</b> (${Math.round(d.pct)}/100)</li>`).join("")}</ul></div>
       </div>` : ""}
       ${s.alertas && p.alertas.length ? `<div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#fffaeb;border:1px solid #fedf89;font-size:12px;color:#b54708"><b>Observações metodológicas e LGPD:</b><ul style="margin:4px 0 0 18px">${p.alertas.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
-      ${s.comentarios && p.temas.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Temas mais citados nos comentários</h3><ul style="font-size:13px">${p.temas.slice(0,5).map(t=>`<li><b>${esc(t.n)}</b> (${t.c.length} menções)</li>`).join("")}</ul>` : ""}
-      ${s.planos ? `<h3 style="font-size:14px;margin:16px 0 6px">Plano de ação vinculado</h3>${p.planos.length ? `<ul style="font-size:13px">${p.planos.map(a=>`<li><b>${esc(a.titulo)}</b> — ${esc(a.resp)}, prazo ${fd(a.prazo)} (${esc(a.status)})</li>`).join("")}</ul>` : `<p style="font-size:13px;color:#667085">Nenhuma ação vinculada ainda. Recomenda-se registrar ações para os pontos de atenção acima.</p>`}` : ""}
+      ${showCom && p.temas.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Temas mais citados nos comentários</h3><ul style="font-size:13px">${p.temas.slice(0,5).map(t=>`<li><b>${esc(t.n)}</b> (${t.c.length} menções)</li>`).join("")}</ul>` : ""}
+      ${showPlanos ? `<h3 style="font-size:14px;margin:16px 0 6px">Plano de ação vinculado</h3>${p.planos.length ? `<ul style="font-size:13px">${p.planos.map(a=>`<li><b>${esc(a.titulo)}</b> — ${esc(a.resp)}, prazo ${fd(a.prazo)} (${esc(a.status)})</li>`).join("")}</ul>` : `<p style="font-size:13px;color:#667085">Nenhuma ação vinculada ainda. Recomenda-se registrar ações para os pontos de atenção acima.</p>`}` : ""}
       <p style="font-size:11px;color:#98a2b3;margin-top:20px;border-top:1px solid #f2f4f7;padding-top:10px">Documento gerado pelo NexusConsulting em ${new Date().toLocaleString("pt-BR")}. Grupos com menos de ${p.k} respondentes são omitidos conforme LGPD. ${p.isNr01 ? "Valide medidas de prevenção junto ao SESMT/PGR conforme NR-01 vigente." : "Este relatório apoia decisões técnicas com revisão profissional obrigatória."}</p>
     </div>`;
   }
 
   function vRelatoriosGuiado(){
+    if (!can("ver_relatorios")){
+      return head("Diagnósticos", "Relatórios e exportações", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar relatórios. Solicite liberação ao administrador.</div>`;
+    }
     if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
     if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
       RGW.reportsLoaded = true;
@@ -7468,6 +7764,407 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
   @page{size:A4;margin:14mm}
 }`;
   document.head.appendChild(st);
+})();
+/* =====================================================================
+   NEXUSCONSULTING — Trilhas de Desenvolvimento e Avaliações
+   Etapas sequenciais obrigatórias ligando diagnósticos e treinamentos
+   ===================================================================== */
+(function(){
+  const TR_ST = {loaded:false, loading:false, run:null};
+
+  function allTrilhas(){
+    return Array.isArray(S.trilhas) ? S.trilhas : [];
+  }
+
+  async function ensureTrilhas(force){
+    if (TR_ST.loading) return;
+    if (TR_ST.loaded && !force) return;
+    TR_ST.loading = true;
+    try {
+      if (typeof DB !== "undefined" && DB.loadTracks) await DB.loadTracks(force);
+      TR_ST.loaded = true;
+    } catch(e){}
+    TR_ST.loading = false;
+    if (/^trilha/.test(rota())) render(true);
+  }
+
+  function stepStatusFor(enr, tr, step){
+    const list = enr.etapas_status || [];
+    const found = list.find(x => x.step_id === step.id);
+    if (found && found.status) return found.status;
+    /* Fallback local para sequência obrigatória */
+    const ord = tr.etapas || [];
+    const idx = ord.findIndex(x => x.id === step.id);
+    if (idx <= 0) return "disponivel";
+    const prevPending = ord.slice(0, idx).some(prev => {
+      if (prev.obrigatoria === false) return false;
+      const ps = list.find(x => x.step_id === prev.id);
+      return !ps || ps.status !== "concluida";
+    });
+    return prevPending ? "bloqueada" : "disponivel";
+  }
+
+  function findInst(step){
+    return (S.formularios || []).find(f => f.id === step.instrument_id || f.dbId === step.instrument_id || f.id === step.instrument_ref)
+      || (FORMS_NATIVOS || []).find(f => f.id === step.instrument_id || f.id === step.instrument_ref) || null;
+  }
+
+  function trStatusPill(st){
+    const m = {concluida:["p-ok","Concluída"], em_andamento:["p-acc","Em andamento"], nao_iniciada:["p-mut","Não iniciada"]}[st] || ["p-mut", st||"Pendente"];
+    return `<span class="pill ${m[0]}">${m[1]}</span>`;
+  }
+
+  /* ===================================================================
+     1) LISTA DE TRILHAS (#trilhas)
+     =================================================================== */
+  function vTrilhas(){
+    if (SB.ok && !TR_ST.loaded && !TR_ST.loading) setTimeout(() => ensureTrilhas(false), 30);
+    const L = allTrilhas().filter(tr => !S.clienteSel || !tr.client_id || tr.client_id === S.clienteSel);
+    const totEnr = sum(L, t => (t.inscricoes || []).length);
+    const concEnr = sum(L, t => (t.inscricoes || []).filter(e => e.status === "concluida").length);
+    const medProg = totEnr ? Math.round(sum(L, t => sum(t.inscricoes || [], e => Number(e.progresso || 0))) / totEnr) : 0;
+
+    return head("Pessoas", "Trilhas de desenvolvimento e avaliações",
+      "Sequencie avaliações diagnósticas e treinamentos obrigatórios. Os profissionais avançam etapa por etapa na ordem definida.",
+      `${SB.ok ? `<button class="btn" data-act="tr-refresh">${ico("search",14)} Atualizar</button>` : ""}${can("editar") ? `<button class="btn primary" data-act="tr-nova">${ico("plus",14)} Nova trilha</button>` : ""}`)
+    + `<div class="grid g4" style="margin-bottom:20px">
+        ${kpi("Trilhas ativas", L.filter(t => t.ativa !== false).length, `${L.length} cadastrada(s)`, "route", "acc")}
+        ${kpi("Etapas configuradas", sum(L, t => (t.etapas || []).length), "diagnósticos e treinamentos", "form")}
+        ${kpi("Profissionais inscritos", totEnr, `${concEnr} trilha(s) concluída(s)`, "users", "g")}
+        ${kpi("Progresso médio", pct(medProg), "avanço nas etapas obrigatórias", "target", medProg >= 70 ? "ok" : "warn")}
+      </div>`
+    + (L.length ? `<div class="grid g3">${L.map(tr => {
+        const ets = tr.etapas || [], inscs = tr.inscricoes || [];
+        const avgP = inscs.length ? Math.round(avg(inscs.map(e => Number(e.progresso || 0)))) : 0;
+        return `<div class="card hov stack fade-up" data-act="go" data-r="trilha-${esc(tr.id)}" style="gap:10px;cursor:pointer">
+          <div class="row between">
+            <span class="pill ${tr.ativa===false?"p-mut":"p-ok"}">${tr.ativa===false?"Inativa":"Ativa"}</span>
+            ${tr.obrigatoria!==false?'<span class="tag">Obrigatória</span>':'<span class="tag">Opcional</span>'}
+          </div>
+          <h3>${esc(tr.nome)}</h3>
+          <p class="xs muted" style="flex:1">${esc(tr.descricao || "Sem descrição.")}</p>
+          <div class="xs muted">${tr.client_id ? esc(cliNome(tr.client_id)) + " · " : ""}${ets.length} etapa(s) · ${inscs.length} inscrito(s)</div>
+          <div class="row between xs" style="margin-top:4px"><span class="muted">Conclusão média</span><b class="num">${pct(avgP)}</b></div>
+          <div class="bar"><i style="width:${avgP}%"></i></div>
+        </div>`;
+      }).join("")}</div>`
+      : `<div class="card" style="text-align:center;padding:36px">
+          <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-500" style="margin:0 auto 12px">${ico("route",22)}</span>
+          <h3>Nenhuma trilha de desenvolvimento criada</h3>
+          <p class="small muted" style="max-width:480px;margin:6px auto 16px">Crie uma trilha com etapas sequenciais de avaliação e treinamento para acompanhar a evolução obrigatória dos profissionais.</p>
+          ${can("editar") ? `<button class="btn primary" data-act="tr-nova">${ico("plus",14)} Criar primeira trilha</button>` : ""}
+        </div>`);
+  }
+
+  /* ===================================================================
+     2) DETALHE E EXECUÇÃO SEQUENCIAL DA TRILHA (#trilha-<id>)
+     =================================================================== */
+  function vTrilhaDetalhe(id){
+    if (TR_ST.run && TR_ST.run.trackId === id) return vTrilhaRunner();
+    const tid = id || rota().slice(7);
+    const tr = allTrilhas().find(t => t.id === tid);
+    if (!tr) return `<div class="empty">Trilha não encontrada. <a href="#trilhas">Voltar para Trilhas</a></div>`;
+
+    const ets = (tr.etapas || []).slice().sort((a,b) => (a.ordem||0) - (b.ordem||0));
+    const inscs = tr.inscricoes || [];
+    const ed = can("editar");
+    const uid = typeof SB !== "undefined" && SB.ctx && SB.ctx.user_id;
+    const myEnr = inscs.find(e => uid && e.user_id === uid) || (!ed && inscs[0]) || inscs[0] || null;
+
+    return `<div class="crumbs" style="margin-bottom:8px"><a href="#trilhas">Trilhas</a> / ${esc(tr.nome)}</div>`
+    + head("Trilha de desenvolvimento", esc(tr.nome),
+      `${tr.client_id ? cliNome(tr.client_id) + " · " : ""}${ets.length} etapa(s) sequenciais · ${tr.obrigatoria!==false?"Conclusão obrigatória":"Opcional"}`,
+      `${ed ? `<button class="btn" data-act="tr-edit" data-id="${esc(tr.id)}">${ico("edit",14)} Editar trilha</button><button class="btn" data-act="tr-inscrever" data-id="${esc(tr.id)}">${ico("users",14)} Inscrever profissionais</button><button class="btn primary" data-act="tr-etapa-nova" data-id="${esc(tr.id)}">${ico("plus",14)} Adicionar etapa</button>` : ""}`)
+    + (tr.descricao ? `<div class="card flat" style="margin-bottom:16px"><p class="small">${esc(tr.descricao)}</p></div>` : "")
+    + `<div class="grid" style="grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start">
+        <div class="card">
+          <div class="card-h"><div><h3>Etapas em sequência</h3><p class="xs muted">Cada etapa obrigatória desbloqueia a próxima após a conclusão.</p></div><span class="pill p-acc">${ets.length} etapa(s)</span></div>
+          ${ets.length ? ets.map((st, idx) => {
+            const inst = st.tipo === "diagnostico" ? findInst(st) : null;
+            const trn = st.tipo === "treinamento" && st.training_id ? (S.treinamentos || []).find(x => x.id === st.training_id) : null;
+            const curStatus = myEnr ? stepStatusFor(myEnr, tr, st) : "disponivel";
+            const progInfo = myEnr && (myEnr.etapas_status || []).find(x => x.step_id === st.id);
+            return `<div class="row nowrap" style="gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:flex-start">
+              <span class="nx-onb-num" style="margin-top:2px;${curStatus==="concluida"?"background:var(--ok);color:#fff":curStatus==="disponivel"?"background:var(--accent);color:#fff":""}">${curStatus==="concluida"?ico("check",13):(idx+1)}</span>
+              <div style="flex:1;min-width:0">
+                <div class="row" style="gap:6px;align-items:center">
+                  <b class="small">${esc(st.titulo)}</b>
+                  <span class="tag">${st.tipo === "treinamento" ? "Treinamento" : "Avaliação / Diagnóstico"}</span>
+                  ${st.obrigatoria!==false ? '<span class="pill p-warn">Obrigatória</span>' : '<span class="pill p-mut">Opcional</span>'}
+                </div>
+                ${st.descricao ? `<p class="xs muted" style="margin-top:3px">${esc(st.descricao)}</p>` : ""}
+                <div class="xs muted" style="margin-top:4px">${inst ? "Diagnóstico: " + esc(inst.nome) : trn ? "Treinamento: " + esc(trn.tema) : ""}
+                  ${progInfo && progInfo.score != null ? ` · Nota: <b>${Math.round(progInfo.score)}</b>` : ""}
+                  ${progInfo && progInfo.concluido_em ? ` · Concluída em ${fd(progInfo.concluido_em.slice(0,10))}` : ""}
+                </div>
+                ${myEnr ? `<div class="row" style="gap:8px;margin-top:8px">
+                  ${curStatus==="concluida" ? `<span class="pill p-ok">${ico("check",12)} Etapa concluída</span>`
+                    : curStatus==="disponivel" ? (st.tipo==="diagnostico" && inst
+                        ? `<button class="btn sm primary" data-act="tr-exec" data-t="${esc(tr.id)}" data-e="${esc(myEnr.id)}" data-s="${esc(st.id)}">${ico("play",13)} Realizar avaliação</button>`
+                        : `<button class="btn sm primary" data-act="tr-concluir" data-t="${esc(tr.id)}" data-e="${esc(myEnr.id)}" data-s="${esc(st.id)}">${ico("check",13)} Concluir etapa</button>`)
+                    : `<span class="xs muted">${ico("lock",12)} Bloqueada — conclua a etapa ${idx} primeiro</span>`}
+                </div>` : ""}
+              </div>
+              ${ed ? `<div class="row nowrap" style="gap:4px">
+                <button class="btn sm ghost" data-act="tr-st-up" data-t="${esc(tr.id)}" data-i="${idx}" ${idx===0?"disabled":""} title="Subir">↑</button>
+                <button class="btn sm ghost" data-act="tr-st-dn" data-t="${esc(tr.id)}" data-i="${idx}" ${idx===ets.length-1?"disabled":""} title="Descer">↓</button>
+                <button class="btn sm ghost" data-act="tr-st-rm" data-t="${esc(tr.id)}" data-i="${idx}" title="Remover">${ico("trash",13)}</button>
+              </div>` : ""}
+            </div>`;
+          }).join("") : `<p class="small muted">Nenhuma etapa adicionada ainda. Clique em <b>Adicionar etapa</b> para montar a sequência.</p>`}
+        </div>
+        <div class="card">
+          <div class="card-h"><div><h3>Participantes inscritos</h3><p class="xs muted">Acompanhe o avanço individual em cada etapa.</p></div><span class="pill p-mut">${inscs.length}</span></div>
+          ${inscs.length ? inscs.map(en => `<div style="padding:10px 0;border-top:1px solid var(--line)">
+            <div class="row between small"><b>${esc(en.participante_nome || "Participante")}</b>${trStatusPill(en.status)}</div>
+            <div class="row between xs muted" style="margin:5px 0 4px"><span>Etapa atual: ${en.etapa_atual || 1} de ${Math.max(1, ets.length)}</span><b class="num">${pct(en.progresso || 0)}</b></div>
+            <div class="bar"><i style="width:${en.progresso||0}%;background:${en.status==="concluida"?"var(--ok)":"var(--accent)"}"></i></div>
+            ${ed && en.status !== "concluida" ? `<div class="row" style="gap:6px;margin-top:8px">${ets.map((st,i)=>{
+              const stCur = stepStatusFor(en, tr, st);
+              if (stCur !== "disponivel") return "";
+              return `<button class="btn sm" data-act="${st.tipo==="diagnostico"&&findInst(st)?"tr-exec":"tr-concluir"}" data-t="${esc(tr.id)}" data-e="${esc(en.id)}" data-s="${esc(st.id)}">${ico("play",12)} Executar etapa ${i+1} (${esc(en.participante_nome.split(" ")[0])})</button>`;
+            }).join("")}</div>` : ""}
+          </div>`).join("") : `<p class="small muted">Nenhum profissional inscrito. Clique em <b>Inscrever profissionais</b>.</p>`}
+          ${ed ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);text-align:right"><button class="btn sm ghost" style="color:var(--crit)" data-act="tr-del" data-id="${esc(tr.id)}">${ico("trash",13)} Excluir trilha</button></div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  /* ===================================================================
+     3) RUNNER DE AVALIAÇÃO DENTRO DA TRILHA
+     =================================================================== */
+  function vTrilhaRunner(){
+    const R = TR_ST.run;
+    const I = R.I, m = motor(I, R.resp), qs = qsDe(I), q = m.atual ? qs.find(x => x.id === m.atual) : null;
+    const header = `<div class="runner"><div class="row between" style="margin-bottom:14px"><div><b class="small">${esc(R.step.titulo)}</b><div class="xs muted">${esc(I.nome)} · ${esc(R.enr.participante_nome || "Participante")}</div></div><button class="btn sm ghost" data-act="tr-run-sair">Sair da etapa</button></div>`;
+    if (!q){
+      return header + `<div class="card fade-up" style="text-align:center;padding:32px">
+        <h2>Avaliação respondida!</h2>
+        <p class="small muted" style="margin-top:6px">Clique abaixo para registrar a conclusão desta etapa e desbloquear a próxima na trilha.</p>
+        <div class="row" style="justify-content:center;gap:10px;margin-top:16px">
+          <button class="btn" data-act="tr-run-back">${ico("back",14)} Revisar</button>
+          <button class="btn green" data-act="tr-run-fim">${ico("check",14)} Concluir etapa e avançar</button>
+        </div></div></div>`;
+    }
+    const pos = m.path.indexOf(q.id) + 1, tot = Math.max(pos, m.visiveis);
+    return header + `<div class="bar" style="margin-bottom:6px"><i style="width:${(pos-1)/tot*100}%;transition:width .3s"></i></div>
+      <div class="row between xs muted" style="margin-bottom:14px"><span class="num">Pergunta ${pos} de ${tot} · ${esc(q.secNome)}</span><span>Etapa obrigatória</span></div>
+      <div class="card fade-up" style="padding:26px"><h2 style="margin-bottom:18px">${esc(q.t)}</h2>${qInput(q, R.resp[q.id] ?? R.mem[q.id], "tr", R.tmp[q.id])}</div>
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="tr-run-back" ${pos<=1?"disabled":""}>${ico("back",14)} Anterior</button><button class="btn primary" data-act="tr-run-next">Próxima ${ico("arrow",14)}</button></div></div>`;
+  }
+
+  const _origCtxDe = ctxDe;
+  ctxDe = function(ctx){
+    if (ctx === "tr" && TR_ST.run) return {X: TR_ST.run, I: TR_ST.run.I};
+    return _origCtxDe(ctx);
+  };
+
+  /* ===================================================================
+     4) HANDLERS (CRUD + SEQUÊNCIA + EXECUÇÃO)
+     =================================================================== */
+  async function persistTrackLocalAndDb(tr){
+    S.trilhas = S.trilhas || [];
+    if (!S.trilhas.includes(tr)) S.trilhas.unshift(tr);
+    if (typeof DB !== "undefined" && DB.saveTrack){
+      const res = await DB.saveTrack(tr);
+      if (res && res.track_id){
+        tr.id = res.track_id;
+        await DB.loadTracks(true);
+      }
+    }
+    save(); render(true);
+  }
+
+  Object.assign(HANDLERS, {
+    "tr-refresh": () => { ensureTrilhas(true); toast("Atualizando trilhas…"); },
+    "tr-nova": () => {
+      openForm("Nova trilha de desenvolvimento", [
+        {k:"nome", l:"Nome da trilha *", req:1, full:1},
+        {k:"cliente", l:"Cliente (opcional)", t:"select", o:CLI_OPTS()},
+        {k:"obrigatoria", l:"Trilha obrigatória (exige conclusão sequencial)", t:"check"},
+        {k:"descricao", l:"Descrição e objetivo", t:"textarea", full:1}
+      ], {cliente:S.clienteSel||"", obrigatoria:true}, async v => {
+        const tr = {id:uid("tr_"), client_id:v.cliente||null, nome:v.nome, descricao:v.descricao||"", obrigatoria:!!v.obrigatoria, ativa:true, etapas:[], inscricoes:[]};
+        await persistTrackLocalAndDb(tr);
+        toast("Trilha criada! Adicione as etapas na sequência desejada.");
+        go("trilha-" + tr.id);
+      });
+    },
+    "tr-edit": el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.id); if (!tr) return;
+      openForm("Editar trilha", [
+        {k:"nome", l:"Nome da trilha *", req:1, full:1},
+        {k:"cliente", l:"Cliente (opcional)", t:"select", o:CLI_OPTS()},
+        {k:"obrigatoria", l:"Trilha obrigatória", t:"check"},
+        {k:"ativa", l:"Trilha ativa", t:"check"},
+        {k:"descricao", l:"Descrição", t:"textarea", full:1}
+      ], {nome:tr.nome, cliente:tr.client_id||"", obrigatoria:tr.obrigatoria!==false, ativa:tr.ativa!==false, descricao:tr.descricao||""}, async v => {
+        Object.assign(tr, {nome:v.nome, client_id:v.cliente||null, obrigatoria:!!v.obrigatoria, ativa:!!v.ativa, descricao:v.descricao||""});
+        await persistTrackLocalAndDb(tr);
+        toast("Trilha atualizada");
+      });
+    },
+    "tr-etapa-nova": el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.id); if (!tr) return;
+      const instOpts = [["","— Escolha um diagnóstico —"], ...(S.formularios||[]).map(f=>[f.id, f.nome+" ("+f.status+")"]), ...(FORMS_NATIVOS||[]).map(f=>[f.id, f.nome+" (modelo)"])];
+      const trnOpts = [["","— Treinamento personalizado / livre —"], ...(S.treinamentos||[]).map(t=>[t.id, t.tema+" · "+cliNome(t.cliente)])];
+      openForm("Adicionar etapa à trilha", [
+        {k:"tipo", l:"Tipo de etapa", t:"select", o:[["diagnostico","Avaliação / Diagnóstico"],["treinamento","Treinamento / Capacitação"]], blank:false},
+        {k:"titulo", l:"Título da etapa *", req:1, full:1},
+        {k:"instrument_id", l:"Diagnóstico vinculado (se Avaliação)", t:"select", o:instOpts, blank:false},
+        {k:"training_id", l:"Treinamento vinculado (se Treinamento)", t:"select", o:trnOpts, blank:false},
+        {k:"obrigatoria", l:"Etapa obrigatória para desbloquear a próxima", t:"check"},
+        {k:"descricao", l:"Instruções para o profissional", t:"textarea", full:1}
+      ], {tipo:"diagnostico", obrigatoria:true}, async v => {
+        tr.etapas = tr.etapas || [];
+        tr.etapas.push({
+          id:uid("st_"), ordem:tr.etapas.length+1, titulo:v.titulo, descricao:v.descricao||"",
+          tipo:v.tipo||"diagnostico", instrument_id:v.instrument_id||null, instrument_ref:v.instrument_id||null,
+          training_id:v.training_id||null, obrigatoria:!!v.obrigatoria
+        });
+        await persistTrackLocalAndDb(tr);
+        toast("Etapa adicionada na posição " + tr.etapas.length);
+      }, {wide:true});
+    },
+    "tr-st-up": async el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.t), i = +el.dataset.i;
+      if (!tr || i <= 0) return;
+      [tr.etapas[i-1], tr.etapas[i]] = [tr.etapas[i], tr.etapas[i-1]];
+      tr.etapas.forEach((s,k) => s.ordem = k + 1);
+      await persistTrackLocalAndDb(tr);
+    },
+    "tr-st-dn": async el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.t), i = +el.dataset.i;
+      if (!tr || i >= tr.etapas.length - 1) return;
+      [tr.etapas[i+1], tr.etapas[i]] = [tr.etapas[i], tr.etapas[i+1]];
+      tr.etapas.forEach((s,k) => s.ordem = k + 1);
+      await persistTrackLocalAndDb(tr);
+    },
+    "tr-st-rm": async el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.t), i = +el.dataset.i;
+      if (!tr) return;
+      tr.etapas.splice(i, 1);
+      tr.etapas.forEach((s,k) => s.ordem = k + 1);
+      await persistTrackLocalAndDb(tr);
+    },
+    "tr-inscrever": el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.id); if (!tr) return;
+      const colabs = (S.colaboradores || []).filter(p => !tr.client_id || p.cliente === tr.client_id);
+      const users = (S.usuarios || []).filter(u => !u.convite && u.db);
+      modal(`<div class="row between"><h2>Inscrever profissionais · ${esc(tr.nome)}</h2><button class="btn icon ghost" data-act="close">✕</button></div>
+        <p class="xs muted" style="margin:6px 0 12px">Selecione os colaboradores ou usuários da plataforma que devem cumprir esta trilha.</p>
+        <div class="stack" style="max-height:360px;overflow:auto;gap:6px">
+          ${colabs.map(p => `<label class="row small" style="gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"><input type="checkbox" class="trEnrEmp" value="${esc(p.id)}"> <span><b>${esc(p.nome)}</b> <span class="xs muted">· ${esc(p.cargo||"Colaborador")}</span></span></label>`).join("")}
+          ${users.map(u => `<label class="row small" style="gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"><input type="checkbox" class="trEnrUsr" value="${esc(u.id)}"> <span><b>${esc(u.nome)}</b> <span class="xs muted">· Usuário (${esc(u.perfil)})</span></span></label>`).join("")}
+          ${!colabs.length && !users.length ? `<p class="small muted">Cadastre colaboradores em Clientes ou usuários em Admin primeiro.</p>` : ""}
+        </div>
+        <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="tr-insc-ok" data-id="${esc(tr.id)}">Confirmar inscrição</button></div>`, true);
+    },
+    "tr-insc-ok": async el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.id); if (!tr) return;
+      const empIds = [...document.querySelectorAll(".trEnrEmp:checked")].map(x => x.value);
+      const userIds = [...document.querySelectorAll(".trEnrUsr:checked")].map(x => x.value);
+      if (!empIds.length && !userIds.length){ toast("Selecione ao menos um profissional"); return; }
+      if (SB.ok && typeof DB !== "undefined" && DB.enrollTrack && /^[0-9a-f-]{36}$/i.test(tr.id)){
+        await DB.enrollTrack(tr.id, empIds, userIds);
+        await DB.loadTracks(true);
+      } else {
+        tr.inscricoes = tr.inscricoes || [];
+        const firstId = (tr.etapas && tr.etapas[0]) ? tr.etapas[0].id : null;
+        empIds.forEach(eid => {
+          if (tr.inscricoes.some(x => x.employee_id === eid)) return;
+          const p = PES(eid);
+          tr.inscricoes.push({id:uid("en_"), employee_id:eid, participante_nome:p?p.nome:"Colaborador", status:"nao_iniciada", etapa_atual:1, progresso:0, etapas_status:firstId?[{step_id:firstId,status:"disponivel"}]:[]});
+        });
+        userIds.forEach(uidVal => {
+          if (tr.inscricoes.some(x => x.user_id === uidVal)) return;
+          const u = (S.usuarios||[]).find(x => x.id === uidVal);
+          tr.inscricoes.push({id:uid("en_"), user_id:uidVal, participante_nome:u?u.nome:"Usuário", status:"nao_iniciada", etapa_atual:1, progresso:0, etapas_status:firstId?[{step_id:firstId,status:"disponivel"}]:[]});
+        });
+        save();
+      }
+      closeModal(); toast("Profissionais inscritos na trilha!"); render(true);
+    },
+    "tr-exec": el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.t);
+      const enr = tr && (tr.inscricoes || []).find(x => x.id === el.dataset.e);
+      const step = tr && (tr.etapas || []).find(x => x.id === el.dataset.s);
+      const inst = step && findInst(step);
+      if (!tr || !enr || !step || !inst){ toast("Diagnóstico vinculado não encontrado"); return; }
+      TR_ST.run = {trackId:tr.id, tr, enr, step, I:prepInst(inst), resp:{}, mem:{}, tmp:{}};
+      render(true);
+    },
+    "tr-run-sair": () => { TR_ST.run = null; render(true); },
+    "tr-run-next": () => { if (commitAtual("tr")) render(true); },
+    "tr-run-back": () => { voltar("tr"); render(true); },
+    "tr-run-fim": async () => {
+      const R = TR_ST.run; if (!R) return;
+      const res = typeof pubResultado === "function" ? pubResultado(R.I, R.resp) : null;
+      const score = res && res.geral != null ? res.geral : null;
+      await HANDLERS["tr-complete-internal"](R.tr, R.enr, R.step, score, "Avaliação concluída na trilha");
+      TR_ST.run = null;
+      render(true);
+    },
+    "tr-concluir": el => {
+      const tr = allTrilhas().find(x => x.id === el.dataset.t);
+      const enr = tr && (tr.inscricoes || []).find(x => x.id === el.dataset.e);
+      const step = tr && (tr.etapas || []).find(x => x.id === el.dataset.s);
+      if (!tr || !enr || !step) return;
+      openForm("Concluir etapa · " + step.titulo, [
+        {k:"obs", l:"Observação / evidência de conclusão (opcional)", t:"textarea", full:1}
+      ], {}, async v => {
+        await HANDLERS["tr-complete-internal"](tr, enr, step, null, v.obs || "Concluída");
+      });
+    },
+    "tr-complete-internal": async (tr, enr, step, score, obs) => {
+      if (SB.ok && typeof DB !== "undefined" && DB.completeTrackStep && /^[0-9a-f-]{36}$/i.test(enr.id) && /^[0-9a-f-]{36}$/i.test(step.id)){
+        try {
+          await DB.completeTrackStep(enr.id, step.id, score, obs, null);
+          await DB.loadTracks(true);
+          toast("Etapa concluída! Próxima etapa desbloqueada.");
+          render(true);
+          return;
+        } catch(e){ toast(e.message || String(e)); return; }
+      }
+      /* Fallback local sequencial */
+      enr.etapas_status = enr.etapas_status || [];
+      const cur = enr.etapas_status.find(x => x.step_id === step.id);
+      if (cur){ cur.status = "concluida"; cur.score = score; cur.observacao = obs; cur.concluido_em = new Date().toISOString(); }
+      else enr.etapas_status.push({step_id:step.id, status:"concluida", score, observacao:obs, concluido_em:new Date().toISOString()});
+      const ets = (tr.etapas || []).slice().sort((a,b) => (a.ordem||0) - (b.ordem||0));
+      const idx = ets.findIndex(x => x.id === step.id);
+      if (idx >= 0 && ets[idx + 1]){
+        const nx = ets[idx + 1];
+        if (!enr.etapas_status.some(x => x.step_id === nx.id)) enr.etapas_status.push({step_id:nx.id, status:"disponivel"});
+        enr.etapa_atual = nx.ordem || (idx + 2);
+      }
+      const done = enr.etapas_status.filter(x => x.status === "concluida").length;
+      enr.progresso = ets.length ? Math.round(done / ets.length * 100) : 100;
+      enr.status = done >= ets.length && ets.length ? "concluida" : "em_andamento";
+      save(); toast("Etapa concluída! Próxima etapa desbloqueada."); render(true);
+    },
+    "tr-del": async el => {
+      const id = el.dataset.id;
+      if (typeof DB !== "undefined" && DB.deleteTrack) await DB.deleteTrack(id);
+      S.trilhas = allTrilhas().filter(x => x.id !== id);
+      save(); toast("Trilha excluída"); go("trilhas");
+    }
+  });
+
+  /* Rotas e menu */
+  ROUTES.trilhas = vTrilhas;
+  ROUTES.trilha = vTrilhaDetalhe;
+  if (typeof ALIAS === "object") ALIAS.trilha = "trilhas";
+
+  const menuP = MENU.find(([g]) => g === "Menu");
+  const pessoasItem = menuP && (menuP[1] || []).find(x => x.n === "Pessoas");
+  if (pessoasItem && Array.isArray(pessoasItem.sub) && !pessoasItem.sub.some(x => x[0] === "trilhas")){
+    pessoasItem.sub.push(["trilhas", "Trilhas e Avaliações"]);
+  }
+  const outrosG = MENU.find(([g]) => g === "Outros");
+  if (outrosG && !outrosG[1].some(x => x.r === "trilhas")){
+    outrosG[1].splice(2, 0, {n:"Minhas trilhas", i:"route", r:"trilhas"});
+  }
 })();
 /* ---------- inicialização ---------- */
 sbInit();

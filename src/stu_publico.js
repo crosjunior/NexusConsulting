@@ -17,6 +17,13 @@ function cfgDe(f){
   for (const [k,l,t] of CAMPOS_ID) if (!f.ident.campos.some(c=>c.k===k)) f.ident.campos.push({k, l, t, ativo:CAMPOS_FIXOS.includes(k), obrig:CAMPOS_FIXOS.includes(k)});
   for (const c of f.ident.campos) if (CAMPOS_FIXOS.includes(c.k)){ c.ativo = true; c.obrig = true; }
   if (!f.resultado) f.resultado = {exibir:false, email:false};
+  if (!f.resultConfig || typeof f.resultConfig !== "object"){
+    f.resultConfig = {
+      formato:"completo", mostrar_indice:true, mostrar_dimensoes:true,
+      mostrar_forcas_riscos:true, mostrar_recomendacoes:true, mostrar_comentarios:true,
+      visibilidade:"equipe", perfis:["Dono","Consultor","Analista"], usuarios:[]
+    };
+  }
   f.anon = f.ident.modo === "anonimo";
   f.tempo = f.tempoMin ? f.tempoMin + " min" : "sem tempo definido";
   return f;
@@ -29,6 +36,7 @@ function cfgPub(f){
   return {descricao:f.descricao||"", objetivo:f.objetivo||"", tempo_minutos:+f.tempoMin||0, data_inicio:f.dataIni||"", data_limite:f.dataFim||"",
     identificacao:{modo:f.ident.modo, campos:f.ident.modo==="identificado" ? f.ident.campos.filter(c=>c.ativo).map(c=>({k:c.k,l:c.l,t:c.t,ativo:true,obrig:!!c.obrig,opcoes:c.opcoes||[]})) : []},
     resultado_exibir:!!f.resultado.exibir, resultado_email:!!f.resultado.email && f.ident.modo==="identificado",
+    result_config:f.resultConfig,
     mensagem_final:f.msgFinal||"", termo:S.politicas.termo, finalidade:S.politicas.finalidade};
 }
 function snapPub(f){ const I = prepInst(JSON.parse(JSON.stringify(f))); return {id:I.id, nome:I.nome, tipo:I.tipo, versao:I.versao, secoes:I.secoes, regras:I.regras}; }
@@ -37,9 +45,13 @@ function snapPub(f){ const I = prepInst(JSON.parse(JSON.stringify(f))); return {
 async function linkGerar(f){
   cfgDe(f);
   if (SB.ok && SB.client){
-    const {data, error} = await SB.client.rpc("publish_public_link", {p_ref:f.id, p_nome:f.nome, p_snapshot:snapPub(f), p_config:cfgPub(f), p_ativo:f.link ? f.link.ativo!==false : true, p_instrument_id:f.dbId||null});
-    if (error) throw error;
-    f.link = {...(f.link||{}), id:data.id, slug:data.slug, ativo:data.ativo, n:data.respostas, db:true, sync:new Date().toISOString()};
+    if (typeof DB !== "undefined" && DB.publishPublicLink){
+      await DB.publishPublicLink(f, f.link ? f.link.ativo !== false : true, f.cliente);
+    } else {
+      const {data, error} = await SB.client.rpc("publish_public_link", {p_ref:f.id, p_nome:f.nome, p_snapshot:snapPub(f), p_config:cfgPub(f), p_ativo:f.link ? f.link.ativo!==false : true, p_instrument_id:f.dbId||null});
+      if (error) throw error;
+      f.link = {...(f.link||{}), id:data.id, slug:data.slug, ativo:data.ativo, n:data.respostas, db:true, sync:new Date().toISOString()};
+    }
   } else if (!f.link || !f.link.slug){
     f.link = {slug:"l" + Math.random().toString(36).slice(2,10), ativo:true, db:false};
   }
@@ -117,7 +129,37 @@ function diagCfgHtml(f){
    : `<p class="xs muted" style="margin-bottom:8px">Nome e e-mail são sempre obrigatórios. Ative os demais campos que o respondente deve preencher e marque os obrigatórios.</p>
      <div class="tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Campo</th><th>Tipo</th><th>Solicitar</th><th>Obrigatório</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
      ${lock?"":`<button class="btn sm" data-act="cfg-campo-novo" data-id="${f.id}" style="margin-top:12px">${ico("plus")} Campo personalizado</button>`}`}</div>`;
-  return header + part;
+  const rc = f.resultConfig;
+  const usersAtivos = (S.usuarios || []).filter(u => !u.convite && u.db);
+  const resCfg = `<div class="card fade-up" style="margin-bottom:16px">
+   <div class="card-h"><div><h3>Configuração do resultado e visibilidade</h3><p class="xs muted">Defina o formato, quais informações compõem o resultado deste diagnóstico e quem pode visualizar resultados e relatórios.</p></div></div>
+   <div class="grid g3" style="gap:14px">
+    <div>
+     <label class="xs muted b" for="rcFmt_${f.id}">Formato do resultado</label>
+     <select id="rcFmt_${f.id}" data-rc="formato" data-f="${f.id}" ${dis} style="margin-top:6px">
+      ${[["completo","Completo (índice, dimensões, forças e ações)"],["resumo","Resumido (índice geral e classificação)"],["dimensoes","Por dimensões (barras e comparativos)"],["qualitativo","Qualitativo (parecer e comentários, sem nota)"]].map(([k,l])=>`<option value="${k}" ${rc.formato===k?"selected":""}>${l}</option>`).join("")}
+     </select>
+    </div>
+    <div>
+     <span class="xs muted b">Informações exibidas</span>
+     <div class="stack" style="gap:5px;margin-top:6px">
+      ${[["mostrar_indice","Índice geral (0–100)"],["mostrar_dimensoes","Gráfico e notas por dimensão"],["mostrar_forcas_riscos","Pontos fortes e riscos"],["mostrar_recomendacoes","Recomendações / plano de ação"],["mostrar_comentarios","Comentários abertos"]].map(([k,l])=>`<label class="row nowrap xs" style="gap:7px"><input type="checkbox" data-rc-ck="${k}" data-f="${f.id}" ${rc[k]!==false?"checked":""} ${dis}> ${l}</label>`).join("")}
+     </div>
+    </div>
+    <div>
+     <label class="xs muted b" for="rcVis_${f.id}">Quem pode visualizar resultados e relatórios</label>
+     <select id="rcVis_${f.id}" data-rc="visibilidade" data-f="${f.id}" ${dis} style="margin-top:6px">
+      ${[["equipe","Equipe interna (Dono, Consultor, Analista)"],["admin_apenas","Somente Administrador (Dono)"],["admin_consultor","Administrador e Consultores"],["todos_clientes","Toda equipe + Gestores e RH Cliente"],["personalizado","Personalizado (escolher perfis e usuários)"]].map(([k,l])=>`<option value="${k}" ${rc.visibilidade===k?"selected":""}>${l}</option>`).join("")}
+     </select>
+     ${rc.visibilidade==="personalizado" ? `<div class="stack" style="gap:6px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px">
+      <div class="xs muted b">Perfis autorizados:</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${["Dono","Consultor","Analista","Gestor","RH Cliente"].map(pf=>`<label class="row nowrap xs" style="gap:4px"><input type="checkbox" data-rc-pf="${esc(pf)}" data-f="${f.id}" ${(rc.perfis||[]).includes(pf)?"checked":""} ${dis}> ${esc(pf)}</label>`).join("")}</div>
+      ${usersAtivos.length ? `<div class="xs muted b" style="margin-top:4px">Usuários específicos:</div><div class="row" style="gap:8px;flex-wrap:wrap">${usersAtivos.map(u=>`<label class="row nowrap xs" style="gap:4px"><input type="checkbox" data-rc-us="${esc(u.id)}" data-f="${f.id}" ${(rc.usuarios||[]).includes(u.id)?"checked":""} ${dis}> ${esc(u.nome)}</label>`).join("")}</div>` : ""}
+     </div>` : ""}
+    </div>
+   </div>
+  </div>`;
+  return header + part + resCfg;
 }
 
 /* ---------- campos numéricos com setas (minutos) ---------- */
@@ -275,6 +317,29 @@ Object.assign(HANDLERS, {
 document.addEventListener("focusin", ev => { if (ev.target && ev.target.dataset && ev.target.dataset.select) ev.target.select(); });
 document.addEventListener("change", ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.rc){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    f.resultConfig[t.dataset.rc] = t.value;
+    logX("Alterou configuração de resultado","Instrumento",f.nome);
+    cfgSaveLive(f, true); render(true); return;
+  }
+  if (t.dataset && t.dataset.rcCk){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    f.resultConfig[t.dataset.rcCk] = t.checked;
+    cfgSaveLive(f, true); return;
+  }
+  if (t.dataset && t.dataset.rcPf){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    const arr = Array.isArray(f.resultConfig.perfis) ? f.resultConfig.perfis : [];
+    f.resultConfig.perfis = t.checked ? [...new Set([...arr, t.dataset.rcPf])] : arr.filter(x => x !== t.dataset.rcPf);
+    cfgSaveLive(f, true); return;
+  }
+  if (t.dataset && t.dataset.rcUs){
+    const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; cfgDe(f);
+    const arr = Array.isArray(f.resultConfig.usuarios) ? f.resultConfig.usuarios : [];
+    f.resultConfig.usuarios = t.checked ? [...new Set([...arr, t.dataset.rcUs])] : arr.filter(x => x !== t.dataset.rcUs);
+    cfgSaveLive(f, true); return;
+  }
   if (t.dataset && t.dataset.cfgSw){
     const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return;
     cfgDe(f);
@@ -448,11 +513,14 @@ async function pubEnviar(){
 }
 function pubFim(){
   const c = PUB.d.config || {}, r = PUB.res, email = PUB.ident && PUB.ident.email;
+  const rc = c.result_config || {};
   const msg = (c.mensagem_final || "").trim() || MSG_FINAL_PADRAO;
+  const showIdx = rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+  const showDims = rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
   return pubShell(`<div class="card fade-up pub-card" style="padding:36px 28px"><div style="text-align:center"><span class="grid h-16 w-16 place-items-center rounded-full bg-success-50 text-success-600" style="margin:0 auto 14px">${ico("check",30)}</span><h2>Diagnóstico concluído</h2>
     <p class="pub-desc" style="margin:10px auto 0;max-width:560px;white-space:pre-line">${esc(msg)}</p>
     ${(c.identificacao||{}).modo==="identificado" && email ? `<p class="xs muted" style="margin-top:10px">Enviamos uma confirmação para ${esc(email)}${c.resultado_email?" com o seu resultado":""}.</p>` : ""}</div>
-    ${c.resultado_exibir && r ? `<div style="margin-top:24px"><div class="row between"><h3>Seu resultado</h3><span class="pill p-acc">Índice geral ${r.geral}</span></div>${r.dims.map(x=>`<div style="padding:9px 0"><div class="row between small"><b>${esc(x.d)}</b><b class="num">${x.pct}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2,x.pct)}%;animation:none;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div></div>`).join("")}<p class="xs muted" style="margin-top:8px">Escala de 0 a 100. O resultado apoia a conversa de desenvolvimento e não é critério único de decisão.</p></div>` : ""}
+    ${c.resultado_exibir && r && (showIdx || showDims) ? `<div style="margin-top:24px"><div class="row between"><h3>Seu resultado</h3>${showIdx&&r.geral!=null?`<span class="pill p-acc">Índice geral ${r.geral}</span>`:""}</div>${showDims?(r.dims||[]).map(x=>`<div style="padding:9px 0"><div class="row between small"><b>${esc(x.d)}</b><b class="num">${x.pct}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2,x.pct)}%;animation:none;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div></div>`).join(""):""}<p class="xs muted" style="margin-top:8px">Escala de 0 a 100. O resultado apoia a conversa de desenvolvimento e não é critério único de decisão.</p></div>` : ""}
     ${PUB.d.fonte!=="db" ? `<p class="xs muted" style="margin-top:18px;text-align:center">Modo demonstração: resposta e e-mails registrados apenas neste navegador.</p>` : ""}
     <div class="row" style="justify-content:center;margin-top:20px"><button class="btn" data-act="pub-novo">Responder novamente</button></div></div>`);
 }

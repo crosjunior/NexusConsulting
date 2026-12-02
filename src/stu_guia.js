@@ -354,10 +354,47 @@
     if (rota() === "respub-" + linkId || rota() === "relatorios") render(true);
   }
 
+  function instByRef(refId, instId){
+    return (S.formularios || []).find(f => f.id === refId || f.dbId === instId || f.id === instId)
+      || (FORMS_NATIVOS || []).find(f => f.id === refId || f.id === instId) || null;
+  }
+
+  function localPubSources(){
+    const bySlug = {};
+    (S.respPub || []).forEach(r => {
+      if (!r || !r.slug) return;
+      (bySlug[r.slug] = bySlug[r.slug] || []).push(r);
+    });
+    const out = [];
+    Object.entries(bySlug).forEach(([slug, rows]) => {
+      const f = (S.formularios || []).find(x => x.link && x.link.slug === slug);
+      if (f && f.link && f.link.db && (RES_HUB.data.links || []).some(l => l.slug === slug)) return;
+      const indVals = rows.map(r => r.res && r.res.geral).filter(v => v != null).map(Number);
+      out.push({
+        id: "loc_" + slug, slug, nome: f ? f.nome : ("Link #" + slug),
+        client_id: f ? f.cliente : null, instrument_id: f ? f.id : null,
+        ativo: !f || !f.link || f.link.ativo !== false, anonimo: f ? f.anon : true,
+        total: rows.length, indice: indVals.length ? Math.round(avg(indVals)) : null, local: true, rows, form: f
+      });
+    });
+    return out;
+  }
+
   function vResultadosUnificado(){
+    if (!can("ver_resultados")){
+      return head("Diagnósticos", "Central de resultados", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar resultados. Solicite liberação ao administrador.</div>`;
+    }
     if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
-    const links = (RES_HUB.data.links || []).filter(l => !S.clienteSel || !l.client_id || l.client_id === S.clienteSel);
-    const camps = fc(S.campanhas || []).filter(c => c.respostas.length);
+    if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
+      RGW.reportsLoaded = true;
+      DB.listReports(S.clienteSel || null, false).then(() => { if (rota() === "resultados") render(true); });
+    }
+    const dbLinks = (RES_HUB.data.links || []).filter(l => (!S.clienteSel || !l.client_id || l.client_id === S.clienteSel) && canViewDiagResult(instByRef(l.instrument_ref, l.instrument_id), "resultado"));
+    const locLinks = localPubSources().filter(l => (!S.clienteSel || !l.client_id || l.client_id === S.clienteSel) && canViewDiagResult(l.form, "resultado"));
+    const links = [...dbLinks, ...locLinks];
+    const camps = fc(S.campanhas || []).filter(c => c.respostas.length && canViewDiagResult(instByRef(c.form, c.form), "resultado"));
+    const apls = fc(S.aplicacoes || []).filter(a => canViewDiagResult(instByRef(a.form, a.form), "resultado"));
+
     const totalLinksResp = sum(links, l => Number(l.total || 0));
     const totalCampResp = sum(camps, c => c.respostas.filter(r => r.ok).length);
     const fontes = [];
@@ -375,18 +412,28 @@
         rota: "res-" + c.id, srcKey: "camp:" + c.id
       });
     });
+    apls.forEach(a => {
+      const f = formById(a.form), r = apurar(f, a.resp);
+      fontes.push({
+        tipo:"Aplicado", id:a.id, nome:f.nome, cliente:cliNome(a.cliente),
+        status:'<span class="pill p-ok">Concluído</span>', total:1, indice:Math.round(r.pctGeral),
+        rota:"diag-" + a.id, srcKey:"apl:" + a.id
+      });
+    });
+
+    const saved = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
 
     return head("Diagnósticos", "Central de resultados",
-      "Resultados em tempo real de todos os diagnósticos por Link Público e por Campanha, respeitando o k-anonimato (LGPD).",
-      `<button class="btn" data-act="res-refresh">${ico("search",14)} Atualizar do banco</button><a class="btn" href="#assistente-diag">${ico("plus",14)} Novo diagnóstico</a><a class="btn primary" href="#relatorios">${ico("doc",14)} Gerar relatório</a>`)
+      "Resultados em tempo real de todos os diagnósticos (Links Públicos, Campanhas e Aplicados), respeitando k-anonimato e visibilidade.",
+      `<button class="btn" data-act="res-refresh">${ico("search",14)} Atualizar</button><a class="btn" href="#biblioteca">${ico("plus",14)} Novo diagnóstico</a>${can("ver_relatorios")?`<a class="btn primary" href="#relatorios">${ico("doc",14)} Relatórios</a>`:""}`)
     + `<div class="grid g4" style="margin-bottom:20px">
-        ${kpi("Fontes com coleta", fontes.length, `${links.length} link(s) · ${camps.length} campanha(s)`, "pulse", "acc")}
-        ${kpi("Respostas em links públicos", totalLinksResp, "gravadas em public_responses", "link", totalLinksResp ? "ok" : "")}
-        ${kpi("Respostas em campanhas", totalCampResp, "coleta estruturada por convite", "users", totalCampResp ? "ok" : "")}
-        ${kpi("Relatórios salvos", ((typeof DB!=="undefined"&&DB.reports)||[]).length || (S.relatoriosSalvos||[]).length, "histórico versionado (SHA-256)", "doc", "g")}
+        ${kpi("Diagnósticos com dados", fontes.length, `${links.length} link(s) · ${camps.length} campanha(s) · ${apls.length} aplicado(s)`, "pulse", "acc")}
+        ${kpi("Respostas em links públicos", totalLinksResp, "coleta por link / QR Code", "link", totalLinksResp ? "ok" : "")}
+        ${kpi("Respostas em campanhas", totalCampResp, "coleta por convite", "users", totalCampResp ? "ok" : "")}
+        ${kpi("Relatórios salvos", saved.length, "histórico versionado (SHA-256)", "doc", "g")}
       </div>`
-    + (RES_HUB.loading ? `<div class="card small muted" style="text-align:center;padding:24px">Consultando resultados no banco de dados…</div>`
-      : fontes.length ? tbl(["Diagnóstico","Canal","Cliente","Status",">Respostas",">Índice","Ações"], fontes.map(f => `<tr>
+    + (RES_HUB.loading ? `<div class="card small muted" style="text-align:center;padding:24px;margin-bottom:18px">Consultando resultados no banco de dados…</div>`
+      : fontes.length ? `<div style="margin-bottom:20px">${tbl(["Diagnóstico","Canal","Cliente","Status",">Respostas",">Índice","Ações"], fontes.map(f => `<tr>
           <td class="b"><a href="#${f.rota}" style="color:inherit;text-decoration:none">${esc(f.nome)}</a></td>
           <td><span class="tag">${esc(f.tipo)}</span></td>
           <td>${esc(f.cliente)}</td>
@@ -395,24 +442,58 @@
           <td class="r num b">${f.indice}</td>
           <td class="r"><div class="row" style="justify-content:flex-end;gap:6px">
             <a class="btn sm" href="#${f.rota}">${ico("chart",13)} Analisar</a>
-            ${f.total > 0 ? `<button class="btn sm primary" data-act="rel-abrir-fonte" data-src="${esc(f.srcKey)}">${ico("doc",13)} Relatório</button>` : ""}
+            ${f.total > 0 && can("ver_relatorios") ? `<button class="btn sm primary" data-act="rel-abrir-fonte" data-src="${esc(f.srcKey)}">${ico("doc",13)} Relatório</button>` : ""}
           </div></td>
-        </tr>`))
-      : `<div class="card" style="text-align:center;padding:36px">
+        </tr>`))}</div>`
+      : `<div class="card" style="text-align:center;padding:36px;margin-bottom:20px">
           <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-500" style="margin:0 auto 12px">${ico("chart",22)}</span>
-          <h3>Nenhuma resposta coletada ainda</h3>
-          <p class="small muted" style="max-width:460px;margin:6px auto 16px">Crie e publique seu primeiro diagnóstico no assistente passo a passo para gerar um link público ou QR Code e começar a coletar respostas.</p>
-          <a class="btn primary" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a>
-        </div>`);
+          <h3>Nenhum diagnóstico com respostas visíveis ainda</h3>
+          <p class="small muted" style="max-width:480px;margin:6px auto 16px">Crie e publique um diagnóstico em <b>Novo Diagnóstico</b> para gerar um link público ou QR Code e começar a receber respostas.</p>
+          <a class="btn primary" href="#biblioteca">${ico("plus",14)} Novo Diagnóstico</a>
+        </div>`)
+    + (can("ver_relatorios") ? `<div class="card"><div class="card-h"><div><h3>Relatórios gerados</h3><p class="xs muted">Relatórios salvos disponíveis para visualização e impressão em PDF.</p></div><a class="btn sm" href="#relatorios">${ico("plus",13)} Gerar novo relatório</a></div>
+        ${tbl(["Data","Título","Modelo","Assinatura","Ações"], saved.slice(0,10).map(r=>`<tr>
+          <td class="num small">${new Date(r.created_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
+          <td class="b small">${esc(r.titulo)}</td>
+          <td><span class="tag">${esc(r.modelo||"exec")}</span></td>
+          <td class="xs muted num">${r.sha256?esc(r.sha256.slice(0,14))+"…":"—"}</td>
+          <td class="r"><button class="btn sm" data-act="rep-ver" data-id="${esc(r.id)}">${ico("doc",13)} Abrir / PDF</button></td>
+        </tr>`), {empty:"Nenhum relatório salvo ainda. Clique em <b>Relatório</b> em qualquer diagnóstico acima para gerar o primeiro."})}</div>` : "");
   }
 
   function vResPub(){
     const linkId = rota().slice(7);
-    const d = RES_HUB.detail[linkId];
+    let d = RES_HUB.detail[linkId];
+    if (linkId.startsWith("loc_")){
+      const loc = localPubSources().find(x => x.id === linkId);
+      if (loc){
+        const dimsMap = {}, dailyMap = {};
+        loc.rows.forEach(r => {
+          (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct)));
+          const dia = String(r.data || "").slice(0,10);
+          if (dia) dailyMap[dia] = (dailyMap[dia]||0)+1;
+        });
+        d = {
+          fonte:"public_link", id:loc.id, instrument_id:loc.instrument_id, slug:loc.slug, nome:loc.nome,
+          ativo:loc.ativo, anonimo:loc.anonimo, k:S.politicas.k||5, total:loc.total, indice:loc.indice,
+          favorabilidade:null, enps:null,
+          dimensoes:Object.entries(dimsMap).map(([dm,vs])=>({d:dm,pct:Math.round(avg(vs)),n:vs.length})),
+          diario:Object.entries(dailyMap).sort((a,b)=>a[0].localeCompare(b[0])).map(([dia,n])=>({dia,n})),
+          respostas:loc.rows.map(r=>({data:r.data, anon:r.anon, ident:can("verIdent")?(r.ident||{}):{}, geral:r.res&&r.res.geral, dims:r.res&&r.res.dims}))
+        };
+      }
+    }
     if (!d && SB.ok){ setTimeout(() => ensureResPubDetail(linkId, false), 30); return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Buscando respostas e indicadores no banco de dados…</div>`; }
     if (!d || d.loading) return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Calculando indicadores…</div>`;
     if (d.erro) return head("Resultados","Não foi possível carregar","","") + `<div class="empty">${esc(d.erro)} <a href="#resultados">Voltar</a></div>`;
 
+    const inst = instByRef(d.instrument_id, d.instrument_id);
+    if (!canViewDiagResult(inst, "resultado")){
+      return head("Resultados","Acesso restrito","","") + `<div class="empty">O administrador restringiu a visualização dos resultados deste diagnóstico. <a href="#resultados">Voltar</a></div>`;
+    }
+    const rc = (inst && inst.resultConfig) || {};
+    const showIdx = rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+    const showDims = rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
     const dims = Array.isArray(d.dimensoes) ? d.dimensoes : [];
     const diario = (d.diario || []).map(x => ({l: String(x.dia || "").slice(5), v: Number(x.n || 0)}));
     const resps = Array.isArray(d.respostas) ? d.respostas : [];
@@ -420,16 +501,16 @@
     const pubUrl = d.slug ? base + "#pub-" + d.slug : "";
 
     return `<div class="crumbs" style="margin-bottom:8px"><a href="#resultados">Resultados</a> / ${esc(d.nome)}</div>`
-    + head("Resultados · Link público", esc(d.nome), `${d.total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"}`,
-      `<button class="btn" data-act="respub-refresh" data-id="${esc(linkId)}">${ico("search",14)} Atualizar</button>${pubUrl?`<button class="btn" data-act="copy-txt" data-v="${esc(pubUrl)}">${ico("link",14)} Copiar link</button>`:""}<button class="btn primary" data-act="rel-abrir-fonte" data-src="link:${esc(linkId)}">${ico("doc",14)} Gerar relatório</button>`)
+    + head("Resultados · Link público", esc(d.nome), `${d.total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"} · Formato: ${esc(rc.formato||"completo")}`,
+      `<button class="btn" data-act="respub-refresh" data-id="${esc(linkId)}">${ico("search",14)} Atualizar</button>${pubUrl?`<button class="btn" data-act="copy-txt" data-v="${esc(pubUrl)}">${ico("link",14)} Copiar link</button>`:""}${can("ver_relatorios")?`<button class="btn primary" data-act="rel-abrir-fonte" data-src="link:${esc(linkId)}">${ico("doc",14)} Gerar relatório</button>`:""}`)
     + (d.anonimo && d.total > 0 && d.total < (d.k || 5) ? `<div class="banner info"><span><b>Proteção LGPD (k-anonimato):</b> este diagnóstico tem ${d.total} resposta(s), abaixo do limiar k=${d.k||5}. Aguarde mais participações antes de compartilhar recortes por área.</span></div>` : "")
     + `<div class="grid g4" style="margin-bottom:20px">
-        ${kpi("Respostas válidas", d.total, "salvas no PostgreSQL", "users", d.total >= (d.k||5) ? "ok" : "warn")}
-        ${kpi("Índice geral", d.indice != null ? Math.round(d.indice) : "—", "média 0–100 das dimensões", "chart", d.indice >= 70 ? "ok" : d.indice >= 55 ? "warn" : "crit")}
-        ${kpi("Favorabilidade", d.favorabilidade != null ? pct(d.favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc")}
-        ${kpi("eNPS", d.enps != null ? Math.round(d.enps) : "—", "promotores − detratores", "star", d.enps == null ? "" : d.enps >= 30 ? "ok" : "warn")}
+        ${kpi("Respostas válidas", d.total, "coletadas pelo link", "users", d.total >= (d.k||5) ? "ok" : "warn")}
+        ${showIdx ? kpi("Índice geral", d.indice != null ? Math.round(d.indice) : "—", "média 0–100 das dimensões", "chart", d.indice >= 70 ? "ok" : d.indice >= 55 ? "warn" : "crit") : ""}
+        ${showIdx ? kpi("Favorabilidade", d.favorabilidade != null ? pct(d.favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc") : ""}
+        ${showIdx ? kpi("eNPS", d.enps != null ? Math.round(d.enps) : "—", "promotores − detratores", "star", d.enps == null ? "" : d.enps >= 30 ? "ok" : "warn") : ""}
       </div>`
-    + `<div class="grid g2" style="margin-bottom:20px">
+    + (showDims ? `<div class="grid g2" style="margin-bottom:20px">
         <div class="card"><div class="card-h"><h3>Resultado por dimensão</h3><span class="xs muted">menor para maior</span></div>
           ${dims.length ? dims.map(x => `<div style="padding:9px 0;border-top:1px solid var(--line)">
             <div class="row between small"><b>${esc(x.d)}</b><div class="row" style="gap:8px"><b class="num">${Math.round(x.pct)}</b>${can("editar") && x.pct < 65 ? `<button class="btn sm ghost" data-act="plano-de-dim" data-t="${esc(x.d + " — " + d.nome)}" title="Criar plano de ação">${ico("plus",12)} Ação</button>` : ""}</div></div>
@@ -441,14 +522,14 @@
           ${dims.length >= 3 ? chartRadar(dims.map(x => x.d), [{name:"Atual", vals:dims.map(x => Math.round(x.pct)), c:"#465fff"}], {max:100})
             : (diario.length ? chartCols(diario, {h:220, name:"Respostas"}) : `<p class="small muted">Aguardando mais respostas para exibir o gráfico.</p>`)}
         </div>
-      </div>`
-    + (dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:180, name:"Respostas"})}</div>` : "")
+      </div>` : "")
+    + (showDims && dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:180, name:"Respostas"})}</div>` : "")
     + `<div class="card"><div class="card-h"><h3>Participações recentes</h3><span class="xs muted">${d.anonimo ? "Modo anônimo — nomes não coletados" : (can("verIdent") ? "Identificação visível pelo seu perfil" : "Identificação protegida pelo seu perfil")}</span></div>
-        ${tbl(["Data","Participante",">Índice geral","Resumo das dimensões"], resps.slice(0, 30).map(r => `<tr>
+        ${tbl(["Data","Participante", ...(showIdx?[">Índice geral"]:[]),"Resumo das dimensões"], resps.slice(0, 30).map(r => `<tr>
           <td class="num small">${new Date(r.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
           <td class="small">${r.anon ? '<span class="muted">Anônimo</span>' : (r.ident && (r.ident.nome || r.ident.email) ? `<b>${esc(r.ident.nome||"")}</b> <span class="xs muted">${esc(r.ident.email||"")}</span>` : '<span class="muted">Protegido (LGPD)</span>')}</td>
-          <td class="r num b">${r.geral != null ? Math.round(r.geral) : "—"}</td>
-          <td class="xs muted">${(r.dims || []).slice(0, 4).map(dm => `${esc(dm.d)}: ${Math.round(dm.pct)}`).join(" · ") || "—"}</td>
+          ${showIdx?`<td class="r num b">${r.geral != null ? Math.round(r.geral) : "—"}</td>`:""}
+          <td class="xs muted">${showDims ? ((r.dims || []).slice(0, 4).map(dm => `${esc(dm.d)}: ${Math.round(dm.pct)}`).join(" · ") || "—") : "Oculto pela configuração do diagnóstico"}</td>
         </tr>`), {empty:"Nenhuma resposta recebida neste link ainda."})}
       </div>`;
   }
@@ -465,10 +546,21 @@
   function rgwAllSources(){
     const out = [];
     ((RES_HUB.data && RES_HUB.data.links) || []).forEach(l => {
-      if (Number(l.total || 0) > 0) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0)});
+      const inst = instByRef(l.instrument_ref, l.instrument_id);
+      if (Number(l.total || 0) > 0 && canViewDiagResult(inst, "relatorio")) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+    });
+    localPubSources().forEach(l => {
+      if (l.total > 0 && canViewDiagResult(l.form, "relatorio")) out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
     });
     (S.campanhas || []).filter(c => (c.respostas || []).length > 0).forEach(c => {
-      out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length});
+      const inst = instByRef(c.form, c.form);
+      if (!canViewDiagResult(inst, "relatorio")) return;
+      out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length, rc:(inst&&inst.resultConfig)||null});
+    });
+    fc(S.aplicacoes || []).forEach(a => {
+      const f = formById(a.form);
+      if (!canViewDiagResult(f, "relatorio")) return;
+      out.push({key:"apl:"+a.id, kind:"apl", id:a.id, nome:`${f.nome} — ${cliNome(a.cliente)}`, sub:`Diagnóstico aplicado · ${fd(a.data)}`, client_id:a.cliente, instrument_id:a.form, total:1, apl:a, rc:(f&&f.resultConfig)||null});
     });
     return out;
   }
@@ -478,6 +570,29 @@
     const modLabel = {exec:"Relatório Executivo", gestor:"Relatório para Gestor", ind:"Devolutiva Individual", nr01:"Relatório NR-01 · Riscos Psicossociais"}[RGW.modelo] || "Relatório";
     const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
     const notaHtml = (RGW.nota || "").trim() ? `<div style="background:#f8fafc;border-left:3px solid #465fff;padding:12px 14px;border-radius:0 8px 8px 0;margin:14px 0"><div style="font-size:11px;font-weight:700;color:#465fff;text-transform:uppercase;letter-spacing:.05em">Análise do consultor</div><p style="font-size:13px;line-height:1.6;margin:4px 0 0;white-space:pre-line">${esc(RGW.nota)}</p></div>` : "";
+    const rc = srcObj.rc || {};
+
+    if (srcObj.kind === "apl"){
+      const a = srcObj.apl, f = formById(a.form), r = apurar(f, a.resp);
+      const dims = Object.entries(r.por || {}).map(([d, v]) => ({d, pct:(v-1)/4*100, n:1}));
+      const forc = dims.slice().sort((x,y) => y.pct - x.pct).slice(0, 3);
+      const risc = dims.slice().sort((x,y) => x.pct - y.pct).slice(0, 3);
+      const planos = S.planos.filter(p => (p.origem || "").includes(a.id) || (p.titulo || "").includes(f.nome));
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliNome(a.cliente)} · ${f.nome} · ${fd(a.data)}`,
+        indice: Math.round(r.pctGeral), fav: "—", enps: "—", total: 1,
+        dims, forc, risc, alertas: r.gaps.slice(0,5).map(g=>`${g.d}: ${g.q.t}`), temas: [], planos, notaHtml, k: 1, isNr01: RGW.modelo === "nr01", rc});
+    }
+
+    if (srcObj.kind === "link_local"){
+      const loc = srcObj.loc, dimsMap = {};
+      loc.rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
+      const dims = Object.entries(dimsMap).map(([d, vs]) => ({d, pct:avg(vs), n:vs.length}));
+      const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
+      const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${loc.slug}) · ${loc.total} resposta(s)`,
+        indice: loc.indice != null ? Math.round(loc.indice) : "—", fav: "—", enps: "—", total: loc.total,
+        dims, forc, risc, alertas: [], temas: [], planos: [], notaHtml, k: S.politicas.k||5, isNr01: RGW.modelo === "nr01", rc});
+    }
 
     /* Campanha local/relacional */
     if (srcObj.kind === "camp"){
@@ -494,7 +609,7 @@
       const planos = S.planos.filter(p => p.origem === c.id || (p.titulo || "").includes(c.nome));
       return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliNome(c.cliente)} · ${x.f.nome} v${c.versao} · ${x.R.length} respostas · k ≥ ${x.k}`,
         indice: Math.round(x.indice), fav: pct(x.fav), enps: x.enps == null ? "—" : Math.round(x.enps), total: x.R.length,
-        dims, forc, risc, alertas: x.alertas.map(a => a.m), temas: x.temas, planos, notaHtml, k: x.k, isNr01: RGW.modelo === "nr01"});
+        dims, forc, risc, alertas: x.alertas.map(a => a.m), temas: x.temas, planos, notaHtml, k: x.k, isNr01: RGW.modelo === "nr01", rc});
     }
 
     /* Link Público (dados reais do PostgreSQL via nx_diagnostic_analytics) */
@@ -513,11 +628,16 @@
     return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${d.slug}) · ${d.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
       indice: d.indice != null ? Math.round(d.indice) : "—", fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
       enps: d.enps != null ? Math.round(d.enps) : "—", total: d.total,
-      dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01"});
+      dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01", rc});
   }
 
   function rgwComposeEditorial(p){
-    const s = RGW.secoes;
+    const s = RGW.secoes, rc = p.rc || {};
+    const showKpis = s.kpis && rc.mostrar_indice !== false && rc.formato !== "qualitativo";
+    const showDims = s.dims && rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
+    const showForc = s.forcas && rc.mostrar_forcas_riscos !== false && rc.formato !== "resumo";
+    const showPlanos = s.planos && rc.mostrar_recomendacoes !== false;
+    const showCom = s.comentarios && rc.mostrar_comentarios !== false;
     const bar = d => `<tr><td style="padding:6px 0">${esc(d.d)}</td><td style="width:52%;padding:6px 10px"><div style="height:8px;border-radius:9px;background:#eef1f5"><div style="height:8px;border-radius:9px;width:${Math.min(100,Math.max(0,d.pct))}%;background:${d.pct>=70?"#12b76a":d.pct>=55?"#f79009":"#f04438"}"></div></div></td><td style="text-align:right;font-weight:700">${Math.round(d.pct)}${p.isNr01 ? ` <span style="font-size:11px;color:${d.pct<55?"#d92d20":d.pct<70?"#b54708":"#027a48"}">(${d.pct<55?"Risco alto":d.pct<70?"Moderado":"Baixo"})</span>`:""}</td></tr>`;
     return `<div class="relpage">${p.wm}
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #465fff;padding-bottom:12px;margin-bottom:16px">
@@ -525,20 +645,23 @@
         <div style="text-align:right;font-size:12px;color:#667085"><b style="color:#465fff">${esc(S.tenant.nome)}</b><br>${new Date().toLocaleDateString("pt-BR")}</div>
       </div>
       ${p.notaHtml}
-      ${s.kpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px">${[["Respostas válidas",p.total],["Índice geral",p.indice],["Favorabilidade",p.fav],["eNPS",p.enps]].map(([l,v])=>`<div style="border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px"><div style="font-size:11px;color:#667085">${l}</div><div style="font-size:21px;font-weight:700;color:#101828;margin-top:2px">${v}</div></div>`).join("")}</div>` : ""}
-      ${s.dims && p.dims.length ? `<h3 style="font-size:14px;margin:14px 0 6px;color:#101828">${p.isNr01 ? "Matriz de fatores psicossociais (NR-01)" : "Pontuação por dimensão (0–100)"}</h3><table style="width:100%;font-size:13px;border-collapse:collapse">${p.dims.map(bar).join("")}</table>` : ""}
-      ${s.forcas && p.dims.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">
+      ${showKpis ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px">${[["Respostas válidas",p.total],["Índice geral",p.indice],["Favorabilidade",p.fav],["eNPS",p.enps]].map(([l,v])=>`<div style="border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px"><div style="font-size:11px;color:#667085">${l}</div><div style="font-size:21px;font-weight:700;color:#101828;margin-top:2px">${v}</div></div>`).join("")}</div>` : ""}
+      ${showDims && p.dims.length ? `<h3 style="font-size:14px;margin:14px 0 6px;color:#101828">${p.isNr01 ? "Matriz de fatores psicossociais (NR-01)" : "Pontuação por dimensão (0–100)"}</h3><table style="width:100%;font-size:13px;border-collapse:collapse">${p.dims.map(bar).join("")}</table>` : ""}
+      ${showForc && p.dims.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">
         <div style="border:1px solid #d1fadf;background:#f6fef9;border-radius:10px;padding:12px"><h3 style="font-size:13px;color:#027a48;margin:0 0 6px">Principais forças</h3><ul style="font-size:13px;margin:0;padding-left:18px">${p.forc.map(d=>`<li><b>${esc(d.d)}</b> (${Math.round(d.pct)}/100)</li>`).join("")}</ul></div>
         <div style="border:1px solid #fee4e2;background:#fffbfa;border-radius:10px;padding:12px"><h3 style="font-size:13px;color:#b42318;margin:0 0 6px">${p.isNr01 ? "Fatores de risco prioritários (PGR)" : "Pontos de atenção"}</h3><ul style="font-size:13px;margin:0;padding-left:18px">${p.risc.map(d=>`<li><b>${esc(d.d)}</b> (${Math.round(d.pct)}/100)</li>`).join("")}</ul></div>
       </div>` : ""}
       ${s.alertas && p.alertas.length ? `<div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#fffaeb;border:1px solid #fedf89;font-size:12px;color:#b54708"><b>Observações metodológicas e LGPD:</b><ul style="margin:4px 0 0 18px">${p.alertas.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
-      ${s.comentarios && p.temas.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Temas mais citados nos comentários</h3><ul style="font-size:13px">${p.temas.slice(0,5).map(t=>`<li><b>${esc(t.n)}</b> (${t.c.length} menções)</li>`).join("")}</ul>` : ""}
-      ${s.planos ? `<h3 style="font-size:14px;margin:16px 0 6px">Plano de ação vinculado</h3>${p.planos.length ? `<ul style="font-size:13px">${p.planos.map(a=>`<li><b>${esc(a.titulo)}</b> — ${esc(a.resp)}, prazo ${fd(a.prazo)} (${esc(a.status)})</li>`).join("")}</ul>` : `<p style="font-size:13px;color:#667085">Nenhuma ação vinculada ainda. Recomenda-se registrar ações para os pontos de atenção acima.</p>`}` : ""}
+      ${showCom && p.temas.length ? `<h3 style="font-size:14px;margin:16px 0 6px">Temas mais citados nos comentários</h3><ul style="font-size:13px">${p.temas.slice(0,5).map(t=>`<li><b>${esc(t.n)}</b> (${t.c.length} menções)</li>`).join("")}</ul>` : ""}
+      ${showPlanos ? `<h3 style="font-size:14px;margin:16px 0 6px">Plano de ação vinculado</h3>${p.planos.length ? `<ul style="font-size:13px">${p.planos.map(a=>`<li><b>${esc(a.titulo)}</b> — ${esc(a.resp)}, prazo ${fd(a.prazo)} (${esc(a.status)})</li>`).join("")}</ul>` : `<p style="font-size:13px;color:#667085">Nenhuma ação vinculada ainda. Recomenda-se registrar ações para os pontos de atenção acima.</p>`}` : ""}
       <p style="font-size:11px;color:#98a2b3;margin-top:20px;border-top:1px solid #f2f4f7;padding-top:10px">Documento gerado pelo NexusConsulting em ${new Date().toLocaleString("pt-BR")}. Grupos com menos de ${p.k} respondentes são omitidos conforme LGPD. ${p.isNr01 ? "Valide medidas de prevenção junto ao SESMT/PGR conforme NR-01 vigente." : "Este relatório apoia decisões técnicas com revisão profissional obrigatória."}</p>
     </div>`;
   }
 
   function vRelatoriosGuiado(){
+    if (!can("ver_relatorios")){
+      return head("Diagnósticos", "Relatórios e exportações", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar relatórios. Solicite liberação ao administrador.</div>`;
+    }
     if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
     if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
       RGW.reportsLoaded = true;

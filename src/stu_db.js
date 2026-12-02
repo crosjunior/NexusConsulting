@@ -330,6 +330,7 @@
           resExibir: !!i.resultado_exibir, resEmail: !!i.resultado_email,
           resultado: {exibir: !!i.resultado_exibir, email: !!i.resultado_email},
           msgFim: i.mensagem_final || "", msgFinal: i.mensagem_final || "",
+          resultConfig: i.result_config || undefined,
           secoes: Array.isArray(i.secoes) ? i.secoes : [],
           regras: Array.isArray(i.regras) ? i.regras : [],
           testes: Array.isArray(i.testes) ? i.testes : [],
@@ -474,6 +475,7 @@
           if (!lb) return;
           S.permissoes[lb] = {
             editar: !!pm.editar, publicar: !!pm.publicar, exportar: !!pm.exportar,
+            ver_resultados: pm.ver_resultados !== false, ver_relatorios: pm.ver_relatorios !== false,
             verIdent: !!pm.respostas_identificadas, financeiro: !!pm.financeiro,
             acessos: !!pm.acessos, verTodosClientes: !!pm.todos_clientes
           };
@@ -862,6 +864,7 @@
         resultado_exibir: !!(f.resultado ? f.resultado.exibir : f.resExibir),
         resultado_email: !!(f.resultado ? f.resultado.email : f.resEmail),
         mensagem_final: f.msgFinal != null ? f.msgFinal : (f.msgFim || ""),
+        result_config: f.resultConfig || null,
         secoes: f.secoes || [], regras: f.regras || [], testes: f.testes || []
       };
       try {
@@ -1091,11 +1094,86 @@
     async updatePermissao(perfilLabel, capKey, val){
       if (!ready() || !can("acessos")) return;
       const pDb = PERFIL_DB[perfilLabel]; if (!pDb) return;
-      const colMap = {editar:"editar", publicar:"publicar", exportar:"exportar", verIdent:"respostas_identificadas", financeiro:"financeiro", acessos:"acessos", verTodosClientes:"todos_clientes"};
+      const colMap = {editar:"editar", publicar:"publicar", exportar:"exportar", ver_resultados:"ver_resultados", ver_relatorios:"ver_relatorios", verIdent:"respostas_identificadas", financeiro:"financeiro", acessos:"acessos", verTodosClientes:"todos_clientes"};
       const col = colMap[capKey]; if (!col) return;
       try {
         await SB.client.from("permissoes").update({[col]: !!val}).eq("tenant_id", tid()).eq("perfil", pDb);
       } catch(e){}
+    },
+
+    /* ================================================================
+       5) TRILHAS DE DESENVOLVIMENTO E AVALIAÇÕES (etapas sequenciais)
+       ================================================================ */
+    async loadTracks(force){
+      const key = "tracks:all";
+      if (!force){ const hit = this.cacheGet(key); if (hit) return hit; }
+      if (!ready()) return S.trilhas || [];
+      try {
+        const {data, error} = await SB.client.rpc("nx_load_tracks");
+        if (error){
+          if (isMissingRpc(error)) return S.trilhas || [];
+          throw error;
+        }
+        const list = Array.isArray(data) ? data : [];
+        S.trilhas = list;
+        return this.cacheSet(key, list, 20000);
+      } catch(e){ return S.trilhas || []; }
+    },
+
+    async saveTrack(tr){
+      if (!ready()) return null;
+      try {
+        const {data, error} = await SB.client.rpc("nx_save_track", {
+          p_payload: {
+            id: isUuid(tr.id) ? tr.id : null,
+            client_id: resolveClientUuid(tr.client_id),
+            nome: tr.nome, descricao: tr.descricao || "",
+            obrigatoria: tr.obrigatoria !== false, ativa: tr.ativa !== false,
+            etapas: (tr.etapas || []).map(e => ({
+              titulo: e.titulo, descricao: e.descricao || "", tipo: e.tipo || "diagnostico",
+              instrument_id: resolveInstUuid(e.instrument_id || e.instrument_ref),
+              instrument_ref: e.instrument_ref || e.instrument_id || null,
+              training_id: isUuid(e.training_id) ? e.training_id : null,
+              obrigatoria: e.obrigatoria !== false
+            }))
+          }
+        });
+        if (error){ if (isMissingRpc(error)) return null; throw error; }
+        this.clearCache("tracks:");
+        return data;
+      } catch(e){ toast("Erro ao salvar trilha: " + (e.message || e)); return null; }
+    },
+
+    async enrollTrack(trackId, empIds, userIds){
+      if (!ready() || !isUuid(trackId)) return null;
+      try {
+        const {data, error} = await SB.client.rpc("nx_enroll_track", {
+          p_track_id: trackId,
+          p_employee_ids: (empIds || []).filter(isUuid),
+          p_user_ids: (userIds || []).filter(isUuid)
+        });
+        if (error){ if (isMissingRpc(error)) return null; throw error; }
+        this.clearCache("tracks:");
+        return data;
+      } catch(e){ toast("Erro ao inscrever: " + (e.message || e)); return null; }
+    },
+
+    async completeTrackStep(enrollmentId, stepId, score, obs, pubRespId){
+      if (!ready() || !isUuid(enrollmentId) || !isUuid(stepId)) return null;
+      const {data, error} = await SB.client.rpc("nx_complete_track_step", {
+        p_enrollment_id: enrollmentId, p_step_id: stepId,
+        p_score: score != null ? Number(score) : null,
+        p_observacao: obs || null,
+        p_public_response_id: isUuid(pubRespId) ? pubRespId : null
+      });
+      if (error){ if (isMissingRpc(error)) return null; throw error; }
+      this.clearCache("tracks:");
+      return data;
+    },
+
+    async deleteTrack(trackId){
+      if (!ready() || !isUuid(trackId)) return;
+      try { await SB.client.from("development_tracks").delete().eq("id", trackId); this.clearCache("tracks:"); } catch(e){}
     },
 
     async delRow(table, id){

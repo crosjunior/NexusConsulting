@@ -3,8 +3,15 @@
    ESTÚDIO DE DIAGNÓSTICOS + CONFORMIDADE (Diagnostica RH) — NÚCLEO
    ===================================================================== */
 const PERFIS_UI = ["Dono","Consultor","Analista","Gestor","Respondente","RH Cliente"];
-const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["acessos","Gerenciar acessos"]];
-const PERM_PADRAO = {Dono:{editar:1,publicar:1,exportar:1,acessos:1},Consultor:{editar:1,publicar:1,exportar:1,acessos:0},Analista:{editar:0,publicar:0,exportar:1,acessos:0},Gestor:{editar:0,publicar:0,exportar:1,acessos:0},Respondente:{editar:0,publicar:0,exportar:0,acessos:0},"RH Cliente":{editar:0,publicar:0,exportar:1,acessos:0}};
+const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["ver_resultados","Visualizar resultados"],["ver_relatorios","Visualizar relatórios"],["acessos","Gerenciar acessos"]];
+const PERM_PADRAO = {
+  Dono:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:1},
+  Consultor:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Analista:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Gestor:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Respondente:{editar:0,publicar:0,exportar:0,ver_resultados:0,ver_relatorios:0,acessos:0},
+  "RH Cliente":{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0}
+};
 const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 function podeSimularPerfil(){
   if (typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN) return true;
@@ -23,19 +30,39 @@ function can(cap){
   if (typeof SB !== "undefined" && SB.ok && SB.ctx){
     const realPerfil = PERFIL_DB_MAP[SB.ctx.perfil] || "Analista";
     const srvPerm = SB.ctx.permissoes || {};
-    const temNoServidor = realPerfil === "Dono" || !!SB.ctx.admin_global || !!srvPerm[dbCap] || !!srvPerm[cap];
+    const temNoServidor = realPerfil === "Dono" || !!SB.ctx.admin_global || (srvPerm[dbCap] !== undefined ? !!srvPerm[dbCap] : (srvPerm[cap] !== undefined ? !!srvPerm[cap] : !!((PERM_PADRAO[realPerfil]||{})[cap])));
     if (!temNoServidor) return false;
     if (podeSimularPerfil() && S.perfil !== realPerfil) return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap];
     return true;
   }
   return !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[cap] || !!((S.permissoes||PERM_PADRAO)[S.perfil]||{})[dbCap];
 }
+function canViewDiagResult(f, tipo){
+  const cap = tipo === "relatorio" ? "ver_relatorios" : "ver_resultados";
+  if (!can(cap)) return false;
+  const p = perfilEfetivo();
+  if (p === "Dono" || (typeof SB !== "undefined" && SB.ok && SB.ctx && SB.ctx.admin_global)) return true;
+  const rc = f && f.resultConfig;
+  if (!rc) return true;
+  const vis = rc.visibilidade || "equipe";
+  if (vis === "admin_apenas") return false;
+  if (vis === "admin_consultor") return p === "Consultor";
+  if (vis === "equipe") return ["Consultor","Analista"].includes(p);
+  if (vis === "todos_clientes") return ["Consultor","Analista","Gestor","RH Cliente"].includes(p);
+  if (vis === "personalizado"){
+    const uid = typeof SB !== "undefined" && SB.ctx && SB.ctx.user_id;
+    const okPerfil = Array.isArray(rc.perfis) && rc.perfis.includes(p);
+    const okUser = uid && Array.isArray(rc.usuarios) && rc.usuarios.includes(uid);
+    return okPerfil || okUser;
+  }
+  return true;
+}
 /* telas visíveis por perfil (null = todas) */
 const TELAS_PERFIL = {
   Analista: r => !["financeiro","permissoes","governanca"].includes(r),
-  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","conformidade","minhas","r","ajuda"].includes(r),
-  Respondente: r => ["minhas","r","ajuda"].includes(r),
-  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","ajuda"].includes(r)
+  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","trilhas","trilha","conformidade","minhas","r","ajuda"].includes(r),
+  Respondente: r => ["minhas","r","trilhas","trilha","ajuda"].includes(r),
+  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","trilhas","trilha","ajuda"].includes(r)
 };
 function podeVer(r){ const f = TELAS_PERFIL[perfilEfetivo()]; return !f || f(r); }
 const sem403 = r => `<div class="card" style="max-width:560px;margin:40px auto;text-align:center"><div style="display:grid;place-items:center;margin-bottom:12px"><span class="grid h-14 w-14 place-items-center rounded-full bg-error-50 text-error-600 dark:bg-error-500/15">${ico("lock",26)}</span></div><h2>Acesso restrito</h2><p class="small muted" style="margin-top:6px">O perfil <b>${esc(perfilEfetivo())}</b> não tem permissão para abrir esta tela. A tentativa foi registrada na auditoria.</p><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#${perfilEfetivo()==="Respondente"?"minhas":perfilEfetivo()==="RH Cliente"?"portal":perfilEfetivo()==="Gestor"?"dashdiag":"painel"}">Voltar ao início</a></div></div>`;
