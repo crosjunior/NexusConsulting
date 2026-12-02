@@ -195,6 +195,7 @@ create trigger trg_hours after insert or update or delete on public.time_entries
   for each row execute function public.sum_contract_hours();
 
 -- Corrige anonymize_employee (SECURITY DEFINER com validação de permissão para realmente desvincular responses)
+drop function if exists public.anonymize_employee(uuid, text);
 create or replace function public.anonymize_employee(p_employee_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare t uuid := public.current_tenant(); e public.employees;
@@ -213,6 +214,7 @@ begin
 end $$;
 
 -- Corrige tenant_invite: sem sobrescrita cross-tenant, sem oracle de e-mail e com suporte a p_client_ids
+drop function if exists public.tenant_invite(text, public.perfil);
 create or replace function public.tenant_invite(p_email text, p_perfil public.perfil, p_client_ids uuid[] default '{}') returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare t uuid := public.current_tenant(); e text := lower(trim(p_email)); existing public.tenant_invites;
@@ -340,6 +342,7 @@ begin
 end $$;
 
 -- Corrige save_draft e submit_response (verifica acesso, limite de payload e lock FOR UPDATE contra race condition)
+drop function if exists public.save_draft(text, jsonb, boolean);
 create or replace function public.save_draft(p_token text, p_respostas jsonb, p_consent boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 declare cp public.campaigns;
@@ -361,6 +364,7 @@ begin
     on conflict (token) do update set respostas = excluded.respostas, consentimento = excluded.consentimento, updated_at = now();
 end $$;
 
+drop function if exists public.submit_response(text, jsonb, text, text);
 create or replace function public.submit_response(p_token text, p_respostas jsonb, p_unidade text default null, p_consent_versao text default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare cp public.campaigns; inv public.campaign_invites; inst public.instruments; rid uuid;

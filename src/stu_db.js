@@ -743,7 +743,7 @@
 
     async anonymizeEmployee(empId){
       if (!ready() || !isUuid(empId)) return;
-      try { await SB.client.rpc("anonymize_employee", {p_employee: empId}); } catch(e){}
+      try { await SB.client.rpc("anonymize_employee", {p_employee_id: empId}); } catch(e){}
     },
 
     async upsertService(s){
