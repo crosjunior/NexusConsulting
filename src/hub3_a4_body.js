@@ -109,8 +109,8 @@ const HANDLERS = {
  "ct-novo": el => openForm("Novo contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],{},v=>{ const ct = {...v,id:uid("ct"),cliente:el.dataset.c}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }),
  "ct-edit": el => { const x = S.contatos.find(c=>c.id===el.dataset.id); openForm("Editar contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del"}); },
  "ct-del": el => { const id = el.dataset.id; S.contatos = S.contatos.filter(c=>c.id!==id); if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("contacts", id); closeModal(); save(); render(true); },
- "setor-novo": el => openForm("Novo departamento / unidade",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(el.dataset.c)}],{},v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c,pai:""}; S.setores.push(u); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
- "setor-edit": el => { const s = SETOR(el.dataset.id); openForm("Editar departamento",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(s.cliente)}],s,v=>{ Object.assign(s,v); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
+ "setor-novo": el => abrirModalDepartamento("Novo departamento", {cliente:el.dataset.c, pai:el.dataset.pai||""}, v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c}; S.setores.push(u); logA("Cadastrou departamento", v.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
+ "setor-edit": el => { const s = SETOR(el.dataset.id); abrirModalDepartamento("Editar departamento", s, v=>{ Object.assign(s,v); logA("Editou departamento", s.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
  "csv-import": el => { const cid = el.dataset.c; modal(`<h2>Importar colaboradores (CSV)</h2><p class="small muted">Uma pessoa por linha: <code>nome;e-mail;cargo;departamento;admissão(AAAA-MM-DD)</code>. Departamentos inexistentes são criados.</p><textarea id="csvTxt" style="min-height:160px" placeholder="Maria Silva;maria@empresa.com;Analista de RH;Administrativo;2024-03-01"></textarea><div class="row"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="csv-ok" data-c="${cid}">Importar</button></div>`); },
  "csv-ok": el => { const cid = el.dataset.c; let n = 0; $("#csvTxt").value.split("\n").map(l=>l.split(/[;,]/).map(x=>x.trim())).filter(a=>a[0]).forEach(a=>{ let s = S.setores.find(x=>x.cliente===cid&&x.nome.toLowerCase()===(a[3]||"").toLowerCase()); if (!s && a[3]){ s = {id:uid("s"),cliente:cid,nome:a[3],cc:"",headPrev:0,gestor:"",pai:""}; S.setores.push(s); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); } const emp = {id:uid("p"),cliente:cid,nome:a[0],email:a[1]||"",cargo:a[2]||"",setor:s?s.id:"",gestor:s?s.gestor:"",admissao:a[4]||iso(HOJE),vinculo:"CLT",status:"Ativo",nivel:""}; S.colaboradores.push(emp); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); n++; }); logA("Importou colaboradores (CSV)", cliNome(cid)+" · "+n); closeModal(); save(); render(true); toast(n+" colaboradores importados"); },
  "pes-novo": el => {
@@ -303,13 +303,38 @@ document.addEventListener("input", ev => {
   if (t.id==="qCli"){ fCli.q = t.value; _debQCli(); }
   if (t.id==="iaOut") IAst.out = t.value;
 });
-/* drag & drop (kanban) */
-let dragId = null;
-document.addEventListener("dragstart", e => { const c = e.target.closest && e.target.closest("[data-drag]"); if (!c) return; dragId = c.dataset.drag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragId); } catch(_){} });
-document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); });
-document.addEventListener("dragover", e => { const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); $$(".col.drop").forEach(x=>x!==col&&x.classList.remove("drop")); col.classList.add("drop"); });
-document.addEventListener("drop", e => { const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); const v = col.dataset.v;
+/* drag & drop (kanban + organograma) */
+let dragId = null, deptDragId = null;
+document.addEventListener("dragstart", e => {
+  const dc = e.target.closest && e.target.closest("[data-dept-drag]");
+  if (dc){ deptDragId = dc.dataset.deptDrag; dc.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", deptDragId); } catch(_){} return; }
+  const c = e.target.closest && e.target.closest("[data-drag]"); if (!c) return; dragId = c.dataset.drag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragId); } catch(_){}
+});
+document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over")); deptDragId = null; dragId = null; });
+document.addEventListener("dragover", e => {
+  if (deptDragId){
+    const dt = e.target.closest && e.target.closest("[data-dept-drop]");
+    if (!dt) return;
+    e.preventDefault();
+    $$(".dept-drop-over").forEach(x=>x!==dt&&x.classList.remove("dept-drop-over"));
+    dt.classList.add("dept-drop-over");
+    return;
+  }
+  const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); $$(".col.drop").forEach(x=>x!==col&&x.classList.remove("drop")); col.classList.add("drop");
+});
+document.addEventListener("drop", e => {
+  if (deptDragId){
+    const dt = e.target.closest && e.target.closest("[data-dept-drop]");
+    const id = deptDragId; deptDragId = null;
+    $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over"));
+    if (!dt) return;
+    e.preventDefault();
+    moverDepartamento(id, dt.dataset.deptDrop || "");
+    return;
+  }
+  const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); const v = col.dataset.v;
   if (col.dataset.drop==="crm") moverOp(dragId, v);
   if (col.dataset.drop==="proj"){ const p = S.projetos.find(x=>x.id===dragId); if (p){ const ct = S.contratos.find(c=>c.id===p.contrato); if (ct && ct.status!=="Assinado" && v!=="Planejamento"){ toast("Contrato não assinado: projeto não pode avançar (R-C1)"); } else { p.fase = v; if (v==="Encerrado") p.avanco = 100; save(); render(true); } } }
-  dragId = null; });
+  dragId = null;
+});
 

@@ -310,6 +310,109 @@ function abrirModalCliente(title, vals, onSave, opts={}){
     closeModal(); save(); render(true);
   });
 }
+function isDescendantDept(candidateId, rootId){
+  if (!candidateId || !rootId) return false;
+  let cur = SETOR(candidateId);
+  const seen = new Set();
+  while (cur && cur.pai && !seen.has(cur.id)){
+    if (cur.pai === rootId) return true;
+    seen.add(cur.id);
+    cur = SETOR(cur.pai);
+  }
+  return false;
+}
+function moverDepartamento(deptId, novoPaiId){
+  const s = SETOR(deptId); if (!s) return;
+  const target = novoPaiId || "";
+  if (target === s.id || isDescendantDept(target, s.id)){
+    toast("Não é possível mover um departamento para dentro dele mesmo.");
+    return;
+  }
+  if ((s.pai||"") === target) return;
+  s.pai = target;
+  if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s);
+  logA("Reorganizou departamento", s.nome + (target ? " → " + ((SETOR(target)||{}).nome||"") : " (nível raiz)"));
+  save(); render(true);
+  toast(target ? `"${s.nome}" movido para abaixo de "${(SETOR(target)||{}).nome||""}"` : `"${s.nome}" movido para o nível raiz`);
+}
+function abrirModalDepartamento(title, vals, onSave){
+  vals = vals || {};
+  const cid = vals.cliente || "";
+  const allDepts = S.setores.filter(x => (!cid || x.cliente === cid) && x.id !== vals.id && !isDescendantDept(x.id, vals.id));
+  const logoInit = safeLogoUrl(vals.logoUrl || "");
+  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  <form id="deptForm" class="stack" novalidate>
+    <div class="fgrid">
+      <div class="field"><label for="depNome">Nome do departamento *</label><input type="text" id="depNome" value="${esc(vals.nome||"")}" required></div>
+      <div class="field"><label for="depCc">Centro de custo</label><input type="text" id="depCc" value="${esc(vals.cc||"")}"></div>
+      <div class="field"><label for="depHead">Headcount previsto</label><input type="number" id="depHead" value="${esc(vals.headPrev??"")}" step="any"></div>
+      <div class="field"><label for="depGestor">Gestor</label><select id="depGestor"><option value="">Selecione</option>${GESTOR_OPTS(cid).map(([gid,gl])=>`<option value="${esc(gid)}" ${vals.gestor===gid?"selected":""}>${esc(gl)}</option>`).join("")}</select></div>
+      <div class="field full"><label for="depPai">Departamento superior (pai)</label><select id="depPai"><option value="">Nenhum (nível raiz / diretoria)</option>${allDepts.map(x=>`<option value="${esc(x.id)}" ${(vals.pai||"")===x.id?"selected":""}>${esc(x.nome)}${x.cc?" ("+esc(x.cc)+")":""}</option>`).join("")}</select><span class="xs muted">Lista todos os departamentos cadastrados da empresa. Selecione um para criar/posicionar abaixo dele.</span></div>
+      <div class="field full"><label for="depLogoUrl">Imagem / logo do departamento (link ou upload)</label>
+        <div class="row nowrap" style="gap:8px;align-items:center">
+          <div id="depLogoPrev" style="width:40px;height:40px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--surface-2);flex-shrink:0">${logoInit?`<img src="${esc(logoInit)}" style="width:100%;height:100%;object-fit:cover">`:'<span class="xs muted">Logo</span>'}</div>
+          <input type="text" id="depLogoUrl" value="${esc(vals.logoUrl||"")}" placeholder="Cole o link da imagem (https://...) ou envie um arquivo" style="flex:1">
+          <input type="file" id="depLogoFile" accept="image/*" style="display:none">
+          <button type="button" class="btn sm" id="depLogoBtn">Upload</button>
+          <button type="button" class="btn sm ghost" id="depLogoClr">Limpar</button>
+        </div>
+      </div>
+      <div class="field full"><label for="depObj">Objetivo do departamento</label><input type="text" id="depObj" value="${esc(vals.objetivo||"")}" placeholder="Ex.: Garantir excelência operacional e atendimento aos clientes"></div>
+      <div class="field full"><label for="depDesc">Descrição do departamento</label><textarea id="depDesc" placeholder="Descreva o propósito, escopo e papel do departamento">${esc(vals.descricao||"")}</textarea></div>
+      <div class="field full"><label for="depAtiv">Principais atividades</label><textarea id="depAtiv" placeholder="Liste as principais rotinas, entregas e responsabilidades">${esc(vals.atividades||"")}</textarea></div>
+    </div>
+    <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+  </form>`, true);
+
+  const $m = $("#modal"), logoUrlEl = $m.querySelector("#depLogoUrl"), logoPrev = $m.querySelector("#depLogoPrev"), logoFileEl = $m.querySelector("#depLogoFile");
+  function refreshLogo(){
+    const u = safeLogoUrl(logoUrlEl.value);
+    logoPrev.innerHTML = u ? `<img src="${esc(u)}" style="width:100%;height:100%;object-fit:cover">` : '<span class="xs muted">Logo</span>';
+  }
+  logoUrlEl.addEventListener("input", refreshLogo);
+  $m.querySelector("#depLogoBtn").addEventListener("click", () => logoFileEl.click());
+  $m.querySelector("#depLogoClr").addEventListener("click", () => { logoUrlEl.value = ""; logoFileEl.value = ""; refreshLogo(); });
+  logoFileEl.addEventListener("change", () => {
+    const f = logoFileEl.files && logoFileEl.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 256, scale = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * scale));
+        cv.height = Math.max(1, Math.round(img.height * scale));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        logoUrlEl.value = cv.toDataURL("image/png");
+        refreshLogo();
+      };
+      img.onerror = () => { logoUrlEl.value = String(rd.result||""); refreshLogo(); };
+      img.src = String(rd.result||"");
+    };
+    rd.readAsDataURL(f);
+  });
+
+  $m.querySelector("#deptForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const nome = $m.querySelector("#depNome").value.trim();
+    if (!nome){ toast("Preencha: Nome do departamento"); $m.querySelector("#depNome").focus(); return; }
+    const headRaw = $m.querySelector("#depHead").value;
+    const out = {
+      nome,
+      cc: $m.querySelector("#depCc").value.trim(),
+      headPrev: headRaw === "" ? "" : Number(headRaw),
+      gestor: $m.querySelector("#depGestor").value,
+      pai: $m.querySelector("#depPai").value,
+      logoUrl: safeLogoUrl(logoUrlEl.value),
+      objetivo: $m.querySelector("#depObj").value.trim(),
+      descricao: $m.querySelector("#depDesc").value.trim(),
+      atividades: $m.querySelector("#depAtiv").value.trim()
+    };
+    const r = onSave(out);
+    if (r === false) return;
+    closeModal(); save(); render(true);
+  });
+}
 
 let tab360 = "geral";
 function vCliente(id){
@@ -331,9 +434,32 @@ function vCliente(id){
   if (tab360==="contatos") body = `<div class="row between" style="margin-bottom:10px"><h3>Contatos</h3><button class="btn sm primary" data-act="ct-novo" data-c="${id}">${ico("plus")} Contato</button></div>` + tbl(["Nome","Cargo","Papel","E-mail","WhatsApp",""], S.contatos.filter(x=>x.cliente===id).map(x=>`<tr><td><span class="row nowrap">${avatar(x.nome)}<b>${esc(x.nome)}</b></span></td><td>${esc(x.cargo)}</td><td><span class="tag">${esc(x.papel)}</span></td><td>${esc(x.email)}</td><td>${x.whats?`<a href="https://wa.me/55${esc(x.whats.replace(/\D/g,""))}" target="_blank" rel="noopener">${esc(x.whats)}</a>`:"—"}</td><td><button class="btn sm ghost" data-act="ct-edit" data-id="${x.id}">${ico("edit")}</button></td></tr>`));
   if (tab360==="estrutura"){
     const ss = S.setores.filter(s=>s.cliente===id);
-    body = `<div class="row between" style="margin-bottom:10px"><div><h3>Organograma</h3><p class="small muted">Unidades, departamentos, gestores e headcount previsto × real.</p></div><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="setor-novo" data-c="${id}">${ico("plus")} Departamento</button></div></div>
-    <div class="card flat" style="text-align:center"><div style="display:inline-flex;flex-direction:column;align-items:center;gap:6px"><span class="mono" style="background:${safeHex(c.cor)}">${esc(ini(c.fantasia))}</span><b>${esc(c.fantasia)}</b><span class="xs muted">Diretoria · ${esc(c.respLegal)}</span></div><div style="width:2px;height:18px;background:var(--line);margin:8px auto"></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;text-align:left">${ss.map(s=>{ const g = PES(s.gestor), n = pes.filter(p=>p.setor===s.id).length; return `<div class="card flat hov" style="padding:12px" data-act="setor-edit" data-id="${s.id}"><div class="b">${esc(s.nome)}</div><div class="xs muted">${esc(s.cc)}</div><div class="row nowrap small" style="margin-top:8px">${g?avatar(g.nome):""}<span>${g?esc(g.nome):"Sem gestor"}</span></div><div class="xs muted" style="margin-top:6px">Headcount ${n} real · ${s.headPrev} previsto</div><div class="bar" style="margin-top:4px"><i style="width:${Math.min(100,n/(s.headPrev||1)*100)}%"></i></div></div>`; }).join("")}</div></div>`;
+    const hasParent = s => s.pai && ss.some(x=>x.id===s.pai);
+    const renderNode = (s, depth=0) => {
+      const g = PES(s.gestor), n = pes.filter(p=>p.setor===s.id).length;
+      const kids = ss.filter(x=>x.pai===s.id);
+      const lu = safeLogoUrl(s.logoUrl||"");
+      return `<div class="dept-node">
+        <div class="card flat hov dept-card" style="padding:12px" draggable="true" data-dept-drag="${s.id}" data-dept-drop="${s.id}" data-act="setor-edit" data-id="${s.id}">
+          <div class="row between nowrap" style="gap:8px;align-items:flex-start">
+            <div class="row nowrap" style="gap:8px;min-width:0">
+              ${lu?`<img src="${esc(lu)}" alt="${esc(s.nome)}" style="width:32px;height:32px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex-shrink:0">`:""}
+              <div style="min-width:0"><div class="b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.nome)}</div><div class="xs muted">${esc(s.cc||"Sem centro de custo")}</div></div>
+            </div>
+            <button type="button" class="btn sm primary dept-add-child" data-act="setor-novo" data-c="${id}" data-pai="${s.id}" title="Adicionar departamento filho">+ Subdepartamento</button>
+          </div>
+          ${s.objetivo?`<div class="xs muted" style="margin-top:6px">${esc(s.objetivo)}</div>`:""}
+          <div class="row nowrap small" style="margin-top:8px">${g?avatar(g.nome):""}<span>${g?esc(g.nome):"Sem gestor"}</span></div>
+          <div class="xs muted" style="margin-top:6px">Headcount ${n} real · ${s.headPrev||0} previsto</div>
+          <div class="bar" style="margin-top:4px"><i style="width:${Math.min(100,n/(s.headPrev||1)*100)}%"></i></div>
+        </div>
+        ${kids.length?`<div class="dept-children">${kids.map(k=>renderNode(k, depth+1)).join("")}</div>`:""}
+      </div>`;
+    };
+    const roots = ss.filter(s=>!hasParent(s));
+    body = `<div class="row between" style="margin-bottom:10px"><div><h3>Organograma</h3><p class="small muted">Arraste e solte departamentos para reorganizar a hierarquia. Passe o mouse sobre um departamento para adicionar um subdepartamento.</p></div><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="setor-novo" data-c="${id}">${ico("plus")} Departamento</button></div></div>
+    <div class="card flat" style="text-align:center"><div data-dept-drop="" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;padding:10px 18px;border-radius:12px" title="Solte um departamento aqui para movê-lo para o nível raiz">${monoCli(c)}<b>${esc(c.fantasia)}</b><span class="xs muted">Diretoria · ${esc(c.respLegal||"Raiz")}</span></div><div style="width:2px;height:18px;background:var(--line);margin:8px auto"></div>
+    ${roots.length?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;text-align:left;align-items:start">${roots.map(r=>renderNode(r,0)).join("")}</div>`:'<p class="small muted" style="padding:12px">Nenhum departamento cadastrado. Clique em <b>+ Departamento</b> para começar.</p>'}</div>`;
   }
   if (tab360==="pessoas") body = `<div class="row between" style="margin-bottom:10px"><h3>Colaboradores (${pes.length})</h3><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="pes-novo" data-c="${id}">${ico("plus")} Colaborador</button></div></div>` + tbl(["Nome","Cargo","Departamento","Gestor","Admissão","Vínculo","Status",""], pes.map(p=>`<tr><td><span class="row nowrap">${avatar(p.nome)}<b>${esc(p.nome)}</b></span></td><td>${esc(p.cargo)}</td><td>${esc((SETOR(p.setor)||{}).nome||"—")}</td><td>${esc(p.gestor?pesNome(p.gestor):"—")}</td><td>${fd(p.admissao)}</td><td>${esc(p.vinculo)}</td><td><button class="pill ${p.status==="Ativo"?"p-ok":"p-mut"}" style="border:0;cursor:pointer" data-act="pes-toggle" data-id="${p.id}" title="Ativar/inativar (RN-02)">${esc(p.status)}</button></td><td><button class="btn sm ghost" data-act="pes-edit" data-id="${p.id}" aria-label="Editar">${ico("edit")}</button></td></tr>`));
   if (tab360==="contratos") body = contratosTbl(cts) + `<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="contrato-novo" data-c="${id}">${ico("plus")} Contrato</button></div>`;

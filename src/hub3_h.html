@@ -189,6 +189,13 @@ html.dark .col{background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px #1d29
 .kcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-h)}
 .kcard.dragging{opacity:.5;transform:rotate(2deg)}
 .kcard .t{font-weight:500;font-size:14px;color:var(--ink)}
+.dept-card{position:relative;cursor:grab;transition:border-color .15s,box-shadow .15s,transform .15s}
+.dept-card.dragging{opacity:.45}
+.dept-drop-over{outline:2px dashed #465fff !important;background:#ecf3ff !important}
+html.dark .dept-drop-over{background:rgba(70,95,255,.14) !important}
+.dept-card .dept-add-child{opacity:0;pointer-events:none;transition:opacity .15s}
+.dept-card:hover .dept-add-child,.dept-card:focus-within .dept-add-child{opacity:1;pointer-events:auto}
+.dept-children{margin-top:10px;padding-left:18px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:10px}
 /* Forms = InputField */
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field label{font-size:14px;font-weight:500;color:#344054} html.dark .field label{color:#98a2b3}
