@@ -109,6 +109,34 @@ const SEGMENTOS_15 = [
   "Serviços Corporativos e Consultoria","Tecnologia da Informação e SaaS","Telecomunicações",
   "Turismo, Hotelaria e Eventos"
 ];
+const CARGOS_20_PADRAO = [
+  "Analista Administrativo","Analista Comercial","Analista de Marketing","Analista de Recursos Humanos",
+  "Analista Financeiro","Assistente Administrativo","Auxiliar de Operações","Coordenador",
+  "Desenvolvedor de Software","Diretor","Especialista","Estagiário",
+  "Gerente","Gestor","Líder de Equipe","Operador de Produção / Logística",
+  "Recepcionista","Supervisor","Técnico de Segurança do Trabalho","Vendedor / Executivo de Contas"
+];
+function isCargoGestor(c){
+  return /\b(gestor|gestora|gerente|coordenador|coordenadora|supervisor|supervisora|diretor|diretora|líder|lider|head)\b/i.test(String(c||""));
+}
+function ensureCargosPadrao(cid){
+  if (!S || !Array.isArray(S.cargos)) return [];
+  const targetCid = cid || S.clienteSel || (S.clientes[0] && S.clientes[0].id) || "";
+  const existing = S.cargos.filter(g => !targetCid || !g.cliente || g.cliente === targetCid);
+  const names = new Set(existing.map(g => String(g.nome||"").trim().toLowerCase()));
+  let added = false;
+  CARGOS_20_PADRAO.forEach(nome => {
+    if (!names.has(nome.toLowerCase())){
+      const nivel = /diretor/i.test(nome) ? "Executivo" : isCargoGestor(nome) ? "Liderança" : /estagiário/i.test(nome) ? "Júnior" : "Pleno";
+      S.cargos.push({id:uid("cg"), cliente:targetCid, nome, nivel, cbo:"", faixaMin:0, faixaMid:0, faixaMax:0, desc:"", comps:{}});
+      added = true;
+    }
+  });
+  if (added && typeof save === "function") save();
+  const list = S.cargos.filter(g => !targetCid || !g.cliente || g.cliente === targetCid);
+  const seen = new Set();
+  return list.filter(g => { const k = String(g.nome||"").trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+}
 function fmtCNPJ(v){
   const d = String(v||"").replace(/\D/g,"").slice(0,14);
   return d.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2");
@@ -204,6 +232,7 @@ function openForm(title, fields, vals, onSave, opts={}){
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
     else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
     else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
+    else if (x.t==="telbr") inp = `<input type="text" inputmode="numeric" data-mask="telbr" id="${id}" value="${esc(fmtTelBR(v||""))}" ${x.req?"required":""} placeholder="${esc(x.ph||"(00) 00000-0000")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
     return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
@@ -234,6 +263,7 @@ function openForm(title, fields, vals, onSave, opts={}){
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
   document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
   document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
+  document.querySelectorAll("#genForm [data-mask='telbr']").forEach(el=>el.addEventListener("input",()=>{ el.value = fmtTelBR(el.value); }));
 }
 
 /* ================= GRÁFICOS ================= */

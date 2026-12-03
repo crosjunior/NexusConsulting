@@ -115,7 +115,7 @@ const PROMPTS_IA = [
  {t:"Resumo executivo de ciclo 180/360",ctx:"ciclo",p:"Resuma o ciclo de avaliação abaixo para a diretoria: engajamento, distribuição por classificação, forças e prioridades do time, e 3 ações de desenvolvimento."},
  {t:"PDI a partir da avaliação",ctx:"pessoa",p:"Crie um PDI 70/20/10 para a pessoa abaixo, com 3 ações (uma de cada tipo), prazo e indicador de sucesso."},
  {t:"Proposta comercial",ctx:"cliente",p:"Escreva a seção 'Contexto e objetivo' de uma proposta de consultoria de RH para o cliente abaixo, conectando dores declaradas aos serviços sugeridos."},
- {t:"Plano de ação NR-01",ctx:"nr01",p:"Com base no mapa de riscos psicossociais abaixo, proponha um plano de ação com risco, ação, responsável sugerido e prazo, priorizando setores críticos."},
+ {t:"Plano de ação NR-01",ctx:"nr01",p:"Com base no mapa de riscos psicossociais abaixo, proponha um plano de ação com risco, ação, responsável sugerido e prazo, priorizando departamentos críticos."},
  {t:"E-mail de renovação de contrato",ctx:"contrato",p:"Escreva um e-mail cordial propondo a renovação do contrato abaixo, destacando resultados entregues e uma oportunidade de evolução."}
 ];
 const REGRAS = [
@@ -133,6 +133,6 @@ const PERMISSOES = [
  ["Config. de avaliações","CRUD","CRUD","Apoio","Solicitar","—","—"],
  ["Resultados individuais 360","Total","Atribuídos","—","Liberados","Seu time liberado","O seu liberado"],
  ["Respostas identificadas","Restrito","Restrito","—","—","—","—"],
- ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do setor","—"],
+ ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do departamento","—"],
  ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","—"]
 ];

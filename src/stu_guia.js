@@ -676,7 +676,7 @@
 
     const modelos = [
       ["exec","Executivo","Para diretoria e patrocinadores. KPIs consolidados, dimensões, forças, riscos e plano de ação.","chart"],
-      ["gestor","Gestor / Área","Recorte por unidade/setor, protegido automaticamente pelo limiar de k-anonimato.","users"],
+      ["gestor","Gestor / Área","Recorte por unidade/departamento, protegido automaticamente pelo limiar de k-anonimato.","users"],
       ["nr01","NR-01 / PGR","Enquadramento de fatores de risco psicossocial com criticidade e base para o PGR.","shield"],
       ["ind","Individual","Devolutiva individual (disponível apenas para diagnósticos identificados, R-P2).","star"]
     ];
@@ -1070,7 +1070,7 @@
       openForm("Novo inventário NR-01 (riscos psicossociais)", [
         {k:"cliente", l:"Cliente", t:"select", o:CLI_OPTS(), req:1},
         {k:"instrumento", l:"Instrumento / metodologia", req:1},
-        {k:"setor", l:"Setor avaliado", req:1},
+        {k:"setor", l:"Departamento avaliado", req:1},
         {k:"n", l:"Nº de respondentes", t:"number", req:1},
         {k:"dem", l:"Demandas (1=baixo a 5=alto risco)", t:"number"},
         {k:"apoio", l:"Apoio gerencial (1=crítico a 5=ótimo)", t:"number"}
@@ -1087,7 +1087,7 @@
       if (!inv){ toast("Crie um inventário NR-01 primeiro"); return; }
       openForm("Registrar risco psicossocial (PGR)", [
         {k:"dimensao", l:"Dimensão", t:"select", o:NR01_DIMS, req:1},
-        {k:"setor", l:"Setor / GHE", req:1},
+        {k:"setor", l:"Departamento / GHE", req:1},
         {k:"nivel", l:"Nível de risco", t:"select", o:["Alto","Moderado","Baixo"], blank:false},
         {k:"acao", l:"Medida de prevenção / ação", t:"textarea", req:1, full:1},
         {k:"resp", l:"Responsável", req:1},

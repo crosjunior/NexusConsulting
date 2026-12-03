@@ -607,7 +607,7 @@ const PROMPTS_IA = [
  {t:"Resumo executivo de ciclo 180/360",ctx:"ciclo",p:"Resuma o ciclo de avaliação abaixo para a diretoria: engajamento, distribuição por classificação, forças e prioridades do time, e 3 ações de desenvolvimento."},
  {t:"PDI a partir da avaliação",ctx:"pessoa",p:"Crie um PDI 70/20/10 para a pessoa abaixo, com 3 ações (uma de cada tipo), prazo e indicador de sucesso."},
  {t:"Proposta comercial",ctx:"cliente",p:"Escreva a seção 'Contexto e objetivo' de uma proposta de consultoria de RH para o cliente abaixo, conectando dores declaradas aos serviços sugeridos."},
- {t:"Plano de ação NR-01",ctx:"nr01",p:"Com base no mapa de riscos psicossociais abaixo, proponha um plano de ação com risco, ação, responsável sugerido e prazo, priorizando setores críticos."},
+ {t:"Plano de ação NR-01",ctx:"nr01",p:"Com base no mapa de riscos psicossociais abaixo, proponha um plano de ação com risco, ação, responsável sugerido e prazo, priorizando departamentos críticos."},
  {t:"E-mail de renovação de contrato",ctx:"contrato",p:"Escreva um e-mail cordial propondo a renovação do contrato abaixo, destacando resultados entregues e uma oportunidade de evolução."}
 ];
 const REGRAS = [
@@ -625,7 +625,7 @@ const PERMISSOES = [
  ["Config. de avaliações","CRUD","CRUD","Apoio","Solicitar","—","—"],
  ["Resultados individuais 360","Total","Atribuídos","—","Liberados","Seu time liberado","O seu liberado"],
  ["Respostas identificadas","Restrito","Restrito","—","—","—","—"],
- ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do setor","—"],
+ ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do departamento","—"],
  ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","—"]
 ];
 /* ================= DADOS DE EXEMPLO (fictícios) ================= */
@@ -937,6 +937,34 @@ const SEGMENTOS_15 = [
   "Serviços Corporativos e Consultoria","Tecnologia da Informação e SaaS","Telecomunicações",
   "Turismo, Hotelaria e Eventos"
 ];
+const CARGOS_20_PADRAO = [
+  "Analista Administrativo","Analista Comercial","Analista de Marketing","Analista de Recursos Humanos",
+  "Analista Financeiro","Assistente Administrativo","Auxiliar de Operações","Coordenador",
+  "Desenvolvedor de Software","Diretor","Especialista","Estagiário",
+  "Gerente","Gestor","Líder de Equipe","Operador de Produção / Logística",
+  "Recepcionista","Supervisor","Técnico de Segurança do Trabalho","Vendedor / Executivo de Contas"
+];
+function isCargoGestor(c){
+  return /\b(gestor|gestora|gerente|coordenador|coordenadora|supervisor|supervisora|diretor|diretora|líder|lider|head)\b/i.test(String(c||""));
+}
+function ensureCargosPadrao(cid){
+  if (!S || !Array.isArray(S.cargos)) return [];
+  const targetCid = cid || S.clienteSel || (S.clientes[0] && S.clientes[0].id) || "";
+  const existing = S.cargos.filter(g => !targetCid || !g.cliente || g.cliente === targetCid);
+  const names = new Set(existing.map(g => String(g.nome||"").trim().toLowerCase()));
+  let added = false;
+  CARGOS_20_PADRAO.forEach(nome => {
+    if (!names.has(nome.toLowerCase())){
+      const nivel = /diretor/i.test(nome) ? "Executivo" : isCargoGestor(nome) ? "Liderança" : /estagiário/i.test(nome) ? "Júnior" : "Pleno";
+      S.cargos.push({id:uid("cg"), cliente:targetCid, nome, nivel, cbo:"", faixaMin:0, faixaMid:0, faixaMax:0, desc:"", comps:{}});
+      added = true;
+    }
+  });
+  if (added && typeof save === "function") save();
+  const list = S.cargos.filter(g => !targetCid || !g.cliente || g.cliente === targetCid);
+  const seen = new Set();
+  return list.filter(g => { const k = String(g.nome||"").trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+}
 function fmtCNPJ(v){
   const d = String(v||"").replace(/\D/g,"").slice(0,14);
   return d.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2");
@@ -1032,6 +1060,7 @@ function openForm(title, fields, vals, onSave, opts={}){
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
     else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
     else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
+    else if (x.t==="telbr") inp = `<input type="text" inputmode="numeric" data-mask="telbr" id="${id}" value="${esc(fmtTelBR(v||""))}" ${x.req?"required":""} placeholder="${esc(x.ph||"(00) 00000-0000")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
     return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
@@ -1062,6 +1091,7 @@ function openForm(title, fields, vals, onSave, opts={}){
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
   document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
   document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
+  document.querySelectorAll("#genForm [data-mask='telbr']").forEach(el=>el.addEventListener("input",()=>{ el.value = fmtTelBR(el.value); }));
 }
 
 /* ================= GRÁFICOS ================= */
@@ -1530,11 +1560,11 @@ function vCliente(id){
   if (tab360==="contatos") body = `<div class="row between" style="margin-bottom:10px"><h3>Contatos</h3><button class="btn sm primary" data-act="ct-novo" data-c="${id}">${ico("plus")} Contato</button></div>` + tbl(["Nome","Cargo","Papel","E-mail","WhatsApp",""], S.contatos.filter(x=>x.cliente===id).map(x=>`<tr><td><span class="row nowrap">${avatar(x.nome)}<b>${esc(x.nome)}</b></span></td><td>${esc(x.cargo)}</td><td><span class="tag">${esc(x.papel)}</span></td><td>${esc(x.email)}</td><td>${x.whats?`<a href="https://wa.me/55${esc(x.whats.replace(/\D/g,""))}" target="_blank" rel="noopener">${esc(x.whats)}</a>`:"—"}</td><td><button class="btn sm ghost" data-act="ct-edit" data-id="${x.id}">${ico("edit")}</button></td></tr>`));
   if (tab360==="estrutura"){
     const ss = S.setores.filter(s=>s.cliente===id);
-    body = `<div class="row between" style="margin-bottom:10px"><div><h3>Organograma</h3><p class="small muted">Unidades, setores, gestores e headcount previsto × real.</p></div><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="setor-novo" data-c="${id}">${ico("plus")} Setor</button></div></div>
+    body = `<div class="row between" style="margin-bottom:10px"><div><h3>Organograma</h3><p class="small muted">Unidades, departamentos, gestores e headcount previsto × real.</p></div><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="setor-novo" data-c="${id}">${ico("plus")} Departamento</button></div></div>
     <div class="card flat" style="text-align:center"><div style="display:inline-flex;flex-direction:column;align-items:center;gap:6px"><span class="mono" style="background:${safeHex(c.cor)}">${esc(ini(c.fantasia))}</span><b>${esc(c.fantasia)}</b><span class="xs muted">Diretoria · ${esc(c.respLegal)}</span></div><div style="width:2px;height:18px;background:var(--line);margin:8px auto"></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;text-align:left">${ss.map(s=>{ const g = PES(s.gestor), n = pes.filter(p=>p.setor===s.id).length; return `<div class="card flat hov" style="padding:12px" data-act="setor-edit" data-id="${s.id}"><div class="b">${esc(s.nome)}</div><div class="xs muted">${esc(s.cc)}</div><div class="row nowrap small" style="margin-top:8px">${g?avatar(g.nome):""}<span>${g?esc(g.nome):"Sem gestor"}</span></div><div class="xs muted" style="margin-top:6px">Headcount ${n} real · ${s.headPrev} previsto</div><div class="bar" style="margin-top:4px"><i style="width:${Math.min(100,n/(s.headPrev||1)*100)}%"></i></div></div>`; }).join("")}</div></div>`;
   }
-  if (tab360==="pessoas") body = `<div class="row between" style="margin-bottom:10px"><h3>Colaboradores (${pes.length})</h3><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="pes-novo" data-c="${id}">${ico("plus")} Colaborador</button></div></div>` + tbl(["Nome","Cargo","Setor","Gestor","Admissão","Vínculo","Status",""], pes.map(p=>`<tr><td><span class="row nowrap">${avatar(p.nome)}<b>${esc(p.nome)}</b></span></td><td>${esc(p.cargo)}</td><td>${esc((SETOR(p.setor)||{}).nome||"—")}</td><td>${esc(p.gestor?pesNome(p.gestor):"—")}</td><td>${fd(p.admissao)}</td><td>${esc(p.vinculo)}</td><td><button class="pill ${p.status==="Ativo"?"p-ok":"p-mut"}" style="border:0;cursor:pointer" data-act="pes-toggle" data-id="${p.id}" title="Ativar/inativar (RN-02)">${esc(p.status)}</button></td><td><button class="btn sm ghost" data-act="pes-edit" data-id="${p.id}" aria-label="Editar">${ico("edit")}</button></td></tr>`));
+  if (tab360==="pessoas") body = `<div class="row between" style="margin-bottom:10px"><h3>Colaboradores (${pes.length})</h3><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="pes-novo" data-c="${id}">${ico("plus")} Colaborador</button></div></div>` + tbl(["Nome","Cargo","Departamento","Gestor","Admissão","Vínculo","Status",""], pes.map(p=>`<tr><td><span class="row nowrap">${avatar(p.nome)}<b>${esc(p.nome)}</b></span></td><td>${esc(p.cargo)}</td><td>${esc((SETOR(p.setor)||{}).nome||"—")}</td><td>${esc(p.gestor?pesNome(p.gestor):"—")}</td><td>${fd(p.admissao)}</td><td>${esc(p.vinculo)}</td><td><button class="pill ${p.status==="Ativo"?"p-ok":"p-mut"}" style="border:0;cursor:pointer" data-act="pes-toggle" data-id="${p.id}" title="Ativar/inativar (RN-02)">${esc(p.status)}</button></td><td><button class="btn sm ghost" data-act="pes-edit" data-id="${p.id}" aria-label="Editar">${ico("edit")}</button></td></tr>`));
   if (tab360==="contratos") body = contratosTbl(cts) + `<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="contrato-novo" data-c="${id}">${ico("plus")} Contrato</button></div>`;
   if (tab360==="projetos") body = `<div class="grid g3">${pjs.map(projCard).join("") || '<div class="empty">Sem projetos.</div>'}</div>`;
   if (tab360==="diag") body = `<div class="row" style="margin-bottom:12px">${FORMS_NATIVOS.concat(S.formularios.filter(f=>f.status==="Publicado")).map(f=>`<button class="btn sm" data-act="aplicar-form" data-f="${f.id}" data-c="${id}">${ico("pulse")} ${esc(f.nome)}</button>`).join("")}</div>` + diagTbl(S.aplicacoes.filter(a=>a.cliente===id));
@@ -1913,8 +1943,8 @@ function vNR(){
       const val = nr.setores.filter(s=>s.n>=5);
       const inv = val.flatMap(s=>s.v.map((v,i)=>({s:s.nome,d:NR01_DIMS[i],r:riscoV(i,v)}))).filter(x=>x.r>=2.75).sort((a,b)=>b.r-a.r);
       body = `<div class="row between" style="margin-bottom:12px"><div class="row">${L.map(x=>`<button class="chip ${x.cliente===nr.cliente?"on":""}" data-act="nr-cli" data-v="${x.cliente}">${esc(cliNome(x.cliente))}</button>`).join("")}</div><div class="row"><span class="small muted">${esc(nr.instrumento)} · v${nr.versao} · ${fd(nr.data)}</span><button class="btn sm" data-act="nr-versao" data-v="${nr.cliente}">${ico("lock")} Emitir versão com hash</button></div></div>
-      <div class="banner info"><span>Respostas por token individual, sem vínculo com o nome. Setores com menos de 5 respondentes ficam ocultos (k≥5). Valide o texto normativo e prazos vigentes com o MTE.</span></div>
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:10px">Mapa de calor de risco por setor</h3><div class="tbl-wrap"><table class="tbl heat"><thead><tr><th>Setor</th><th class="r">n</th>${NR01_DIMS.map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>${nr.setores.map(s=>`<tr><td class="b">${esc(s.nome)}</td><td class="r num">${s.n}</td>${s.n<5?`<td colspan="${NR01_DIMS.length}" class="muted small" style="text-align:center">${ico("lock",13)} Oculto: menos de 5 respondentes (k≥5)</td>`:s.v.map((v,i)=>{ const rk = riscoN(riscoV(i,v)); return `<td class="h num" style="background:${rk.b};color:${rk.c}" title="${rk.n}">${f1(riscoV(i,v))}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div><p class="xs muted" style="margin-top:6px">Índice de risco 1-5 (Demandas: quanto maior, pior; demais dimensões invertidas). ≥3,5 alto · ≥2,75 moderado.</p></div>
+      <div class="banner info"><span>Respostas por token individual, sem vínculo com o nome. Departamentos com menos de 5 respondentes ficam ocultos (k≥5). Valide o texto normativo e prazos vigentes com o MTE.</span></div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:10px">Mapa de calor de risco por departamento</h3><div class="tbl-wrap"><table class="tbl heat"><thead><tr><th>Departamento</th><th class="r">n</th>${NR01_DIMS.map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>${nr.setores.map(s=>`<tr><td class="b">${esc(s.nome)}</td><td class="r num">${s.n}</td>${s.n<5?`<td colspan="${NR01_DIMS.length}" class="muted small" style="text-align:center">${ico("lock",13)} Oculto: menos de 5 respondentes (k≥5)</td>`:s.v.map((v,i)=>{ const rk = riscoN(riscoV(i,v)); return `<td class="h num" style="background:${rk.b};color:${rk.c}" title="${rk.n}">${f1(riscoV(i,v))}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div><p class="xs muted" style="margin-top:6px">Índice de risco 1-5 (Demandas: quanto maior, pior; demais dimensões invertidas). ≥3,5 alto · ≥2,75 moderado.</p></div>
       <div class="grid g2"><div class="card"><h3 style="margin-bottom:8px">Inventário de riscos</h3>${inv.slice(0,8).map(x=>{ const rk = riscoN(x.r); return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line)"><span class="small"><b>${esc(x.d)}</b> · ${esc(x.s)}</span><span class="row"><span class="num small b">${f1(x.r)}</span><span class="pill" style="background:${rk.b};color:${rk.c}">${rk.n}</span><button class="btn sm ghost" data-act="nr-acao" data-v="${nr.cliente}" data-r="${esc(x.d+" — "+x.s)}" style="padding:2px 6px">${ico("plus",13)}</button></span></div>`; }).join("")||'<p class="small muted">Sem riscos moderados ou altos.</p>'}</div>
       <div class="card"><div class="card-h"><h3>Plano de ação</h3><button class="btn sm" data-act="ia-nr" data-v="${nr.cliente}">${ico("spark")} Sugerir com IA</button></div>${tbl(["Risco","Ação","Responsável","Prazo","Status"], nr.acoes.map((a,i)=>`<tr><td class="small b">${esc(a.risco)}</td><td class="small">${esc(a.acao)}</td><td class="small">${esc(a.resp)}</td><td>${fd(a.prazo)}</td><td><select class="mini" data-act="nr-st" data-v="${nr.cliente}" data-i="${i}" aria-label="Status">${["A fazer","Em andamento","Concluída"].map(s=>`<option ${a.status===s?"selected":""}>${s}</option>`).join("")}</select></td></tr>`),{empty:"Use + no inventário para criar ações."})}${nr.hashes?`<div class="xs muted" style="margin-top:8px">${nr.hashes.map(h=>`v${h.v} · ${fd(h.data)} · SHA-256 ${esc(h.h.slice(0,24))}…`).join("<br>")}</div>`:""}</div></div>`; }
   }
@@ -1922,7 +1952,7 @@ function vNR(){
     body = `<div class="grid g2">${L.map(c=>{ const e = c.enps.prom-c.enps.detr; return `<div class="card"><div class="card-h"><div><h3>${esc(cliNome(c.cliente))}</h3><div class="xs muted">Ciclo ${esc(c.ciclo)} · ${c.resp}/${c.convidados} respostas (${pct(c.resp/c.convidados*100)})</div></div><button class="btn sm" data-act="aplicar-form" data-f="f_clima" data-c="${c.cliente}">Novo pulso</button></div>
       <div class="row nowrap" style="gap:18px;align-items:center"><div style="text-align:center">${gauge((e+100)/2,{label:(e>0?"+":"")+e,sub:"eNPS",c:e>=30?"var(--ok)":e>=0?"var(--warn)":"var(--crit)",w:140})}<div class="xs muted">${c.enps.prom}% promotores · ${c.enps.detr}% detratores</div></div><div style="flex:1;min-width:0">${Object.entries(c.dims).map(([d,v])=>`<div class="row nowrap small" style="padding:3px 0"><span style="width:110px">${esc(d)}</span><div class="bar" style="flex:1"><i style="width:${v/5*100}%;background:${v<3?"var(--crit)":v<3.5?"var(--warn)":"var(--ok)"}"></i></div><b class="num" style="width:32px;text-align:right">${f1(v)}</b></div>`).join("")}</div></div>
       <div style="margin-top:8px">${chartLine(c.hist.concat([e]).map((v,i,a)=>({l:i===a.length-1?"atual":"t-"+(a.length-1-i),v})),{h:110,min:-50,max:80,labels:true,aria:"Tendência do eNPS"})}</div></div>`; }).join("")}</div>`; }
-  return head("DHO, cultura e saúde","NR-01 (riscos psicossociais) e clima","Inventário com matriz de risco, mapa de calor por setor e plano de ação; clima e eNPS por cliente.","")
+  return head("DHO, cultura e saúde","NR-01 (riscos psicossociais) e clima","Inventário com matriz de risco, mapa de calor por departamento e plano de ação; clima e eNPS por cliente.","")
   + tabsBar(tabNR,[["nr01","NR-01"],["clima","Clima e eNPS"]],"tabnr") + body;
 }
 
@@ -2369,6 +2399,7 @@ function heroCanvas(cv){
 /* ================= AÇÕES ================= */
 const CLI_OPTS = () => S.clientes.map(c=>[c.id,c.fantasia]);
 const PES_OPTS = cid => S.colaboradores.filter(p=>(!cid||p.cliente===cid)&&p.status==="Ativo").map(p=>[p.id,p.nome+" · "+cliNome(p.cliente)]);
+const GESTOR_OPTS = (cid, excl) => S.colaboradores.filter(p=>(!cid||p.cliente===cid)&&p.status==="Ativo"&&p.id!==excl&&isCargoGestor(p.cargo)).map(p=>[p.id,p.nome+" · "+p.cargo]);
 function marcarReal(){ if (S.exemplo){ S.exemplo = false; } }
 function novaProposta(cliente, empresa, servs, oport){
   const n = S.propostas.length + 42;
@@ -2416,12 +2447,23 @@ const HANDLERS = {
  "ct-novo": el => openForm("Novo contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],{},v=>{ const ct = {...v,id:uid("ct"),cliente:el.dataset.c}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }),
  "ct-edit": el => { const x = S.contatos.find(c=>c.id===el.dataset.id); openForm("Editar contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del"}); },
  "ct-del": el => { const id = el.dataset.id; S.contatos = S.contatos.filter(c=>c.id!==id); if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("contacts", id); closeModal(); save(); render(true); },
- "setor-novo": el => openForm("Novo setor/unidade",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:PES_OPTS(el.dataset.c)}],{},v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c,pai:""}; S.setores.push(u); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
- "setor-edit": el => { const s = SETOR(el.dataset.id); openForm("Editar setor",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:PES_OPTS(s.cliente)}],s,v=>{ Object.assign(s,v); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
- "csv-import": el => { const cid = el.dataset.c; modal(`<h2>Importar colaboradores (CSV)</h2><p class="small muted">Uma pessoa por linha: <code>nome;e-mail;cargo;setor;admissão(AAAA-MM-DD)</code>. Setores inexistentes são criados.</p><textarea id="csvTxt" style="min-height:160px" placeholder="Maria Silva;maria@empresa.com;Analista de RH;Administrativo;2024-03-01"></textarea><div class="row"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="csv-ok" data-c="${cid}">Importar</button></div>`); },
+ "setor-novo": el => openForm("Novo departamento / unidade",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(el.dataset.c)}],{},v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c,pai:""}; S.setores.push(u); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
+ "setor-edit": el => { const s = SETOR(el.dataset.id); openForm("Editar departamento",[{k:"nome",l:"Nome",req:1},{k:"cc",l:"Centro de custo"},{k:"headPrev",l:"Headcount previsto",t:"number"},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(s.cliente)}],s,v=>{ Object.assign(s,v); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
+ "csv-import": el => { const cid = el.dataset.c; modal(`<h2>Importar colaboradores (CSV)</h2><p class="small muted">Uma pessoa por linha: <code>nome;e-mail;cargo;departamento;admissão(AAAA-MM-DD)</code>. Departamentos inexistentes são criados.</p><textarea id="csvTxt" style="min-height:160px" placeholder="Maria Silva;maria@empresa.com;Analista de RH;Administrativo;2024-03-01"></textarea><div class="row"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="csv-ok" data-c="${cid}">Importar</button></div>`); },
  "csv-ok": el => { const cid = el.dataset.c; let n = 0; $("#csvTxt").value.split("\n").map(l=>l.split(/[;,]/).map(x=>x.trim())).filter(a=>a[0]).forEach(a=>{ let s = S.setores.find(x=>x.cliente===cid&&x.nome.toLowerCase()===(a[3]||"").toLowerCase()); if (!s && a[3]){ s = {id:uid("s"),cliente:cid,nome:a[3],cc:"",headPrev:0,gestor:"",pai:""}; S.setores.push(s); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); } const emp = {id:uid("p"),cliente:cid,nome:a[0],email:a[1]||"",cargo:a[2]||"",setor:s?s.id:"",gestor:s?s.gestor:"",admissao:a[4]||iso(HOJE),vinculo:"CLT",status:"Ativo",nivel:""}; S.colaboradores.push(emp); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); n++; }); logA("Importou colaboradores (CSV)", cliNome(cid)+" · "+n); closeModal(); save(); render(true); toast(n+" colaboradores importados"); },
- "pes-novo": el => openForm("Novo colaborador",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"cargo",l:"Cargo"},{k:"setor",l:"Setor",t:"select",o:S.setores.filter(s=>s.cliente===el.dataset.c).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:PES_OPTS(el.dataset.c)},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]}],{admissao:iso(HOJE),vinculo:"CLT"},v=>{ const emp = {...v,id:uid("p"),cliente:el.dataset.c,status:"Ativo"}; S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); }),
- "pes-edit": el => { const p = PES(el.dataset.id); openForm("Editar colaborador",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"cargo",l:"Cargo"},{k:"setor",l:"Setor",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:PES_OPTS(p.cliente)},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]}],p,v=>{ Object.assign(p,v); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); }); },
+ "pes-novo": el => {
+   const cid = el.dataset.c || S.clienteSel || (S.clientes[0]&&S.clientes[0].id) || "";
+   if (!cid){ modal(`<div class="row between"><h2>Novo colaborador</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted">Cadastre um cliente antes de adicionar colaboradores.</p><div class="row"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="cli-novo">Cadastrar cliente</button></div>`); return; }
+   const cgs = ensureCargosPadrao(cid).map(g=>g.nome);
+   const flds = [...(!el.dataset.c&&S.clientes.length>1?[{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1}]:[]),{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===cid).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(cid),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}];
+   openForm("Novo colaborador", flds, {cliente:cid,admissao:iso(HOJE),vinculo:"CLT"}, v=>{ const emp = {...v,id:uid("p"),cliente:v.cliente||cid,status:"Ativo"}; S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); });
+ },
+ "pes-edit": el => {
+   const p = PES(el.dataset.id);
+   const cgs = ensureCargosPadrao(p.cliente).map(g=>g.nome);
+   if (p.cargo && !cgs.includes(p.cargo)) cgs.unshift(p.cargo);
+   openForm("Editar colaborador",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(p.cliente,p.id),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}],p,v=>{ Object.assign(p,v); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); });
+ },
  "pes-toggle": el => { const p = PES(el.dataset.id); p.status = p.status==="Ativo"?"Inativo":"Ativo"; logA((p.status==="Ativo"?"Reativou":"Inativou")+" colaborador", p.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); save(); render(true); toast(p.status==="Inativo"?"Inativo: mantém histórico e sai de novos ciclos (RN-02)":"Colaborador reativado"); },
  "contrato-novo": el => openForm("Novo contrato", CT_FIELDS(), {cliente:el.dataset.c||S.clienteSel,tipo:"Projeto",status:"Rascunho",inicio:iso(HOJE),fim:addM(6),reajuste:"IPCA",numero:"NX-"+HOJE.getFullYear()+"-"+String(S.contratos.length+1).padStart(3,"0")}, v => { const c = {...v,id:uid("ct"),parcelas:[],aditivos:[],signatarios:[{nome:S.tenant.consultor,status:"Pendente"},{nome:(CLI(v.cliente)||{}).respLegal||"Cliente",status:"Pendente"}],hash:"",horasUsadas:v.horasUsadas||0}; S.contratos.unshift(c); marcarReal(); logA("Criou contrato",c.numero); if (typeof DB!=="undefined"&&DB.upsertContract) DB.upsertContract(c); setTimeout(()=>go("contrato-"+c.id),50); }, {wide:true}),
  "contrato-edit": el => { const c = S.contratos.find(x=>x.id===el.dataset.id); openForm("Editar contrato", CT_FIELDS(), c, v => { Object.assign(c, v); logA("Editou contrato", c.numero); if (typeof DB!=="undefined"&&DB.upsertContract) DB.upsertContract(c); }, {wide:true}); },
@@ -2485,12 +2527,25 @@ const HANDLERS = {
  "ia-run": () => runIA($("#iaPrompt").value, ctxIA(PROMPTS_IA[IAst.p].ctx, IAst.c)),
  "ia-copy-prompt": () => copiar($("#iaPrompt").value+"\n\nDados (JSON):\n"+ctxIA(PROMPTS_IA[IAst.p].ctx, IAst.c)),
  "ia-copy-out": () => copiar($("#iaOut").value),
- "ciclo-novo": el => openForm("Novo ciclo de avaliação",[{k:"nome",l:"Nome",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"tipo",l:"Tipo",t:"select",o:["90°","180°","360°","Personalizada"],blank:false},{k:"modelo",l:"Modelo de formulário",t:"select",o:["SINAPSE 180°","SINAPSE 360°"],blank:false},{k:"periodo",l:"Período"},{k:"prazo",l:"Prazo",t:"date",req:1},{k:"pg",l:"Peso gestor (%)",t:"number"},{k:"pa",l:"Peso auto (%)",t:"number"},{k:"pp",l:"Peso pares (%)",t:"number"},{k:"ps",l:"Peso subordinados (%)",t:"number"}],{cliente:el.dataset.c||S.clienteSel,tipo:"180°",modelo:"SINAPSE 180°",prazo:addD(30),pg:70,pa:30,pp:0,ps:0,periodo:"Jan-Dez "+HOJE.getFullYear()},v=>{
-   if ((+v.pg)+(+v.pa)+(+v.pp)+(+v.ps)!==100){ toast("Os pesos precisam somar 100% (RN-03)"); return false; }
-   const parts = S.colaboradores.filter(p=>p.cliente===v.cliente&&p.status==="Ativo").map(p=>p.id); if (!parts.length){ toast("Cadastre colaboradores ativos antes (RN-03)"); return false; }
-   const av = {}; parts.forEach(p=>av[p]={gestor:null,auto:null,calib:null,liberado:false,potencial:2,comentarios:[]});
-   const cy = {id:uid("cy"),nome:v.nome,cliente:v.cliente,tipo:v.tipo,modelo:v.modelo,periodo:v.periodo,prazo:v.prazo,pesos:{gestor:+v.pg,auto:+v.pa,pares:+v.pp,sub:+v.ps},status:"Em andamento",participantes:parts,av,minRespondentes:3};
-   S.ciclos.unshift(cy); logA("Abriu ciclo de avaliação", cy.nome); marcarReal(); if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy); setTimeout(()=>go("ciclo-"+cy.id),50); },{intro:"Regras: participantes ativos e pesos somando 100% (RN-03)."}),
+ "ciclo-novo": el => {
+   const cid = el.dataset.c || S.clienteSel || "";
+   const colabs = cid ? S.colaboradores.filter(p=>p.cliente===cid&&p.status==="Ativo") : S.colaboradores.filter(p=>p.status==="Ativo");
+   if (!colabs.length){
+     const targetCid = cid || (S.clientes[0]&&S.clientes[0].id) || "";
+     modal(`<div class="row between"><h2>Novo ciclo de avaliação</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+     <div class="banner warn" style="margin:12px 0"><span><b>Nenhum colaborador cadastrado${cid?" para este cliente":""}.</b> Só é possível criar um novo ciclo de avaliação depois que cadastrar colaboradores.</span></div>
+     <div class="row between"><button class="btn" data-act="close">Fechar</button>${targetCid?`<button class="btn primary" data-act="pes-novo" data-c="${esc(targetCid)}">${ico("plus")} Cadastrar colaboradores</button>`:`<button class="btn primary" data-act="cli-novo">${ico("plus")} Cadastrar cliente primeiro</button>`}</div>`);
+     return;
+   }
+   openForm("Novo ciclo de avaliação",[{k:"nome",l:"Nome",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"tipo",l:"Tipo",t:"select",o:["90°","180°","360°","Personalizada"],blank:false},{k:"modelo",l:"Modelo de formulário",t:"select",o:["SINAPSE 180°","SINAPSE 360°"],blank:false},{k:"periodo",l:"Período"},{k:"prazo",l:"Prazo",t:"date",req:1},{k:"pg",l:"Peso gestor (%)",t:"number"},{k:"pa",l:"Peso auto (%)",t:"number"},{k:"pp",l:"Peso pares (%)",t:"number"},{k:"ps",l:"Peso subordinados (%)",t:"number"}],{cliente:cid||(S.clientes[0]&&S.clientes[0].id)||"",tipo:"180°",modelo:"SINAPSE 180°",prazo:addD(30),pg:70,pa:30,pp:0,ps:0,periodo:"Jan-Dez "+HOJE.getFullYear()},v=>{
+     if ((+v.pg)+(+v.pa)+(+v.pp)+(+v.ps)!==100){ toast("Os pesos precisam somar 100% (RN-03)"); return false; }
+     const parts = S.colaboradores.filter(p=>p.cliente===v.cliente&&p.status==="Ativo").map(p=>p.id);
+     if (!parts.length){ toast("Só é possível criar um novo ciclo de avaliação depois que cadastrar colaboradores ativos para este cliente."); return false; }
+     const av = {}; parts.forEach(p=>av[p]={gestor:null,auto:null,calib:null,liberado:false,potencial:2,comentarios:[]});
+     const cy = {id:uid("cy"),nome:v.nome,cliente:v.cliente,tipo:v.tipo,modelo:v.modelo,periodo:v.periodo,prazo:v.prazo,pesos:{gestor:+v.pg,auto:+v.pa,pares:+v.pp,sub:+v.ps},status:"Em andamento",participantes:parts,av,minRespondentes:3};
+     S.ciclos.unshift(cy); logA("Abriu ciclo de avaliação", cy.nome); marcarReal(); if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy); setTimeout(()=>go("ciclo-"+cy.id),50);
+   },{intro:"Regras: participantes ativos e pesos somando 100% (RN-03)."});
+ },
  "ciclo-status": el => { const cy = S.ciclos.find(x=>x.id===el.dataset.id); cy.status = el.dataset.v; if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy); save(); render(true); },
  lembrar: el => { const p = PES(el.dataset.id); logA("Enviou lembrete", p.nome); save(); toast("Lembrete registrado para "+p.nome.split(" ")[0]); },
  liberar: el => { const cy = S.ciclos.find(x=>x.id===el.dataset.c); cy.av[el.dataset.id].liberado = true; logA("Liberou resultado individual", pesNome(el.dataset.id)+" · "+cy.nome); save(); render(true); toast("Resultado liberado ao avaliado (RN-07)"); },
@@ -3323,7 +3378,7 @@ function vCamp(){
   + `<div class="grid g4" style="margin-bottom:20px">${kpi("Convidados",c.volume,esc(c.acesso),"users")}${kpi("Concluídas",R.length,`${c.respostas.length-R.length} em andamento`,"check","ok")}${kpi("Adesão",pct(a),a>=70?"meta de 70% atingida":"meta: 70%","target",a>=70?"ok":"warn")}${kpi("Anonimato",`k ≥ ${k}`,f.anon?"respostas por token, sem vínculo ao nome":"instrumento identificado","shield","acc")}</div>
   <div class="grid grid-cols-12 gap-4 md:gap-6">
    <div class="col-span-12 xl:col-span-8"><div class="card fade-up" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">14 dias</span></div>${chartCols(D,{h:200,name:"Respostas"})}</div>
-    <div class="card fade-up"><div class="card-h"><h3>Adesão por setor</h3><span class="xs muted">contagens abaixo de k aparecem como "&lt;${k}"</span></div>
+    <div class="card fade-up"><div class="card-h"><h3>Adesão por departamento</h3><span class="xs muted">contagens abaixo de k aparecem como "&lt;${k}"</span></div>
      ${(c.setores||[]).map(s=>{ const n = R.filter(r=>r.setor===s).length, vol = Math.max(n, Math.round(c.volume/(c.setores.length||1))); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row between small"><b>${esc(s)}</b><span class="num">${n<k?"&lt;"+k:n} respostas</span></div><div class="bar" style="margin-top:6px"><i style="width:${n<k?4:Math.min(100,n/vol*100)}%;background:${n<k?"var(--muted)":"var(--accent)"}"></i></div></div>`; }).join("")}</div></div>
    <div class="col-span-12 xl:col-span-4"><div class="card fade-up" style="text-align:center;margin-bottom:20px"><h3 style="margin-bottom:12px">Acesso e QR Code</h3><div style="display:grid;place-items:center">${realQr?`<img src="${realQr}" alt="QR Code da campanha" width="168" height="168" style="image-rendering:pixelated;border-radius:10px;border:1px solid var(--line);background:#fff;padding:6px">`:qrSvg(c.id)}</div>
      <div class="xs muted" style="margin:10px 0;word-break:break-all">${esc(url)}</div><div class="row" style="justify-content:center;gap:8px"><button class="btn sm" data-act="copy-txt" data-v="${esc(url)}">${ico("link")} Copiar link</button><button class="btn sm" data-act="camp-tokens" data-id="${c.id}">${ico("users")} Convites</button></div>
@@ -4351,7 +4406,7 @@ Object.assign(HANDLERS, {
  "run-novo": () => { const cid = RUNC.cid, pv = RUNC.preview; RUNC = null; runCtx(cid); RUNC.resp = {}; RUNC.consent = false; RUNC.preview = pv; render(true); },
  /* campanhas */
  "camp-nova": () => { const pubs = FORMS_NATIVOS.filter(isPub).concat(S.formularios.filter(isPub)); if (!pubs.length){ toast("Publique um instrumento antes"); return; }
-   openForm("Nova campanha",[{k:"nome",l:"Nome da campanha",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"form",l:"Instrumento publicado",t:"select",o:pubs.map(f=>[f.id,f.nome+" · v"+f.versao]),req:1},{k:"acesso",l:"Modo de acesso",t:"select",o:["Lista específica","Link público","QR Code / quiosque","Grupo"],blank:false},{k:"publico",l:"Público",ph:"Ex.: todos os colaboradores ativos"},{k:"setores",l:"Unidades / setores (separados por vírgula)",full:1},{k:"volume",l:"Volume esperado",t:"number",req:1},{k:"prazo",l:"Prazo",t:"date",req:1},{k:"k",l:"Limiar de anonimato (k)",t:"number"},{k:"lembretes",l:"Lembretes automáticos",t:"check"}],
+   openForm("Nova campanha",[{k:"nome",l:"Nome da campanha",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"form",l:"Instrumento publicado",t:"select",o:pubs.map(f=>[f.id,f.nome+" · v"+f.versao]),req:1},{k:"acesso",l:"Modo de acesso",t:"select",o:["Lista específica","Link público","QR Code / quiosque","Grupo"],blank:false},{k:"publico",l:"Público",ph:"Ex.: todos os colaboradores ativos"},{k:"setores",l:"Unidades / departamentos (separados por vírgula)",full:1},{k:"volume",l:"Volume esperado",t:"number",req:1},{k:"prazo",l:"Prazo",t:"date",req:1},{k:"k",l:"Limiar de anonimato (k)",t:"number"},{k:"lembretes",l:"Lembretes automáticos",t:"check"}],
     {cliente:S.clienteSel,acesso:"Lista específica",volume:50,prazo:addD(15),k:S.politicas.k,lembretes:true,setores:"Operação, Administrativo, Comercial, Liderança"},v=>{ const f = formById(v.form);
       const c = {...v,id:uid("cp"),versao:f.versao,setores:String(v.setores||"").split(",").map(s=>s.trim()).filter(Boolean),k:Math.max(3,+v.k||S.politicas.k),volume:+v.volume,status:"Rascunho",criada:iso(HOJE),respostas:[]};
       S.campanhas.push(c); logX("Criou campanha","Campanha",c.nome,"","Rascunho · "+f.nome+" v"+f.versao); if (typeof DB!=="undefined"&&DB.upsertCampaign) DB.upsertCampaign(c); setTimeout(()=>go("camp-"+c.id),50); }, {wide:true}); },
@@ -7528,7 +7583,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
 
     const modelos = [
       ["exec","Executivo","Para diretoria e patrocinadores. KPIs consolidados, dimensões, forças, riscos e plano de ação.","chart"],
-      ["gestor","Gestor / Área","Recorte por unidade/setor, protegido automaticamente pelo limiar de k-anonimato.","users"],
+      ["gestor","Gestor / Área","Recorte por unidade/departamento, protegido automaticamente pelo limiar de k-anonimato.","users"],
       ["nr01","NR-01 / PGR","Enquadramento de fatores de risco psicossocial com criticidade e base para o PGR.","shield"],
       ["ind","Individual","Devolutiva individual (disponível apenas para diagnósticos identificados, R-P2).","star"]
     ];
@@ -7922,7 +7977,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       openForm("Novo inventário NR-01 (riscos psicossociais)", [
         {k:"cliente", l:"Cliente", t:"select", o:CLI_OPTS(), req:1},
         {k:"instrumento", l:"Instrumento / metodologia", req:1},
-        {k:"setor", l:"Setor avaliado", req:1},
+        {k:"setor", l:"Departamento avaliado", req:1},
         {k:"n", l:"Nº de respondentes", t:"number", req:1},
         {k:"dem", l:"Demandas (1=baixo a 5=alto risco)", t:"number"},
         {k:"apoio", l:"Apoio gerencial (1=crítico a 5=ótimo)", t:"number"}
@@ -7939,7 +7994,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       if (!inv){ toast("Crie um inventário NR-01 primeiro"); return; }
       openForm("Registrar risco psicossocial (PGR)", [
         {k:"dimensao", l:"Dimensão", t:"select", o:NR01_DIMS, req:1},
-        {k:"setor", l:"Setor / GHE", req:1},
+        {k:"setor", l:"Departamento / GHE", req:1},
         {k:"nivel", l:"Nível de risco", t:"select", o:["Alto","Moderado","Baixo"], blank:false},
         {k:"acao", l:"Medida de prevenção / ação", t:"textarea", req:1, full:1},
         {k:"resp", l:"Responsável", req:1},
