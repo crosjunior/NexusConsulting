@@ -102,7 +102,85 @@ const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
 const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
-const monoCli = (c, sz="") => `<span class="mono" style="background:${safeHex(c&&c.cor, hashCor(c&&c.fantasia||""))};${sz}">${esc(ini(c&&c.fantasia||""))}</span>`;
+const SEGMENTOS_15 = [
+  "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
+  "Educação","Energia e Saneamento","Financeiro e Seguros","Indústria e Manufatura",
+  "Logística e Transportes","Marketing, Mídia e Comunicação","Saúde e Farmacêutico",
+  "Serviços Corporativos e Consultoria","Tecnologia da Informação e SaaS","Telecomunicações",
+  "Turismo, Hotelaria e Eventos"
+];
+function fmtCNPJ(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,14);
+  return d.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2");
+}
+function fmtCEP(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,8);
+  return d.replace(/^(\d{5})(\d)/,"$1-$2");
+}
+function fmtTelBR(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,11);
+  if (!d) return "";
+  if (d.length <= 2) return "(" + d;
+  if (d.length <= 6) return "(" + d.slice(0,2) + ") " + d.slice(2);
+  if (d.length <= 10) return "(" + d.slice(0,2) + ") " + d.slice(2,6) + "-" + d.slice(6);
+  return "(" + d.slice(0,2) + ") " + d.slice(2,7) + "-" + d.slice(7);
+}
+function maskBRL(v){
+  const d = String(v||"").replace(/\D/g,"");
+  if (!d) return "";
+  const n = (parseInt(d,10) / 100).toFixed(2);
+  const [intP, decP] = n.split(".");
+  return intP.replace(/\B(?=(\d{3})+(?!\d))/g,".") + "," + decP;
+}
+function numToBRLMask(n){
+  if (n === "" || n == null || isNaN(Number(n))) return "";
+  const parts = Number(n).toFixed(2).split(".");
+  return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,".") + "," + parts[1];
+}
+function parseBRLMask(v){
+  const s = String(v||"").trim().replace(/\./g,"").replace(",",".");
+  const n = parseFloat(s);
+  return isNaN(n) ? "" : n;
+}
+function maskHMS(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,7);
+  if (!d) return "";
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return d.slice(0,2) + ":" + d.slice(2);
+  if (d.length <= 6) return d.slice(0,2) + ":" + d.slice(2,4) + ":" + d.slice(4);
+  return d.slice(0,3) + ":" + d.slice(3,5) + ":" + d.slice(5);
+}
+function hoursToHMS(h){
+  if (h === "" || h == null || isNaN(Number(h))) return "";
+  const totalSec = Math.max(0, Math.round(Number(h) * 3600));
+  const hh = Math.floor(totalSec / 3600);
+  const mm = Math.floor((totalSec % 3600) / 60);
+  const ss = totalSec % 60;
+  return String(hh).padStart(2,"0") + ":" + String(mm).padStart(2,"0") + ":" + String(ss).padStart(2,"0");
+}
+function hmsToHours(v){
+  const s = String(v||"").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{1,4}):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!m) return NaN;
+  const hh = parseInt(m[1],10), mm = parseInt(m[2],10), ss = parseInt(m[3]||"0",10);
+  if (mm >= 60 || ss >= 60) return NaN;
+  return Math.round((hh + mm/60 + ss/3600) * 10000) / 10000;
+}
+function isValidEmail(v){
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v||"").trim());
+}
+function safeLogoUrl(u){
+  const s = String(u||"").trim();
+  if (!s) return "";
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  return typeof safeHttpUrl === "function" ? safeHttpUrl(s) : (/^https?:\/\//i.test(s) ? s : "");
+}
+const monoCli = (c, sz="") => {
+  const lu = c && safeLogoUrl(c.logoUrl);
+  if (lu) return `<img src="${esc(lu)}" alt="${esc(c.fantasia||"Logo")}" class="mono" style="object-fit:cover;background:#fff;${sz}">`;
+  return `<span class="mono" style="background:${safeHex(c&&c.cor, hashCor(c&&c.fantasia||""))};${sz}">${esc(ini(c&&c.fantasia||""))}</span>`;
+};
 
 /* ================= UI ================= */
 function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("show"), 2300); }
@@ -124,6 +202,8 @@ function openForm(title, fields, vals, onSave, opts={}){
     else if (x.t==="textarea") inp = `<textarea id="${id}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}">${esc(v)}</textarea>`;
     else if (x.t==="multi") inp = `<div class="checks" id="${id}">${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" value="${esc(ov)}" ${(v||[]).includes(ov)?"checked":""}><span>${esc(ol)}</span></label>`; }).join("")}</div>`;
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
+    else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
+    else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
     return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
@@ -134,7 +214,17 @@ function openForm(title, fields, vals, onSave, opts={}){
       if (x.t==="multi") out[x.k] = [...el.querySelectorAll("input:checked")].map(i=>i.value);
       else if (x.t==="check") out[x.k] = el.checked;
       else if (x.t==="number") out[x.k] = el.value===""?"":Number(el.value);
+      else if (x.t==="brl") out[x.k] = el.value.trim()===""?"":parseBRLMask(el.value);
+      else if (x.t==="hms"){
+        if (el.value.trim()===""){ out[x.k] = ""; }
+        else {
+          const hrs = hmsToHours(el.value);
+          if (isNaN(hrs)){ toast("Formato inválido em "+x.l+" (use HH:mm:ss)"); el.focus && el.focus(); return; }
+          out[x.k] = hrs;
+        }
+      }
       else out[x.k] = el.value.trim();
+      if (x.t==="email" && out[x.k] && !isValidEmail(out[x.k])){ toast("E-mail inválido em "+x.l); el.focus && el.focus(); return; }
       if (x.req && (out[x.k]===""||out[x.k]==null)){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
     }
     const r = onSave(out); if (r === false) return;
@@ -142,6 +232,8 @@ function openForm(title, fields, vals, onSave, opts={}){
   };
   modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
+  document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
+  document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
 }
 
 /* ================= GRÁFICOS ================= */

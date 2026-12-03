@@ -930,7 +930,85 @@ const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
 const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
-const monoCli = (c, sz="") => `<span class="mono" style="background:${safeHex(c&&c.cor, hashCor(c&&c.fantasia||""))};${sz}">${esc(ini(c&&c.fantasia||""))}</span>`;
+const SEGMENTOS_15 = [
+  "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
+  "Educação","Energia e Saneamento","Financeiro e Seguros","Indústria e Manufatura",
+  "Logística e Transportes","Marketing, Mídia e Comunicação","Saúde e Farmacêutico",
+  "Serviços Corporativos e Consultoria","Tecnologia da Informação e SaaS","Telecomunicações",
+  "Turismo, Hotelaria e Eventos"
+];
+function fmtCNPJ(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,14);
+  return d.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2");
+}
+function fmtCEP(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,8);
+  return d.replace(/^(\d{5})(\d)/,"$1-$2");
+}
+function fmtTelBR(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,11);
+  if (!d) return "";
+  if (d.length <= 2) return "(" + d;
+  if (d.length <= 6) return "(" + d.slice(0,2) + ") " + d.slice(2);
+  if (d.length <= 10) return "(" + d.slice(0,2) + ") " + d.slice(2,6) + "-" + d.slice(6);
+  return "(" + d.slice(0,2) + ") " + d.slice(2,7) + "-" + d.slice(7);
+}
+function maskBRL(v){
+  const d = String(v||"").replace(/\D/g,"");
+  if (!d) return "";
+  const n = (parseInt(d,10) / 100).toFixed(2);
+  const [intP, decP] = n.split(".");
+  return intP.replace(/\B(?=(\d{3})+(?!\d))/g,".") + "," + decP;
+}
+function numToBRLMask(n){
+  if (n === "" || n == null || isNaN(Number(n))) return "";
+  const parts = Number(n).toFixed(2).split(".");
+  return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,".") + "," + parts[1];
+}
+function parseBRLMask(v){
+  const s = String(v||"").trim().replace(/\./g,"").replace(",",".");
+  const n = parseFloat(s);
+  return isNaN(n) ? "" : n;
+}
+function maskHMS(v){
+  const d = String(v||"").replace(/\D/g,"").slice(0,7);
+  if (!d) return "";
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return d.slice(0,2) + ":" + d.slice(2);
+  if (d.length <= 6) return d.slice(0,2) + ":" + d.slice(2,4) + ":" + d.slice(4);
+  return d.slice(0,3) + ":" + d.slice(3,5) + ":" + d.slice(5);
+}
+function hoursToHMS(h){
+  if (h === "" || h == null || isNaN(Number(h))) return "";
+  const totalSec = Math.max(0, Math.round(Number(h) * 3600));
+  const hh = Math.floor(totalSec / 3600);
+  const mm = Math.floor((totalSec % 3600) / 60);
+  const ss = totalSec % 60;
+  return String(hh).padStart(2,"0") + ":" + String(mm).padStart(2,"0") + ":" + String(ss).padStart(2,"0");
+}
+function hmsToHours(v){
+  const s = String(v||"").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{1,4}):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!m) return NaN;
+  const hh = parseInt(m[1],10), mm = parseInt(m[2],10), ss = parseInt(m[3]||"0",10);
+  if (mm >= 60 || ss >= 60) return NaN;
+  return Math.round((hh + mm/60 + ss/3600) * 10000) / 10000;
+}
+function isValidEmail(v){
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v||"").trim());
+}
+function safeLogoUrl(u){
+  const s = String(u||"").trim();
+  if (!s) return "";
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  return typeof safeHttpUrl === "function" ? safeHttpUrl(s) : (/^https?:\/\//i.test(s) ? s : "");
+}
+const monoCli = (c, sz="") => {
+  const lu = c && safeLogoUrl(c.logoUrl);
+  if (lu) return `<img src="${esc(lu)}" alt="${esc(c.fantasia||"Logo")}" class="mono" style="object-fit:cover;background:#fff;${sz}">`;
+  return `<span class="mono" style="background:${safeHex(c&&c.cor, hashCor(c&&c.fantasia||""))};${sz}">${esc(ini(c&&c.fantasia||""))}</span>`;
+};
 
 /* ================= UI ================= */
 function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("show"), 2300); }
@@ -952,6 +1030,8 @@ function openForm(title, fields, vals, onSave, opts={}){
     else if (x.t==="textarea") inp = `<textarea id="${id}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}">${esc(v)}</textarea>`;
     else if (x.t==="multi") inp = `<div class="checks" id="${id}">${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" value="${esc(ov)}" ${(v||[]).includes(ov)?"checked":""}><span>${esc(ol)}</span></label>`; }).join("")}</div>`;
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
+    else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
+    else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
     return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
@@ -962,7 +1042,17 @@ function openForm(title, fields, vals, onSave, opts={}){
       if (x.t==="multi") out[x.k] = [...el.querySelectorAll("input:checked")].map(i=>i.value);
       else if (x.t==="check") out[x.k] = el.checked;
       else if (x.t==="number") out[x.k] = el.value===""?"":Number(el.value);
+      else if (x.t==="brl") out[x.k] = el.value.trim()===""?"":parseBRLMask(el.value);
+      else if (x.t==="hms"){
+        if (el.value.trim()===""){ out[x.k] = ""; }
+        else {
+          const hrs = hmsToHours(el.value);
+          if (isNaN(hrs)){ toast("Formato inválido em "+x.l+" (use HH:mm:ss)"); el.focus && el.focus(); return; }
+          out[x.k] = hrs;
+        }
+      }
       else out[x.k] = el.value.trim();
+      if (x.t==="email" && out[x.k] && !isValidEmail(out[x.k])){ toast("E-mail inválido em "+x.l); el.focus && el.focus(); return; }
       if (x.req && (out[x.k]===""||out[x.k]==null)){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
     }
     const r = onSave(out); if (r === false) return;
@@ -970,6 +1060,8 @@ function openForm(title, fields, vals, onSave, opts={}){
   };
   modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
+  document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
+  document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
 }
 
 /* ================= GRÁFICOS ================= */
@@ -1150,18 +1242,273 @@ function vClientes(){
   + `<div class="row" style="margin-bottom:14px"><input type="search" id="qCli" placeholder="Buscar por nome, CNPJ ou cidade" value="${esc(fCli.q)}" style="max-width:320px" aria-label="Buscar clientes"><div class="chips">${["","Ativo","Prospect","Inativo"].map(s=>`<button class="chip ${fCli.st===s?"on":""}" data-act="fcli-st" data-v="${s}">${s||"Todos"}</button>`).join("")}</div><select id="fSeg" style="max-width:190px" aria-label="Segmento"><option value="">Todos os segmentos</option>${segs.map(s=>`<option ${fCli.seg===s?"selected":""}>${esc(s)}</option>`).join("")}</select></div>`
   + `<div class="grid g3">${L.map(c=>{ const h = saudeCliente(c), cts = S.contratos.filter(x=>x.cliente===c.id&&contratoVigente(x));
     return `<a class="card hov" href="#cliente-${c.id}" style="text-decoration:none;color:inherit"><div class="row nowrap" style="gap:12px">${monoCli(c)}<div style="min-width:0;flex:1"><h3 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.fantasia)}</h3><div class="xs muted">${esc(c.cnpj)} · ${esc(c.cidade)}/${esc(c.uf)}</div></div><span class="pill ${c.status==="Ativo"?"p-ok":c.status==="Prospect"?"p-acc":"p-mut"}">${esc(c.status)}</span></div>
-      <div class="grid g3" style="margin-top:14px;gap:8px"><div><div class="xs muted">Colaboradores</div><b class="num">${c.colab||0}</b></div><div><div class="xs muted">Contratos</div><b class="num">${cts.length}</b></div><div><div class="xs muted">NPS</div><b class="num">${c.nps??"—"}</b></div></div>
+      <div class="grid g3" style="margin-top:14px;gap:8px"><div><div class="xs muted">Colaboradores</div><b class="num">${c.colab||0}</b></div><div><div class="xs muted">Contratos</div><b class="num">${cts.length}</b></div><div><div class="xs muted">Projetos</div><b class="num">${S.projetos.filter(p=>p.cliente===c.id).length}</b></div></div>
       <div class="row between" style="margin-top:12px"><span class="row xs b nowrap" style="color:${h.cor}"><span class="sem" style="background:${h.cor};color:${h.cor}"></span>Saúde ${h.s}</span><span class="row">${(c.tags||[]).slice(0,2).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</span></div>
       <div class="xs muted" style="margin-top:8px">${avatarSm(c.consultor)} ${esc(c.consultor||"—")} · ${esc(c.segmento||"—")} · ${esc(c.porte||"—")}</div></a>`; }).join("") || '<div class="empty">Nenhum cliente encontrado. Clique em <b>+ Cliente</b> para cadastrar o primeiro.</div>'}</div>`;
 }
-const CLI_FIELDS = () => [
- {k:"razao",l:"Razão social",req:1,full:1},{k:"fantasia",l:"Nome fantasia",req:1},{k:"cnpj",l:"CNPJ",ph:"00.000.000/0000-00"},
- {k:"segmento",l:"Segmento"},{k:"porte",l:"Porte",t:"select",o:["Micro","Pequeno","Médio","Grande"]},{k:"colab",l:"Nº de colaboradores",t:"number"},{k:"tempoMercado",l:"Tempo de mercado (anos)",t:"number"},
- {k:"cidade",l:"Cidade"},{k:"uf",l:"UF"},{k:"status",l:"Status",t:"select",o:["Ativo","Prospect","Inativo"],blank:false},{k:"consultor",l:"Consultor responsável",t:"select",o:consultoresOpts(),blank:false},
- {k:"respLegal",l:"Responsável legal"},{k:"contato",l:"Ponto de contato"},{k:"whats",l:"WhatsApp"},{k:"email",l:"E-mail",t:"email"},
- {k:"regime",l:"Regime de tributação",t:"select",o:["Simples Nacional","Lucro Presumido","Lucro Real"]},{k:"sindicato",l:"Convenção / sindicato"},{k:"nps",l:"NPS do cliente (0-10)",t:"number"},
- {k:"dores",l:"Dores declaradas",t:"textarea"},{k:"obs",l:"Observações",t:"textarea"}
-];
+async function buscarCNPJPublico(digits){
+  try {
+    const r = await fetch("https://brasilapi.com.br/api/cnpj/v1/"+digits);
+    if (r.ok){
+      const d = await r.json();
+      const end = [d.logradouro, d.numero, d.complemento].filter(Boolean).join(", ");
+      const tel = d.ddd_telefone_1 ? fmtTelBR(d.ddd_telefone_1) : "";
+      return { razao:d.razao_social||"", fantasia:d.nome_fantasia||d.razao_social||"", cep:d.cep?fmtCEP(d.cep):"", endereco:end, bairro:d.bairro||"", cidade:d.municipio||"", uf:d.uf||"", whats:tel, email:d.email||"" };
+    }
+  } catch(e){}
+  try {
+    const r2 = await fetch("https://publica.cnpj.ws/cnpj/"+digits);
+    if (r2.ok){
+      const d = await r2.json(), est = d.estabelecimento||{};
+      const end = [est.tipo_logradouro, est.logradouro, est.numero, est.complemento].filter(Boolean).join(" ");
+      const tel = est.ddd1 && est.telefone1 ? fmtTelBR(est.ddd1+est.telefone1) : "";
+      return { razao:d.razao_social||"", fantasia:est.nome_fantasia||d.razao_social||"", cep:est.cep?fmtCEP(est.cep):"", endereco:end, bairro:est.bairro||"", cidade:(est.cidade&&est.cidade.nome)||"", uf:(est.estado&&est.estado.sigla)||"", whats:tel, email:est.email||"" };
+    }
+  } catch(e){}
+  return null;
+}
+async function buscarCEPPublico(digits){
+  try {
+    const r = await fetch("https://viacep.com.br/ws/"+digits+"/json/");
+    if (r.ok){
+      const d = await r.json();
+      if (!d.erro) return { endereco:d.logradouro||"", bairro:d.bairro||"", cidade:d.localidade||"", uf:d.uf||"" };
+    }
+  } catch(e){}
+  try {
+    const r2 = await fetch("https://brasilapi.com.br/api/cep/v1/"+digits);
+    if (r2.ok){
+      const d = await r2.json();
+      return { endereco:d.street||"", bairro:d.neighborhood||"", cidade:d.city||"", uf:d.state||"" };
+    }
+  } catch(e){}
+  return null;
+}
+function abrirModalCliente(title, vals, onSave, opts={}){
+  vals = vals || {};
+  const segAtual = vals.segmento || "";
+  const isSeg15 = SEGMENTOS_15.includes(segAtual);
+  const segSelectVal = !segAtual ? "" : (isSeg15 ? segAtual : "Outros");
+  const segOutroVal = (!segAtual || isSeg15) ? "" : segAtual;
+  const existingCts = (Array.isArray(vals.contatosEmpresa) && vals.contatosEmpresa.length)
+    ? vals.contatosEmpresa.slice(0,3)
+    : (vals.id ? S.contatos.filter(x=>x.cliente===vals.id).slice(0,3).map(x=>({nome:x.nome||"",tel:x.whats||x.tel||"",email:x.email||""})) : []);
+  const initCts = existingCts.length ? existingCts : [{nome:vals.respLegal||"",tel:vals.whats||"",email:vals.email||""}];
+  const logoInit = safeLogoUrl(vals.logoUrl || "");
+
+  const ctRowHtml = (ct, idx) => `<div class="card flat cli-ct-row" style="padding:10px;display:grid;grid-template-columns:1.2fr 1fr 1.2fr auto;gap:8px;align-items:end">
+    <div class="field" style="margin:0"><label class="xs">Nome do contato ${idx+1}</label><input type="text" class="cli-ct-nome" value="${esc(ct.nome||"")}" placeholder="Nome completo"></div>
+    <div class="field" style="margin:0"><label class="xs">Telefone</label><input type="text" class="cli-ct-tel" value="${esc(fmtTelBR(ct.tel||""))}" placeholder="(00) 00000-0000"></div>
+    <div class="field" style="margin:0"><label class="xs">E-mail</label><input type="email" class="cli-ct-email" value="${esc(ct.email||"")}" placeholder="contato@empresa.com"></div>
+    <button type="button" class="btn sm ghost cli-ct-rm" title="Remover contato" style="${idx===0&&initCts.length===1?"visibility:hidden":""}">${ico("trash",14)}</button>
+  </div>`;
+
+  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  ${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
+  <form id="cliForm" class="stack" novalidate>
+    <div class="fgrid">
+      <div class="field full"><label for="cliRazao">Razão social *</label><input type="text" id="cliRazao" value="${esc(vals.razao||"")}" required></div>
+      <div class="field"><label for="cliFantasia">Nome fantasia *</label><input type="text" id="cliFantasia" value="${esc(vals.fantasia||"")}" required></div>
+      <div class="field"><label for="cliCnpj">CNPJ</label><div class="row nowrap" style="gap:6px"><input type="text" id="cliCnpj" value="${esc(fmtCNPJ(vals.cnpj||""))}" placeholder="00.000.000/0000-00" inputmode="numeric"><button type="button" class="btn sm" id="cliCnpjBtn" title="Consultar CNPJ">Buscar</button></div><span class="xs muted" id="cliCnpjHint">Ao informar 14 dígitos, consultamos os órgãos reguladores automaticamente.</span></div>
+      <div class="field"><label for="cliSeg">Segmento</label><select id="cliSeg"><option value="">Selecione</option>${SEGMENTOS_15.map(s=>`<option value="${esc(s)}" ${segSelectVal===s?"selected":""}>${esc(s)}</option>`).join("")}<option value="Outros" ${segSelectVal==="Outros"?"selected":""}>Outros</option></select>
+        <div id="cliSegOutroWrap" style="margin-top:6px;display:${segSelectVal==="Outros"?"block":"none"}"><input type="text" id="cliSegOutro" value="${esc(segOutroVal)}" placeholder="Informe o segmento"></div></div>
+      <div class="field"><label for="cliPorte">Porte</label><select id="cliPorte"><option value="">Selecione</option>${["Micro","Pequeno","Médio","Grande"].map(p=>`<option ${vals.porte===p?"selected":""}>${p}</option>`).join("")}</select></div>
+      <div class="field"><label for="cliColab">Nº de colaboradores</label><input type="number" id="cliColab" value="${esc(vals.colab??"")}" step="any"></div>
+      <div class="field"><label for="cliTempo">Tempo de mercado (anos)</label><input type="number" id="cliTempo" value="${esc(vals.tempoMercado??"")}" step="any"></div>
+      <div class="field"><label for="cliCep">CEP</label><input type="text" id="cliCep" value="${esc(fmtCEP(vals.cep||""))}" placeholder="00000-000" inputmode="numeric"><span class="xs muted" id="cliCepHint">Preenche endereço automaticamente.</span></div>
+      <div class="field"><label for="cliCidade">Cidade</label><input type="text" id="cliCidade" value="${esc(vals.cidade||"")}"></div>
+      <div class="field"><label for="cliEnd">Endereço</label><input type="text" id="cliEnd" value="${esc(vals.endereco||"")}" placeholder="Rua, número, complemento"></div>
+      <div class="field"><label for="cliBairro">Bairro</label><input type="text" id="cliBairro" value="${esc(vals.bairro||"")}"></div>
+      <div class="field"><label for="cliUf">UF</label><input type="text" id="cliUf" value="${esc(vals.uf||"")}" maxlength="2" style="text-transform:uppercase"></div>
+      <div class="field"><label for="cliStatus">Status</label><select id="cliStatus">${["Ativo","Prospect","Inativo"].map(s=>`<option ${(vals.status||"Ativo")===s?"selected":""}>${s}</option>`).join("")}</select></div>
+      <div class="field"><label for="cliConsultor">Consultor responsável</label><select id="cliConsultor">${consultoresOpts().map(o=>`<option ${(vals.consultor||S.tenant.consultor)===o?"selected":""}>${esc(o)}</option>`).join("")}</select></div>
+      <div class="field"><label for="cliWhats">WhatsApp</label><input type="text" id="cliWhats" value="${esc(fmtTelBR(vals.whats||""))}" placeholder="(00) 00000-0000" inputmode="numeric"></div>
+      <div class="field"><label for="cliEmail">E-mail</label><input type="email" id="cliEmail" value="${esc(vals.email||"")}" placeholder="contato@empresa.com.br"><span class="xs muted" id="cliEmailHint"></span></div>
+      <div class="field"><label for="cliSite">Site</label><input type="url" id="cliSite" value="${esc(vals.site||"")}" placeholder="https://www.empresa.com.br"></div>
+      <div class="field"><label for="cliRedes">Principais redes sociais</label><input type="text" id="cliRedes" value="${esc(vals.redes||"")}" placeholder="LinkedIn, Instagram, etc."></div>
+      <div class="field full"><label for="cliLogoUrl">Logo da empresa (link ou upload)</label>
+        <div class="row nowrap" style="gap:8px;align-items:center">
+          <div id="cliLogoPrev" style="width:40px;height:40px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--surface-2);flex-shrink:0">${logoInit?`<img src="${esc(logoInit)}" style="width:100%;height:100%;object-fit:cover">`:'<span class="xs muted">Logo</span>'}</div>
+          <input type="text" id="cliLogoUrl" value="${esc(vals.logoUrl||"")}" placeholder="Cole o link da imagem (https://...) ou envie um arquivo" style="flex:1">
+          <input type="file" id="cliLogoFile" accept="image/*" style="display:none">
+          <button type="button" class="btn sm" id="cliLogoBtn">Upload</button>
+          <button type="button" class="btn sm ghost" id="cliLogoClr">Limpar</button>
+        </div>
+      </div>
+      <div class="field full"><label for="cliDesc">Descrição da empresa</label><textarea id="cliDesc" placeholder="Breve descrição do negócio, atuação e cultura">${esc(vals.descricao||"")}</textarea></div>
+      <div class="field full">
+        <div class="row between" style="margin-bottom:6px"><label style="margin:0">Contatos da empresa (até 3)</label><button type="button" class="btn sm" id="cliAddCt" style="${initCts.length>=3?"display:none":""}">${ico("plus")} Adicionar contato</button></div>
+        <div id="cliContatosList" class="stack" style="gap:8px">${initCts.map((ct,i)=>ctRowHtml(ct,i)).join("")}</div>
+      </div>
+      <div class="field"><label for="cliRegime">Regime de tributação</label><select id="cliRegime"><option value="">Selecione</option>${["Simples Nacional","Lucro Presumido","Lucro Real"].map(r=>`<option ${vals.regime===r?"selected":""}>${r}</option>`).join("")}</select></div>
+      <div class="field"><label for="cliSindicato">Convenção / sindicato</label><input type="text" id="cliSindicato" value="${esc(vals.sindicato||"")}"></div>
+      <div class="field full"><label for="cliDores">Dores declaradas</label><textarea id="cliDores">${esc(vals.dores||"")}</textarea></div>
+      <div class="field full"><label for="cliObs">Observações</label><textarea id="cliObs">${esc(vals.obs||"")}</textarea></div>
+    </div>
+    <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div>
+  </form>`, true);
+
+  const $m = $("#modal");
+  const segSel = $m.querySelector("#cliSeg"), segOutW = $m.querySelector("#cliSegOutroWrap"), segOut = $m.querySelector("#cliSegOutro");
+  segSel.addEventListener("change", () => { segOutW.style.display = segSel.value==="Outros" ? "block" : "none"; if (segSel.value==="Outros") segOut.focus(); });
+
+  const cnpjEl = $m.querySelector("#cliCnpj"), cnpjHint = $m.querySelector("#cliCnpjHint");
+  let lastCnpjLookup = "";
+  async function runCnpjLookup(force){
+    const d = cnpjEl.value.replace(/\D/g,"");
+    if (d.length !== 14) return;
+    if (!force && d === lastCnpjLookup) return;
+    lastCnpjLookup = d;
+    cnpjHint.textContent = "Consultando CNPJ nos órgãos reguladores...";
+    const res = await buscarCNPJPublico(d);
+    if (!res){ cnpjHint.textContent = "CNPJ não localizado nos órgãos públicos. Mantenha o preenchimento manual."; return; }
+    cnpjHint.textContent = "Dados preenchidos via consulta pública (você pode editar normalmente).";
+    if (res.razao) $m.querySelector("#cliRazao").value = res.razao;
+    if (res.fantasia) $m.querySelector("#cliFantasia").value = res.fantasia;
+    if (res.cep) $m.querySelector("#cliCep").value = res.cep;
+    if (res.endereco) $m.querySelector("#cliEnd").value = res.endereco;
+    if (res.bairro) $m.querySelector("#cliBairro").value = res.bairro;
+    if (res.cidade) $m.querySelector("#cliCidade").value = res.cidade;
+    if (res.uf) $m.querySelector("#cliUf").value = res.uf;
+    if (res.whats && !$m.querySelector("#cliWhats").value) $m.querySelector("#cliWhats").value = res.whats;
+    if (res.email && !$m.querySelector("#cliEmail").value) $m.querySelector("#cliEmail").value = res.email;
+  }
+  cnpjEl.addEventListener("input", () => { cnpjEl.value = fmtCNPJ(cnpjEl.value); if (cnpjEl.value.replace(/\D/g,"").length===14) runCnpjLookup(false); });
+  $m.querySelector("#cliCnpjBtn").addEventListener("click", () => runCnpjLookup(true));
+
+  const cepEl = $m.querySelector("#cliCep"), cepHint = $m.querySelector("#cliCepHint");
+  let lastCepLookup = "";
+  async function runCepLookup(){
+    const d = cepEl.value.replace(/\D/g,"");
+    if (d.length !== 8 || d === lastCepLookup) return;
+    lastCepLookup = d;
+    cepHint.textContent = "Buscando CEP...";
+    const res = await buscarCEPPublico(d);
+    if (!res){ cepHint.textContent = "CEP não encontrado. Preencha manualmente."; return; }
+    cepHint.textContent = "Endereço preenchido pelo CEP (editável).";
+    if (res.endereco) $m.querySelector("#cliEnd").value = res.endereco;
+    if (res.bairro) $m.querySelector("#cliBairro").value = res.bairro;
+    if (res.cidade) $m.querySelector("#cliCidade").value = res.cidade;
+    if (res.uf) $m.querySelector("#cliUf").value = res.uf;
+  }
+  cepEl.addEventListener("input", () => { cepEl.value = fmtCEP(cepEl.value); if (cepEl.value.replace(/\D/g,"").length===8) runCepLookup(); });
+
+  const whatsEl = $m.querySelector("#cliWhats");
+  whatsEl.addEventListener("input", () => { whatsEl.value = fmtTelBR(whatsEl.value); });
+
+  const emailEl = $m.querySelector("#cliEmail"), emailHint = $m.querySelector("#cliEmailHint");
+  emailEl.addEventListener("blur", () => {
+    const v = emailEl.value.trim();
+    emailHint.textContent = (v && !isValidEmail(v)) ? "Formato de e-mail inválido." : "";
+    emailHint.style.color = (v && !isValidEmail(v)) ? "var(--crit)" : "";
+  });
+
+  const logoUrlEl = $m.querySelector("#cliLogoUrl"), logoPrev = $m.querySelector("#cliLogoPrev"), logoFileEl = $m.querySelector("#cliLogoFile");
+  function refreshLogoPrev(){
+    const u = safeLogoUrl(logoUrlEl.value);
+    logoPrev.innerHTML = u ? `<img src="${esc(u)}" style="width:100%;height:100%;object-fit:cover">` : '<span class="xs muted">Logo</span>';
+  }
+  logoUrlEl.addEventListener("input", refreshLogoPrev);
+  $m.querySelector("#cliLogoBtn").addEventListener("click", () => logoFileEl.click());
+  $m.querySelector("#cliLogoClr").addEventListener("click", () => { logoUrlEl.value = ""; logoFileEl.value = ""; refreshLogoPrev(); });
+  logoFileEl.addEventListener("change", () => {
+    const f = logoFileEl.files && logoFileEl.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 256, scale = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * scale));
+        cv.height = Math.max(1, Math.round(img.height * scale));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        logoUrlEl.value = cv.toDataURL("image/png");
+        refreshLogoPrev();
+      };
+      img.onerror = () => { logoUrlEl.value = String(rd.result||""); refreshLogoPrev(); };
+      img.src = String(rd.result||"");
+    };
+    rd.readAsDataURL(f);
+  });
+
+  const ctList = $m.querySelector("#cliContatosList"), ctAddBtn = $m.querySelector("#cliAddCt");
+  function bindCtEvents(){
+    const rows = [...ctList.querySelectorAll(".cli-ct-row")];
+    ctAddBtn.style.display = rows.length >= 3 ? "none" : "";
+    rows.forEach((r, i) => {
+      const lbl = r.querySelector("label"); if (lbl) lbl.textContent = "Nome do contato " + (i+1);
+      const rm = r.querySelector(".cli-ct-rm");
+      rm.style.visibility = rows.length <= 1 ? "hidden" : "visible";
+      rm.onclick = () => { if (ctList.querySelectorAll(".cli-ct-row").length > 1){ r.remove(); bindCtEvents(); } };
+      const tel = r.querySelector(".cli-ct-tel");
+      tel.oninput = () => { tel.value = fmtTelBR(tel.value); };
+    });
+  }
+  bindCtEvents();
+  ctAddBtn.addEventListener("click", () => {
+    const n = ctList.querySelectorAll(".cli-ct-row").length;
+    if (n >= 3) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = ctRowHtml({nome:"",tel:"",email:""}, n);
+    ctList.appendChild(tmp.firstElementChild);
+    bindCtEvents();
+  });
+
+  $m.querySelector("#cliForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const razao = $m.querySelector("#cliRazao").value.trim();
+    const fantasia = $m.querySelector("#cliFantasia").value.trim();
+    if (!razao){ toast("Preencha: Razão social"); $m.querySelector("#cliRazao").focus(); return; }
+    if (!fantasia){ toast("Preencha: Nome fantasia"); $m.querySelector("#cliFantasia").focus(); return; }
+    const emailVal = emailEl.value.trim();
+    if (emailVal && !isValidEmail(emailVal)){ toast("Informe um e-mail válido para o cliente."); emailEl.focus(); return; }
+    let segmento = segSel.value;
+    if (segmento === "Outros"){
+      segmento = segOut.value.trim();
+      if (!segmento){ toast("Informe o segmento personalizado."); segOut.focus(); return; }
+    }
+    const contatosEmpresa = [];
+    for (const r of ctList.querySelectorAll(".cli-ct-row")){
+      const nome = r.querySelector(".cli-ct-nome").value.trim();
+      const tel = r.querySelector(".cli-ct-tel").value.trim();
+      const email = r.querySelector(".cli-ct-email").value.trim();
+      if (email && !isValidEmail(email)){ toast("E-mail inválido no contato " + (nome||"da empresa")); r.querySelector(".cli-ct-email").focus(); return; }
+      if (nome || tel || email) contatosEmpresa.push({nome, tel, email});
+    }
+    const colabRaw = $m.querySelector("#cliColab").value;
+    const tempoRaw = $m.querySelector("#cliTempo").value;
+    const out = {
+      razao, fantasia,
+      cnpj: cnpjEl.value.trim(),
+      segmento,
+      porte: $m.querySelector("#cliPorte").value,
+      colab: colabRaw === "" ? "" : Number(colabRaw),
+      tempoMercado: tempoRaw === "" ? "" : Number(tempoRaw),
+      cep: cepEl.value.trim(),
+      endereco: $m.querySelector("#cliEnd").value.trim(),
+      bairro: $m.querySelector("#cliBairro").value.trim(),
+      cidade: $m.querySelector("#cliCidade").value.trim(),
+      uf: $m.querySelector("#cliUf").value.trim().toUpperCase(),
+      status: $m.querySelector("#cliStatus").value,
+      consultor: $m.querySelector("#cliConsultor").value,
+      whats: whatsEl.value.trim(),
+      email: emailVal,
+      site: $m.querySelector("#cliSite").value.trim(),
+      redes: $m.querySelector("#cliRedes").value.trim(),
+      logoUrl: safeLogoUrl(logoUrlEl.value),
+      descricao: $m.querySelector("#cliDesc").value.trim(),
+      contatosEmpresa,
+      respLegal: (contatosEmpresa[0] && contatosEmpresa[0].nome) || "",
+      regime: $m.querySelector("#cliRegime").value,
+      sindicato: $m.querySelector("#cliSindicato").value.trim(),
+      dores: $m.querySelector("#cliDores").value.trim(),
+      obs: $m.querySelector("#cliObs").value.trim()
+    };
+    const r = onSave(out);
+    if (r === false) return;
+    closeModal(); save(); render(true);
+  });
+}
 
 let tab360 = "geral";
 function vCliente(id){
@@ -1172,8 +1519,11 @@ function vCliente(id){
   const cts = S.contratos.filter(x=>x.cliente===id), pjs = S.projetos.filter(x=>x.cliente===id), pes = S.colaboradores.filter(p=>p.cliente===id);
   if (tab360==="geral"){
     const cl = S.clima.find(x=>x.cliente===id), enps = cl ? cl.enps.prom-cl.enps.detr : null;
+    const ctsEmp = (c.contatosEmpresa && c.contatosEmpresa.length) ? c.contatosEmpresa : S.contatos.filter(x=>x.cliente===id).slice(0,3).map(x=>({nome:x.nome,tel:x.whats||x.tel,email:x.email}));
+    const endFull = [c.endereco, c.bairro, (c.cidade||"")+(c.uf?"/"+c.uf:""), c.cep?"CEP "+c.cep:""].filter(Boolean).join(" · ");
+    const siteSafe = safeHttpUrl(c.site);
     body = `<div class="grid g4" style="margin-bottom:14px">${kpi("Headcount", c.colab||0, `${pes.length} cadastrados na plataforma`, "users")}${kpi("Contratos vigentes", cts.filter(contratoVigente).length, brlK(sum(cts.filter(contratoVigente),x=>x.valor))+" em carteira","file","g")}${kpi("Receita recebida", brlK(receitaCliente(id)), "acumulado","money")}${kpi("eNPS", enps??"—", cl?`ciclo ${cl.ciclo}`:"sem pesquisa","heart",enps==null?"":enps>=30?"ok":enps>=0?"warn":"crit")}</div>
-    <div class="grid g2"><div class="card"><h3 style="margin-bottom:10px">Dados cadastrais</h3><div class="grid g2 small" style="gap:10px">${[["Razão social",c.razao],["CNPJ",c.cnpj],["Segmento",c.segmento],["Porte",c.porte],["Tempo de mercado",c.tempoMercado?c.tempoMercado+" anos":"—"],["Cidade/UF",(c.cidade||"—")+(c.uf?"/"+c.uf:"")],["Responsável legal",c.respLegal],["Ponto de contato",c.contato],["WhatsApp",c.whats],["E-mail",c.email],["Regime",c.regime],["Sindicato",c.sindicato]].map(([k,v])=>`<div><div class="xs muted b">${k}</div><div>${esc(v||"—")}</div></div>`).join("")}</div></div>
+    <div class="grid g2"><div class="card"><h3 style="margin-bottom:10px">Dados cadastrais</h3><div class="grid g2 small" style="gap:10px">${[["Razão social",c.razao],["CNPJ",c.cnpj],["Segmento",c.segmento],["Porte",c.porte],["Tempo de mercado",c.tempoMercado?c.tempoMercado+" anos":"—"],["CEP",c.cep],["Endereço",endFull],["WhatsApp",c.whats],["E-mail",c.email],["Site",siteSafe?`<a href="${esc(siteSafe)}" target="_blank" rel="noopener">${esc(c.site)}</a>`:esc(c.site||"—"),true],["Redes sociais",c.redes],["Regime",c.regime],["Sindicato",c.sindicato]].map(([k,v,raw])=>`<div><div class="xs muted b">${k}</div><div>${raw?v:esc(v||"—")}</div></div>`).join("")}</div>${c.descricao?`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div class="xs muted b">Descrição da empresa</div><p class="small" style="margin-top:4px">${esc(c.descricao)}</p></div>`:""}${ctsEmp.length?`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div class="xs muted b" style="margin-bottom:6px">Contatos da empresa</div>${ctsEmp.map(ct=>`<div class="xs" style="margin-bottom:4px"><b>${esc(ct.nome||"—")}</b>${ct.tel?" · "+esc(ct.tel):""}${ct.email?" · "+esc(ct.email):""}</div>`).join("")}</div>`:""}</div>
     <div class="stack"><div class="card"><h3>Dores declaradas</h3><p class="small" style="margin-top:6px">${esc(c.dores||"—")}</p>${c.obs?`<p class="small muted" style="margin-top:8px">${esc(c.obs)}</p>`:""}<div class="row" style="margin-top:12px"><a class="btn sm primary" href="#assistente-diag">${ico("pulse")} Criar diagnóstico guiado</a><button class="btn sm" data-act="aplicar-form" data-f="f_org" data-c="${id}">${ico("form")} Aplicar SINAPSE</button></div></div>
     <div class="card"><div class="card-h"><h3>Saúde da conta</h3><span class="pill" style="background:color-mix(in srgb,${h.cor} 15%,transparent);color:${h.cor}">${h.txt}</span></div>${gauge(h.s,{sub:"índice de saúde",c:h.cor})}</div></div></div>`;
   }
@@ -1256,7 +1606,7 @@ function vContratos(){
   + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file")}${kpi("MRR",brlK(mrr()),"contratos recorrentes","money","g")}${kpi("A vencer em 90 dias",vig.filter(c=>dias(c.fim)<=90).length,"gere a proposta de renovação","bell","warn")}${kpi("Aguardando assinatura",S.contratos.filter(c=>c.status==="Em assinatura").length,"projetos só ativam após assinatura (R-C1)","lock")}</div>
   <div class="chips" style="margin-bottom:12px">${[["","Todos"],["vencer","A vencer"],...STATUS_CONTRATO.map(s=>[s,s])].map(([k,l])=>`<button class="chip ${fCt===k?"on":""}" data-act="fct" data-v="${k}">${l}</button>`).join("")}</div>` + contratosTbl(L);
 }
-const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"number",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"number"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas",t:"number"},{k:"horasUsadas",l:"Horas consumidas",t:"number"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços",t:"multi",o:S.servicos.map(s=>[s.id,s.nome])}];
+const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"brl",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"brl"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas (HH:mm:ss)",t:"hms"},{k:"horasUsadas",l:"Horas consumidas (HH:mm:ss)",t:"hms"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços",t:"multi",o:S.servicos.map(s=>[s.id,s.nome])}];
 function parcelasTbl(cts){ const P = cts.flatMap(c=>c.parcelas.map(p=>({...p,ct:c}))).sort((a,b)=>a.data.localeCompare(b.data));
   return tbl(["Vencimento","Contrato","Marco",">Valor","NF","Status",""], P.map(p=>`<tr><td>${fd(p.data)}</td><td>${esc(p.ct.numero)}</td><td>${esc(p.marco)}</td><td class="r num b">${brl(p.valor)}</td><td>${esc(p.nf||"—")}</td><td><span class="pill ${p.status==="Pago"?"p-ok":p.status==="Atrasado"?"p-crit":"p-mut"}">${p.status}</span></td><td>${p.status!=="Pago"?`<button class="btn sm" data-act="parc-pagar" data-ct="${p.ct.id}" data-id="${p.id}">Marcar pago</button>`:""}</td></tr>`)); }
 function vContrato(id){
@@ -2049,7 +2399,7 @@ function moverOp(id, etapa){
   o.etapa = etapa; o.prob = PROB_ETAPA[etapa]; o.interacoes.push({data:iso(HOJE),tipo:"Etapa",txt:"Movida para "+etapa});
   save(); render(true);
   if (etapa==="Perdido") openForm("Motivo de perda",[{k:"motivo",l:"Motivo",t:"select",o:["Preço","Concorrente","Sem orçamento","Timing","Sem resposta","Escopo"],req:1}],{},v=>{ o.motivoPerda = v.motivo; });
-  if (etapa==="Ganho"){ toast("Negócio ganho!"); if (!o.cliente) setTimeout(()=>openForm("Converter em cliente",CLI_FIELDS,{fantasia:o.empresa,razao:o.empresa,status:"Ativo",consultor:o.resp,contato:o.contato,dores:o.dor},v=>{ const c = {...v,id:uid("cl"),tags:["Novo"],cor:hashCor(v.fantasia)}; S.clientes.push(c); o.cliente = c.id; logA("Cadastrou cliente", c.fantasia); },{ok:"Cadastrar cliente",intro:"Negócio ganho. Cadastre o cliente para gerar contrato e projetos."}),200); }
+  if (etapa==="Ganho"){ toast("Negócio ganho!"); if (!o.cliente) setTimeout(()=>abrirModalCliente("Converter em cliente",{fantasia:o.empresa,razao:o.empresa,status:"Ativo",consultor:o.resp,contatosEmpresa:o.contato?[{nome:o.contato,tel:"",email:""}]:[],dores:o.dor},v=>{ const c = {...v,id:uid("cl"),tags:["Novo"],cor:hashCor(v.fantasia)}; S.clientes.push(c); o.cliente = c.id; (v.contatosEmpresa||[]).forEach(ct=>{ const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); }); logA("Cadastrou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); },{ok:"Cadastrar cliente",intro:"Negócio ganho. Cadastre o cliente para gerar contrato e projetos."}),200); }
 }
 function criarContrato(cliente, servs, valor){ const c = {id:uid("ct"),numero:"CA-"+HOJE.getFullYear()+"-"+String(S.contratos.length+40).padStart(3,"0"),cliente,servicos:servs,tipo:"Projeto",valor:valor||0,mensal:0,inicio:iso(HOJE),fim:addM(6),renovAuto:false,reajuste:"IPCA",status:"Rascunho",horasPrev:sum(servs,s=>(SERV(s)||{}).horas||0),horasUsadas:0,sla:"",multa:"10%",lgpd:"Consultor operador; cliente controlador",foro:"",parcelas:[],aditivos:[],signatarios:[{nome:S.tenant.consultor,status:"Pendente"},{nome:(CLI(cliente)||{}).respLegal||"Cliente",status:"Pendente"}],hash:""}; S.contratos.unshift(c); logA("Criou contrato",c.numero); return c; }
 function salvarDISC(){ const sc = discScores(DRUN.ans); const p = PES(DRUN.colab); const d = {id:uid("d"),colab:DRUN.colab,cliente:p?p.cliente:"",data:iso(HOJE),...sc}; S.disc.unshift(d); DRUN = null; save(); render(); discModal(d); logA("Aplicou DISC", p?p.nome:""); }
@@ -2061,8 +2411,8 @@ const HANDLERS = {
  tabcomp: el => { tabComp = el.dataset.v; render(true); }, tabtd: el => { tabTD = el.dataset.v; render(true); }, tabnr: el => { tabNR = el.dataset.v; render(true); }, tabadm: el => { tabAdm = el.dataset.v; render(true); },
  "fcli-st": el => { fCli.st = el.dataset.v; render(true); }, fcat: el => { fCat = el.dataset.v; render(true); }, fct: el => { fCt = el.dataset.v; render(true); },
  "sel-cli": el => { S.clienteSel = el.dataset.id; save(); toast("Plataforma filtrada por "+cliNome(el.dataset.id)); render(true); },
- "cli-novo": () => openForm("Novo cliente", CLI_FIELDS(), {status:"Ativo",consultor:S.tenant.consultor||consultoresOpts()[0],porte:"Médio"}, v => { const c = {...v,id:uid("cl"),tags:[],cor:hashCor(v.fantasia)}; S.clientes.push(c); marcarReal(); logA("Cadastrou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); setTimeout(()=>go("cliente-"+c.id),50); }, {wide:true}),
- "cli-edit": el => { const c = CLI(el.dataset.id); openForm("Editar cliente", CLI_FIELDS(), c, v => { Object.assign(c, v); logA("Editou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); }, {wide:true}); },
+ "cli-novo": () => abrirModalCliente("Novo cliente", {status:"Ativo",consultor:S.tenant.consultor||consultoresOpts()[0],porte:"Médio"}, v => { const c = {...v,id:uid("cl"),tags:[],cor:hashCor(v.fantasia)}; S.clientes.push(c); marcarReal(); (v.contatosEmpresa||[]).forEach(ct=>{ const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); }); logA("Cadastrou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); setTimeout(()=>go("cliente-"+c.id),50); }),
+ "cli-edit": el => { const c = CLI(el.dataset.id); abrirModalCliente("Editar cliente", c, v => { Object.assign(c, v); (v.contatosEmpresa||[]).forEach(ct=>{ const ex = S.contatos.find(x=>x.cliente===c.id && ((ct.email&&x.email===ct.email)||(ct.nome&&x.nome===ct.nome))); if (ex){ ex.nome=ct.nome; ex.whats=ct.tel||ex.whats; ex.tel=ct.tel||ex.tel; ex.email=ct.email||ex.email; if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ex); } else { const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); } }); logA("Editou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); }); },
  "ct-novo": el => openForm("Novo contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],{},v=>{ const ct = {...v,id:uid("ct"),cliente:el.dataset.c}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }),
  "ct-edit": el => { const x = S.contatos.find(c=>c.id===el.dataset.id); openForm("Editar contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del"}); },
  "ct-del": el => { const id = el.dataset.id; S.contatos = S.contatos.filter(c=>c.id!==id); if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("contacts", id); closeModal(); save(); render(true); },
