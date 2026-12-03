@@ -2020,8 +2020,365 @@ function vPortal(){
 
 /* ================= ADMIN E LGPD ================= */
 let tabAdm = "users";
-function docsView(cid){ const L = S.documentos.filter(d=>!cid||d.cliente===cid);
-  return `<div class="row between" style="margin-bottom:10px"><h3>Cofre de documentos</h3><button class="btn sm primary" data-act="doc-novo" data-c="${cid||""}">${ico("plus")} Documento</button></div>` + tbl(["Documento","Cliente","Tipo","Versão","Permissão","Data","Hash"], L.map(d=>`<tr><td><span class="row nowrap">${ico("doc")}<b>${esc(d.nome)}</b></span></td><td>${esc(d.cliente?cliNome(d.cliente):"Consultoria")}</td><td><span class="tag">${esc(d.tipo)}</span></td><td>v${d.versao}</td><td><span class="pill ${d.permissao==="Compartilhado"?"p-acc":"p-mut"}">${esc(d.permissao)}</span></td><td>${fd(d.data)}</td><td class="xs muted">${d.hash?esc(d.hash.slice(0,12))+"…":"—"}</td></tr>`)); }
+const DOC_MAX_BYTES = 10 * 1024 * 1024;
+const DOC_ALLOWED_EXT = ["pdf","png","jpg","jpeg","gif","webp","svg","csv","txt","docx","xlsx","md","markdown"];
+const DOC_TIPOS = ["Contrato","Relatório","Entregável","Política","Código de conduta","Manual do colaborador","POP","Ata","Outro"];
+const _DOC_BLOBS = {};
+function fmtBytes(b){
+  if (!b && b !== 0) return "";
+  if (b < 1024) return b + " B";
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1).replace(".",",") + " KB";
+  return (b / (1024 * 1024)).toFixed(2).replace(".",",") + " MB";
+}
+function docExt(name){ const m = String(name||"").toLowerCase().match(/\.([a-z0-9]+)$/); return m ? m[1] : ""; }
+function isAllowedDocFile(file){
+  if (!file) return false;
+  const ext = docExt(file.name);
+  if (DOC_ALLOWED_EXT.includes(ext)) return true;
+  const mt = String(file.type||"").toLowerCase();
+  return mt === "application/pdf" || mt.startsWith("image/") || mt === "text/csv" || mt === "text/plain" || mt === "text/markdown"
+    || mt === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    || mt === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+}
+function detectCloudProvider(url){
+  const s = String(url||"").toLowerCase();
+  if (s.includes("drive.google.com") || s.includes("docs.google.com")) return "Google Drive";
+  if (s.includes("onedrive.live.com") || s.includes("1drv.ms") || s.includes("sharepoint.com")) return "OneDrive";
+  return "Link externo";
+}
+function extractGDriveId(url){
+  const s = String(url||"");
+  const m1 = s.match(/\/(?:file\/d|d)\/([A-Za-z0-9_-]{10,})/);
+  if (m1) return m1[1];
+  const m2 = s.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+  return m2 ? m2[1] : "";
+}
+function probeImgUrl(src, ms=5000){
+  return new Promise(res => {
+    const img = new Image();
+    const t = setTimeout(()=>{ img.onload = img.onerror = null; res(false); }, ms);
+    img.onload = () => { clearTimeout(t); res(true); };
+    img.onerror = () => { clearTimeout(t); res(false); };
+    img.src = src;
+  });
+}
+async function testarLinkPublico(rawUrl){
+  const safe = safeHttpUrl(rawUrl);
+  if (!safe) return { ok: false, msg: "URL inválida. Informe um link completo começando com https:// ou http://.", provider: "" };
+  const provider = detectCloudProvider(safe);
+  const gdId = provider === "Google Drive" ? extractGDriveId(safe) : "";
+  const previewUrl = gdId ? "https://drive.google.com/file/d/" + gdId + "/preview" : "";
+  if (gdId){
+    const thumbOk = await probeImgUrl("https://drive.google.com/thumbnail?id=" + encodeURIComponent(gdId) + "&sz=w200");
+    if (thumbOk) return { ok: true, msg: "Link do Google Drive público e acessível!", provider, previewUrl };
+  }
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(()=>ctrl.abort(), 6000);
+    const r = await fetch(safe, { method: "GET", mode: "cors", redirect: "follow", signal: ctrl.signal });
+    clearTimeout(tm);
+    const finalUrl = String(r.url || "").toLowerCase();
+    if (finalUrl.includes("accounts.google.com") || finalUrl.includes("login.microsoftonline.com") || finalUrl.includes("login.live.com")){
+      return { ok: false, msg: "O link redireciona para tela de login (acesso privado). Altere para 'Qualquer pessoa com o link'.", provider, previewUrl };
+    }
+    if (r.ok) return { ok: true, msg: "Link público e acessível!", provider, previewUrl };
+    if (r.status === 401 || r.status === 403) return { ok: false, msg: "Acesso negado (HTTP " + r.status + "). Libere a permissão pública do link.", provider, previewUrl };
+    return { ok: "warn", msg: "Servidor retornou HTTP " + r.status + ". Verifique se o link está correto.", provider, previewUrl };
+  } catch(e){
+    try {
+      const ctrl2 = new AbortController();
+      const tm2 = setTimeout(()=>ctrl2.abort(), 6000);
+      await fetch(safe, { method: "GET", mode: "no-cors", signal: ctrl2.signal });
+      clearTimeout(tm2);
+      const hasShareHint = /1drv\.ms|usp=sharing|redeem=|guestaccess|\?e=/i.test(safe);
+      if (provider === "Google Drive" && gdId){
+        return { ok: "warn", msg: "Link alcançável, mas não foi possível confirmar acesso público automaticamente. Certifique-se de que está como 'Qualquer pessoa com o link'.", provider, previewUrl };
+      }
+      return { ok: hasShareHint ? true : "warn", msg: hasShareHint ? "Link de compartilhamento (" + provider + ") válido e alcançável!" : "Link alcançável (verificação direta bloqueada por CORS). Confirme que o acesso público está ativo.", provider, previewUrl };
+    } catch(e2){
+      return { ok: false, msg: "Não foi possível acessar o link informado. Verifique a URL e sua conexão.", provider, previewUrl };
+    }
+  }
+}
+function docBlobData(d){ return (d && (d.arquivoData || _DOC_BLOBS[d.id])) || ""; }
+function docsView(cid){
+  const L = S.documentos.filter(d=>!cid||d.cliente===cid);
+  return `<div class="row between" style="margin-bottom:10px"><h3>Cofre de documentos</h3><button class="btn sm primary" data-act="doc-novo" data-c="${cid||""}">${ico("plus")} Documento</button></div>`
+  + tbl(["Documento","Cliente","Tipo","Origem / Tam.","Versão","Permissão","Data","Hash",""], L.map(d=>{
+    const orig = d.linkUrl ? `<span class="tag">${esc(d.linkProvider||detectCloudProvider(d.linkUrl))}</span>` : (d.arquivoTamanho ? `<span class="xs muted">${esc((docExt(d.arquivoNome||d.nome)||"ARQ").toUpperCase())} · ${esc(fmtBytes(d.arquivoTamanho))}</span>` : '<span class="xs muted">—</span>');
+    return `<tr>
+      <td><button type="button" class="btn sm ghost" style="padding:2px 4px;font-weight:700;text-align:left" data-act="doc-ver" data-id="${d.id}">${ico("doc")} ${esc(d.nome)}</button></td>
+      <td>${esc(d.cliente?cliNome(d.cliente):"Consultoria")}</td>
+      <td><span class="tag">${esc(d.tipo)}</span></td>
+      <td>${orig}</td>
+      <td>v${d.versao||1}</td>
+      <td><span class="pill ${d.permissao==="Compartilhado"?"p-acc":"p-mut"}">${esc(d.permissao)}</span></td>
+      <td>${fd(d.data)}</td>
+      <td class="xs muted">${d.hash?esc(d.hash.slice(0,12))+"…":"—"}</td>
+      <td class="nowrap"><div class="row nowrap" style="gap:4px">
+        <button type="button" class="btn sm ghost" data-act="doc-ver" data-id="${d.id}" title="Visualizar documento">Ver</button>
+        <button type="button" class="btn sm ghost" data-act="doc-edit" data-id="${d.id}" title="Editar documento">${ico("edit",14)}</button>
+        <button type="button" class="btn sm ghost" data-act="doc-del" data-id="${d.id}" title="Excluir documento">${ico("trash",14)}</button>
+      </div></td>
+    </tr>`;
+  }));
+}
+function abrirModalVerDocumento(id){
+  const d = S.documentos.find(x=>x.id===id); if (!d) return;
+  const blob = docBlobData(d);
+  const ext = docExt(d.arquivoNome || d.nome);
+  const mime = String(d.arquivoTipo || "").toLowerCase();
+  const safeLink = safeHttpUrl(d.linkUrl || "");
+  let previewHtml = "";
+  if (blob){
+    if (mime.startsWith("image/") || ["png","jpg","jpeg","gif","webp","svg"].includes(ext)){
+      previewHtml = `<div style="text-align:center;background:var(--surface-2);padding:12px;border-radius:12px;border:1px solid var(--line)"><img src="${esc(blob)}" alt="${esc(d.nome)}" style="max-width:100%;max-height:60vh;border-radius:8px"></div>`;
+    } else if (mime === "application/pdf" || ext === "pdf"){
+      previewHtml = `<iframe src="${esc(blob)}" title="${esc(d.nome)}" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>`;
+    } else if (mime.startsWith("text/") || ["txt","csv","md","markdown"].includes(ext)){
+      let txt = "";
+      try {
+        const b64 = blob.split(",")[1] || "";
+        txt = decodeURIComponent(escape(atob(b64)));
+      } catch(e){ txt = "(Pré-visualização indisponível para esta codificação)"; }
+      previewHtml = `<pre style="max-height:55vh;overflow:auto;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap">${esc(txt)}</pre>`;
+    } else {
+      previewHtml = `<div class="card flat row between" style="padding:14px"><div><b>${esc(d.arquivoNome||d.nome)}</b><div class="xs muted">${esc(fmtBytes(d.arquivoTamanho))} · Formato ${esc(ext.toUpperCase())}</div></div><a class="btn sm primary" href="${esc(blob)}" download="${esc(d.arquivoNome||d.nome)}">Baixar arquivo</a></div>`;
+    }
+  } else if (safeLink){
+    const gdId = (d.linkProvider === "Google Drive" || detectCloudProvider(safeLink) === "Google Drive") ? extractGDriveId(safeLink) : "";
+    const gdPrev = gdId ? "https://drive.google.com/file/d/" + gdId + "/preview" : "";
+    previewHtml = `<div class="card flat stack" style="padding:14px;gap:10px">
+      <div class="row between"><div><span class="tag">${esc(d.linkProvider||detectCloudProvider(safeLink))}</span> <span class="pill ${d.linkPublico===true?"p-ok":d.linkPublico===false?"p-crit":"p-warn"}">${d.linkPublico===true?"Público":d.linkPublico===false?"Restrito":"Não verificado"}</span></div>
+      <div class="row"><button type="button" class="btn sm" id="docReTestBtn">Testar acesso</button><a class="btn sm primary" href="${esc(safeLink)}" target="_blank" rel="noopener">Abrir link</a></div></div>
+      <div class="xs muted" style="word-break:break-all">${esc(safeLink)}</div>
+      <div id="docReTestMsg" class="xs muted"></div>
+      ${gdPrev?`<iframe src="${esc(gdPrev)}" style="width:100%;height:52vh;border:1px solid var(--line);border-radius:10px;background:#fff" allow="autoplay"></iframe>`:""}
+    </div>`;
+  } else {
+    previewHtml = `<div class="card flat" style="padding:14px"><p class="small muted">Registro documental sem arquivo anexado ou link externo.</p></div>`;
+  }
+  modal(`<div class="row between"><div><div class="eyebrow">Documento · v${d.versao||1}</div><h2>${esc(d.nome)}</h2></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  <div class="grid g4 small" style="margin:10px 0;padding:10px;border-radius:10px;background:var(--surface-2)">
+    <div><div class="xs muted">Cliente</div><b>${esc(d.cliente?cliNome(d.cliente):"Consultoria")}</b></div>
+    <div><div class="xs muted">Tipo</div><b>${esc(d.tipo)}</b></div>
+    <div><div class="xs muted">Permissão</div><b>${esc(d.permissao)}</b></div>
+    <div><div class="xs muted">Data</div><b>${fd(d.data)}</b></div>
+  </div>
+  ${d.obs?`<p class="small muted" style="margin-bottom:10px"><b>Observações:</b> ${esc(d.obs)}</p>`:""}
+  ${previewHtml}
+  ${d.hash?`<p class="xs muted" style="margin-top:8px;word-break:break-all">SHA-256: ${esc(d.hash)}</p>`:""}
+  <div class="row between" style="margin-top:14px">
+    <div class="row"><button type="button" class="btn sm" data-act="doc-edit" data-id="${d.id}">${ico("edit")} Editar</button><button type="button" class="btn sm danger" data-act="doc-del" data-id="${d.id}">${ico("trash")} Excluir</button></div>
+    <div class="row">${blob?`<a class="btn sm" href="${esc(blob)}" download="${esc(d.arquivoNome||d.nome)}">Baixar</a>`:""}<button type="button" class="btn" data-act="close">Fechar</button></div>
+  </div>`, true);
+  const rtBtn = $("#docReTestBtn");
+  if (rtBtn && safeLink){
+    rtBtn.addEventListener("click", async () => {
+      const msgEl = $("#docReTestMsg");
+      msgEl.textContent = "Testando acesso público...";
+      const res = await testarLinkPublico(safeLink);
+      msgEl.textContent = res.msg;
+      msgEl.style.color = res.ok === true ? "var(--ok)" : res.ok === false ? "var(--crit)" : "var(--warn)";
+      d.linkPublico = res.ok === true ? true : res.ok === false ? false : null;
+      save();
+    });
+  }
+}
+function abrirModalNovoDocumento(cid){
+  let queuedFiles = [];
+  let linkTestRes = null;
+  modal(`<div class="row between"><h2>Novo documento</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  <form id="docNewForm" class="stack" novalidate>
+    <div id="docDropZone" style="border:2px dashed var(--line);border-radius:12px;padding:20px;text-align:center;cursor:pointer;background:var(--surface-2);transition:border-color .15s">
+      <div class="b small">Arraste e solte arquivos aqui, ou clique para selecionar</div>
+      <div class="xs muted" style="margin-top:4px">PDF, Imagens, CSV, TXT, DOCX, XLSX, Markdown · Máximo 10MB por arquivo · Envio múltiplo</div>
+      <input type="file" id="docFilesInput" multiple accept=".pdf,image/*,.csv,.txt,.docx,.xlsx,.md,.markdown" style="display:none">
+    </div>
+    <div id="docUploadErr" class="xs" style="color:var(--crit);display:none"></div>
+    <div id="docFilesQueue" class="stack" style="gap:6px"></div>
+    <div class="field"><label for="docLinkUrl">Ou informe um link (Google Drive ou OneDrive)</label>
+      <div class="row nowrap" style="gap:8px"><input type="url" id="docLinkUrl" placeholder="https://drive.google.com/file/d/... ou https://1drv.ms/..."><button type="button" class="btn sm" id="docTestLinkBtn">Testar acesso</button></div>
+      <span id="docLinkStatus" class="xs muted"></span>
+    </div>
+    <div class="fgrid">
+      <div class="field full"><label for="docNome">Nome do documento</label><input type="text" id="docNome" placeholder="Opcional ao enviar múltiplos arquivos (usa o nome de cada arquivo)"></div>
+      <div class="field"><label for="docCliente">Cliente</label><select id="docCliente"><option value="">Consultoria (interno)</option>${CLI_OPTS().map(([id,n])=>`<option value="${esc(id)}" ${(cid||S.clienteSel)===id?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
+      <div class="field"><label for="docTipo">Tipo</label><select id="docTipo">${DOC_TIPOS.map(t=>`<option>${esc(t)}</option>`).join("")}</select></div>
+      <div class="field"><label for="docVersao">Versão</label><input type="number" id="docVersao" value="1" min="1"></div>
+      <div class="field"><label for="docPerm">Permissão</label><select id="docPerm"><option>Interno</option><option>Compartilhado</option></select></div>
+      <div class="field full"><label for="docObs">Observações</label><textarea id="docObs" placeholder="Notas sobre o documento"></textarea></div>
+    </div>
+    <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit" id="docSaveBtn">Salvar</button></div></div>
+  </form>`, true);
+
+  const $m = $("#modal"), dz = $m.querySelector("#docDropZone"), fi = $m.querySelector("#docFilesInput");
+  const qEl = $m.querySelector("#docFilesQueue"), errEl = $m.querySelector("#docUploadErr");
+  const linkEl = $m.querySelector("#docLinkUrl"), linkSt = $m.querySelector("#docLinkStatus");
+
+  function renderQueue(){
+    qEl.innerHTML = queuedFiles.map((f,i)=>`<div class="card flat row between" style="padding:8px 12px">
+      <div class="small"><b>${esc(f.name)}</b> <span class="xs muted">(${esc((docExt(f.name)||"ARQ").toUpperCase())} · ${esc(fmtBytes(f.size))})</span></div>
+      <button type="button" class="btn sm ghost doc-q-rm" data-i="${i}">✕</button>
+    </div>`).join("");
+    qEl.querySelectorAll(".doc-q-rm").forEach(b=>b.onclick=()=>{ queuedFiles.splice(+b.dataset.i,1); renderQueue(); });
+    if (queuedFiles.length === 1 && !$m.querySelector("#docNome").value.trim()){
+      $m.querySelector("#docNome").value = queuedFiles[0].name;
+    }
+  }
+  function addFiles(fileList){
+    const errs = [];
+    for (const f of [...fileList]){
+      if (!isAllowedDocFile(f)){ errs.push(`${f.name}: formato não permitido (use PDF, imagem, CSV, TXT, DOCX, XLSX ou Markdown).`); continue; }
+      if (f.size > DOC_MAX_BYTES){ errs.push(`${f.name}: ultrapassa o limite máximo de 10MB (${fmtBytes(f.size)}) e não pode ser enviado.`); continue; }
+      if (!queuedFiles.some(x=>x.name===f.name && x.size===f.size)) queuedFiles.push(f);
+    }
+    if (errs.length){ errEl.textContent = errs.join(" "); errEl.style.display = "block"; toast("Alguns arquivos não puderam ser adicionados"); }
+    else { errEl.style.display = "none"; }
+    renderQueue();
+  }
+  dz.addEventListener("click", () => fi.click());
+  fi.addEventListener("change", () => { addFiles(fi.files); fi.value = ""; });
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.style.borderColor = "var(--accent)"; });
+  dz.addEventListener("dragleave", () => { dz.style.borderColor = "var(--line)"; });
+  dz.addEventListener("drop", e => { e.preventDefault(); dz.style.borderColor = "var(--line)"; if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+
+  async function runLinkTest(){
+    const u = linkEl.value.trim();
+    if (!u){ linkSt.textContent = ""; linkTestRes = null; return null; }
+    linkSt.textContent = "Testando se o link está público para acesso...";
+    linkSt.style.color = "var(--muted)";
+    const res = await testarLinkPublico(u);
+    linkTestRes = res;
+    linkSt.textContent = res.msg;
+    linkSt.style.color = res.ok === true ? "var(--ok)" : res.ok === false ? "var(--crit)" : "var(--warn)";
+    return res;
+  }
+  $m.querySelector("#docTestLinkBtn").addEventListener("click", runLinkTest);
+  linkEl.addEventListener("blur", () => { if (linkEl.value.trim()) runLinkTest(); });
+
+  $m.querySelector("#docNewForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const nomeInput = $m.querySelector("#docNome").value.trim();
+    const linkVal = linkEl.value.trim();
+    const cliente = $m.querySelector("#docCliente").value;
+    const tipo = $m.querySelector("#docTipo").value;
+    const versao = Math.max(1, Number($m.querySelector("#docVersao").value || 1));
+    const permissao = $m.querySelector("#docPerm").value;
+    const obs = $m.querySelector("#docObs").value.trim();
+
+    if (!queuedFiles.length && !linkVal && !nomeInput){
+      toast("Selecione ao menos um arquivo, informe um link ou digite o nome do documento.");
+      return;
+    }
+    if (linkVal && !safeHttpUrl(linkVal)){
+      toast("Informe um link válido começando com https:// ou http://.");
+      linkEl.focus();
+      return;
+    }
+    const btn = $m.querySelector("#docSaveBtn"); btn.disabled = true; btn.textContent = "Salvando...";
+    if (linkVal && !linkTestRes) await runLinkTest();
+
+    if (queuedFiles.length){
+      const readDataUrl = f => new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result||"")); rd.onerror = rej; rd.readAsDataURL(f); });
+      for (let i=0; i<queuedFiles.length; i++){
+        const f = queuedFiles[i];
+        const dataUrl = await readDataUrl(f);
+        const docNome = (queuedFiles.length === 1 && nomeInput) ? nomeInput : f.name;
+        const id = uid("doc");
+        _DOC_BLOBS[id] = dataUrl;
+        const d = {
+          id, cliente, nome: docNome, tipo, versao, permissao, obs, data: iso(HOJE),
+          arquivoNome: f.name, arquivoTipo: f.type, arquivoTamanho: f.size,
+          arquivoData: f.size <= 2 * 1024 * 1024 ? dataUrl : "",
+          linkUrl: linkVal || "", linkProvider: linkVal ? detectCloudProvider(linkVal) : "",
+          linkPublico: linkTestRes ? (linkTestRes.ok === true ? true : linkTestRes.ok === false ? false : null) : null
+        };
+        d.hash = await sha256(JSON.stringify({n:d.nome,t:d.tipo,s:d.arquivoTamanho,d:d.data}));
+        S.documentos.unshift(d);
+        if (typeof DB!=="undefined"&&DB.upsertDocument) DB.upsertDocument(d);
+      }
+      toast(queuedFiles.length + (queuedFiles.length>1?" documentos adicionados":" documento adicionado"));
+    } else {
+      const id = uid("doc");
+      const d = {
+        id, cliente, nome: nomeInput || (detectCloudProvider(linkVal) + " · Documento"),
+        tipo, versao, permissao, obs, data: iso(HOJE),
+        linkUrl: linkVal, linkProvider: linkVal ? detectCloudProvider(linkVal) : "",
+        linkPublico: linkTestRes ? (linkTestRes.ok === true ? true : linkTestRes.ok === false ? false : null) : null
+      };
+      d.hash = await sha256(JSON.stringify(d));
+      S.documentos.unshift(d);
+      if (typeof DB!=="undefined"&&DB.upsertDocument) DB.upsertDocument(d);
+      toast("Documento salvo");
+    }
+    closeModal(); save(); render(true);
+  });
+}
+function abrirModalEditarDocumento(id){
+  const d = S.documentos.find(x=>x.id===id); if (!d) return;
+  let newFile = null, linkTestRes = null;
+  modal(`<div class="row between"><h2>Editar documento</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+  <form id="docEditForm" class="stack" novalidate>
+    <div class="fgrid">
+      <div class="field full"><label for="edDocNome">Nome do documento *</label><input type="text" id="edDocNome" value="${esc(d.nome||"")}" required></div>
+      <div class="field"><label for="edDocCliente">Cliente</label><select id="edDocCliente"><option value="">Consultoria (interno)</option>${CLI_OPTS().map(([cid,n])=>`<option value="${esc(cid)}" ${d.cliente===cid?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
+      <div class="field"><label for="edDocTipo">Tipo</label><select id="edDocTipo">${DOC_TIPOS.map(t=>`<option ${d.tipo===t?"selected":""}>${esc(t)}</option>`).join("")}</select></div>
+      <div class="field"><label for="edDocVersao">Versão</label><input type="number" id="edDocVersao" value="${d.versao||1}" min="1"></div>
+      <div class="field"><label for="edDocPerm">Permissão</label><select id="edDocPerm"><option ${d.permissao==="Interno"?"selected":""}>Interno</option><option ${d.permissao==="Compartilhado"?"selected":""}>Compartilhado</option></select></div>
+      <div class="field full"><label for="edDocLink">Link (Google Drive ou OneDrive)</label>
+        <div class="row nowrap" style="gap:8px"><input type="url" id="edDocLink" value="${esc(d.linkUrl||"")}" placeholder="https://..."><button type="button" class="btn sm" id="edDocTestBtn">Testar acesso</button></div>
+        <span id="edDocLinkSt" class="xs muted"></span>
+      </div>
+      <div class="field full"><label for="edDocFile">Substituir arquivo (máx. 10MB)</label><input type="file" id="edDocFile" accept=".pdf,image/*,.csv,.txt,.docx,.xlsx,.md,.markdown"><span id="edDocFileInfo" class="xs muted">${d.arquivoNome?"Atual: "+esc(d.arquivoNome)+" ("+esc(fmtBytes(d.arquivoTamanho))+")":"Nenhum arquivo anexado"}</span></div>
+      <div class="field full"><label for="edDocObs">Observações</label><textarea id="edDocObs">${esc(d.obs||"")}</textarea></div>
+    </div>
+    <div class="row between"><button type="button" class="btn danger sm" data-act="doc-del" data-id="${d.id}">${ico("trash")} Excluir</button><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">Salvar alterações</button></div></div>
+  </form>`, true);
+
+  const $m = $("#modal"), linkEl = $m.querySelector("#edDocLink"), linkSt = $m.querySelector("#edDocLinkSt"), fileEl = $m.querySelector("#edDocFile"), fileInfo = $m.querySelector("#edDocFileInfo");
+  $m.querySelector("#edDocTestBtn").addEventListener("click", async () => {
+    const u = linkEl.value.trim(); if (!u) return;
+    linkSt.textContent = "Testando acesso público...";
+    const res = await testarLinkPublico(u);
+    linkTestRes = res;
+    linkSt.textContent = res.msg;
+    linkSt.style.color = res.ok === true ? "var(--ok)" : res.ok === false ? "var(--crit)" : "var(--warn)";
+  });
+  fileEl.addEventListener("change", () => {
+    const f = fileEl.files && fileEl.files[0]; if (!f) return;
+    if (!isAllowedDocFile(f)){ toast("Formato não permitido."); fileEl.value = ""; newFile = null; return; }
+    if (f.size > DOC_MAX_BYTES){ toast(`${f.name} ultrapassa 10MB e não pode ser enviado.`); fileEl.value = ""; newFile = null; return; }
+    newFile = f;
+    fileInfo.textContent = "Novo arquivo: " + f.name + " (" + fmtBytes(f.size) + ")";
+  });
+  $m.querySelector("#docEditForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const nome = $m.querySelector("#edDocNome").value.trim();
+    if (!nome){ toast("Preencha o nome do documento."); return; }
+    const linkVal = linkEl.value.trim();
+    if (linkVal && !safeHttpUrl(linkVal)){ toast("Link inválido."); return; }
+    d.nome = nome;
+    d.cliente = $m.querySelector("#edDocCliente").value;
+    d.tipo = $m.querySelector("#edDocTipo").value;
+    d.versao = Math.max(1, Number($m.querySelector("#edDocVersao").value || 1));
+    d.permissao = $m.querySelector("#edDocPerm").value;
+    d.obs = $m.querySelector("#edDocObs").value.trim();
+    d.linkUrl = linkVal;
+    d.linkProvider = linkVal ? detectCloudProvider(linkVal) : "";
+    if (linkTestRes) d.linkPublico = linkTestRes.ok === true ? true : linkTestRes.ok === false ? false : null;
+    if (newFile){
+      const dataUrl = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result||"")); rd.onerror = rej; rd.readAsDataURL(newFile); });
+      _DOC_BLOBS[d.id] = dataUrl;
+      d.arquivoNome = newFile.name; d.arquivoTipo = newFile.type; d.arquivoTamanho = newFile.size;
+      d.arquivoData = newFile.size <= 2 * 1024 * 1024 ? dataUrl : "";
+    }
+    d.hash = await sha256(JSON.stringify({n:d.nome,t:d.tipo,v:d.versao,d:d.data}));
+    if (typeof DB!=="undefined"&&DB.upsertDocument) DB.upsertDocument(d);
+    logA("Editou documento", d.nome);
+    closeModal(); save(); render(true); toast("Documento atualizado");
+  });
+}
 function vAdmin(){
   let body = "";
   if (tabAdm==="users") body = `<div class="row" style="margin-bottom:10px"><button class="btn sm primary" data-act="user-novo">${ico("plus")} Convidar usuário</button></div>` + tbl(["Nome","E-mail","Perfil","Clientes permitidos","MFA","Último acesso"], S.usuarios.map(u=>`<tr><td><span class="row nowrap">${avatar(u.nome)}<b>${esc(u.nome)}</b></span></td><td>${esc(u.email)}</td><td><span class="pill p-acc">${esc(u.perfil)}</span></td><td class="small">${esc(u.clientes)}</td><td>${u.mfa?'<span class="pill p-ok">Ativo</span>':'<span class="pill p-warn">Pendente</span>'}</td><td>${fd(u.ultimo)}</td></tr>`));
@@ -2577,7 +2934,18 @@ const HANDLERS = {
  "nps-ok": el => { S.npsConsultor.push(+el.dataset.v); logA("Cliente respondeu NPS", el.dataset.v); save(); closeModal(); toast("Obrigado pela avaliação!"); },
  "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1},{k:"clientes",l:"Clientes permitidos",ph:"Todos ou nomes separados por vírgula"},{k:"mfa",l:"Exigir MFA",t:"check"}],{mfa:true,clientes:"Todos"},v=>{ S.usuarios.push({...v,id:uid("u"),ultimo:""}); logA("Convidou usuário", v.email+" ("+v.perfil+")"); toast("Convite registrado"); }),
  anonimizar: el => { const c = S.consentimentos[+el.dataset.i]; const nome = c.titular; c.titular = "Titular anonimizado #"+(+el.dataset.i+1); c.ip = "—"; S.colaboradores.filter(p=>p.nome===nome).forEach(p=>{ p.nome = "Anonimizado "+p.id.slice(-4); p.email = ""; p.status = "Inativo"; if (typeof DB!=="undefined"&&DB.anonymizeEmployee) DB.anonymizeEmployee(p.id); }); logA("Anonimizou titular (direito de exclusão)", c.titular); save(); render(true); toast("Dados anonimizados; agregados preservados (RN-13)"); },
- "doc-novo": el => openForm("Novo documento",[{k:"nome",l:"Nome do arquivo",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS()},{k:"tipo",l:"Tipo",t:"select",o:["Contrato","Relatório","Entregável","Política","Código de conduta","Manual do colaborador","POP","Ata"],blank:false},{k:"versao",l:"Versão",t:"number"},{k:"permissao",l:"Permissão",t:"select",o:["Interno","Compartilhado"],blank:false}],{cliente:el.dataset.c||S.clienteSel,versao:1,permissao:"Interno"},v=>{ const d = {...v,id:uid("doc"),data:iso(HOJE)}; S.documentos.unshift(d); if (typeof DB!=="undefined"&&DB.upsertDocument) DB.upsertDocument(d); sha256(JSON.stringify(d)).then(h=>{ d.hash = h; save(); render(true); }); }),
+ "doc-novo": el => abrirModalNovoDocumento(el.dataset.c||""),
+ "doc-ver": el => abrirModalVerDocumento(el.dataset.id),
+ "doc-edit": el => abrirModalEditarDocumento(el.dataset.id),
+ "doc-del": el => {
+   const d = S.documentos.find(x=>x.id===el.dataset.id); if (!d) return;
+   if (!confirm(`Excluir o documento "${d.nome}"?`)) return;
+   S.documentos = S.documentos.filter(x=>x.id!==d.id);
+   delete _DOC_BLOBS[d.id];
+   if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("documents", d.id);
+   logA("Excluiu documento", d.nome);
+   closeModal(); save(); render(true); toast("Documento excluído");
+ },
  "export-json": () => copiar(JSON.stringify(S,null,1)),
  "limpar-exemplo": () => modal(`<h2>Começar com base vazia?</h2><p class="small muted">Remove clientes, contratos, projetos e avaliações de exemplo. Catálogo de serviços, formulários e usuários são mantidos.</p><div class="row between"><button class="btn" data-act="close">Cancelar</button><button class="btn danger" data-act="limpar-ok">Limpar exemplos</button></div>`),
  "limpar-ok": () => { ["clientes","contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias"].forEach(k=>S[k]=[]); S.documentos = S.documentos.filter(d=>!d.cliente); S.npsConsultor = []; S.exemplo = false; S.clienteSel = ""; logA("Limpou dados de exemplo",""); save(); closeModal(); go("painel"); },

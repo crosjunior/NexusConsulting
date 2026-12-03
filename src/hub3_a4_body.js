@@ -239,7 +239,18 @@ const HANDLERS = {
  "nps-ok": el => { S.npsConsultor.push(+el.dataset.v); logA("Cliente respondeu NPS", el.dataset.v); save(); closeModal(); toast("Obrigado pela avaliação!"); },
  "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1},{k:"clientes",l:"Clientes permitidos",ph:"Todos ou nomes separados por vírgula"},{k:"mfa",l:"Exigir MFA",t:"check"}],{mfa:true,clientes:"Todos"},v=>{ S.usuarios.push({...v,id:uid("u"),ultimo:""}); logA("Convidou usuário", v.email+" ("+v.perfil+")"); toast("Convite registrado"); }),
  anonimizar: el => { const c = S.consentimentos[+el.dataset.i]; const nome = c.titular; c.titular = "Titular anonimizado #"+(+el.dataset.i+1); c.ip = "—"; S.colaboradores.filter(p=>p.nome===nome).forEach(p=>{ p.nome = "Anonimizado "+p.id.slice(-4); p.email = ""; p.status = "Inativo"; if (typeof DB!=="undefined"&&DB.anonymizeEmployee) DB.anonymizeEmployee(p.id); }); logA("Anonimizou titular (direito de exclusão)", c.titular); save(); render(true); toast("Dados anonimizados; agregados preservados (RN-13)"); },
- "doc-novo": el => openForm("Novo documento",[{k:"nome",l:"Nome do arquivo",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS()},{k:"tipo",l:"Tipo",t:"select",o:["Contrato","Relatório","Entregável","Política","Código de conduta","Manual do colaborador","POP","Ata"],blank:false},{k:"versao",l:"Versão",t:"number"},{k:"permissao",l:"Permissão",t:"select",o:["Interno","Compartilhado"],blank:false}],{cliente:el.dataset.c||S.clienteSel,versao:1,permissao:"Interno"},v=>{ const d = {...v,id:uid("doc"),data:iso(HOJE)}; S.documentos.unshift(d); if (typeof DB!=="undefined"&&DB.upsertDocument) DB.upsertDocument(d); sha256(JSON.stringify(d)).then(h=>{ d.hash = h; save(); render(true); }); }),
+ "doc-novo": el => abrirModalNovoDocumento(el.dataset.c||""),
+ "doc-ver": el => abrirModalVerDocumento(el.dataset.id),
+ "doc-edit": el => abrirModalEditarDocumento(el.dataset.id),
+ "doc-del": el => {
+   const d = S.documentos.find(x=>x.id===el.dataset.id); if (!d) return;
+   if (!confirm(`Excluir o documento "${d.nome}"?`)) return;
+   S.documentos = S.documentos.filter(x=>x.id!==d.id);
+   delete _DOC_BLOBS[d.id];
+   if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("documents", d.id);
+   logA("Excluiu documento", d.nome);
+   closeModal(); save(); render(true); toast("Documento excluído");
+ },
  "export-json": () => copiar(JSON.stringify(S,null,1)),
  "limpar-exemplo": () => modal(`<h2>Começar com base vazia?</h2><p class="small muted">Remove clientes, contratos, projetos e avaliações de exemplo. Catálogo de serviços, formulários e usuários são mantidos.</p><div class="row between"><button class="btn" data-act="close">Cancelar</button><button class="btn danger" data-act="limpar-ok">Limpar exemplos</button></div>`),
  "limpar-ok": () => { ["clientes","contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias"].forEach(k=>S[k]=[]); S.documentos = S.documentos.filter(d=>!d.cliente); S.npsConsultor = []; S.exemplo = false; S.clienteSel = ""; logA("Limpou dados de exemplo",""); save(); closeModal(); go("painel"); },
