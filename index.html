@@ -7378,11 +7378,14 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
 
     async enrollTrack(trackId, empIds, userIds){
       if (!ready() || !isUuid(trackId)) return null;
+      const resolvedEmps = (empIds || []).map(id => resolveObjUuid(S.colaboradores, id) || id).filter(isUuid);
+      const resolvedUsers = (userIds || []).filter(isUuid);
+      if (!resolvedEmps.length && !resolvedUsers.length) return null;
       try {
         const {data, error} = await SB.client.rpc("nx_enroll_track", {
           p_track_id: trackId,
-          p_employee_ids: (empIds || []).filter(isUuid),
-          p_user_ids: (userIds || []).filter(isUuid)
+          p_employee_ids: resolvedEmps,
+          p_user_ids: resolvedUsers
         });
         if (error){ if (isMissingRpc(error)) return null; throw error; }
         this.clearCache("tracks:");
@@ -8939,23 +8942,70 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const tr = allTrilhas().find(x => x.id === el.dataset.id); if (!tr) return;
       const instOpts = [["","— Escolha um diagnóstico —"], ...(S.formularios||[]).map(f=>[f.id, f.nome+" ("+f.status+")"]), ...(FORMS_NATIVOS||[]).map(f=>[f.id, f.nome+" (modelo)"])];
       const trnOpts = [["","— Treinamento personalizado / livre —"], ...(S.treinamentos||[]).map(t=>[t.id, t.tema+" · "+cliNome(t.cliente)])];
-      openForm("Adicionar etapa à trilha", [
-        {k:"tipo", l:"Tipo de etapa", t:"select", o:[["diagnostico","Avaliação / Diagnóstico"],["treinamento","Treinamento / Capacitação"]], blank:false},
-        {k:"titulo", l:"Título da etapa *", req:1, full:1},
-        {k:"instrument_id", l:"Diagnóstico vinculado (se Avaliação)", t:"select", o:instOpts, blank:false},
-        {k:"training_id", l:"Treinamento vinculado (se Treinamento)", t:"select", o:trnOpts, blank:false},
-        {k:"obrigatoria", l:"Etapa obrigatória para desbloquear a próxima", t:"check"},
-        {k:"descricao", l:"Instruções para o profissional", t:"textarea", full:1}
-      ], {tipo:"diagnostico", obrigatoria:true}, async v => {
+      modal(`<div class="row between"><h2>Adicionar etapa à trilha</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+      <form id="trEtapaForm" class="stack" novalidate>
+        <div class="fgrid">
+          <div class="field full"><label for="stTipo">Tipo de etapa *</label>
+            <select id="stTipo" required>
+              <option value="">Selecione o tipo de etapa...</option>
+              <option value="diagnostico">Avaliação / Diagnóstico</option>
+              <option value="treinamento">Treinamento / Capacitação</option>
+            </select>
+            <span id="stTipoHint" class="xs muted">Escolha o tipo de etapa para habilitar as opções de diagnóstico ou treinamento.</span>
+          </div>
+          <div class="field full"><label for="stTitulo">Título da etapa *</label><input type="text" id="stTitulo" required placeholder="Ex.: Avaliação de Clima ou Treinamento de Liderança"></div>
+          <div class="field full" id="stDiagWrap" style="display:none"><label for="stDiag">Diagnóstico vinculado</label>
+            <select id="stDiag" disabled>${instOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>
+          </div>
+          <div class="field full" id="stTrnWrap" style="display:none"><label for="stTrn">Treinamento vinculado</label>
+            <select id="stTrn" disabled>${trnOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>
+          </div>
+          <div class="field full"><label class="row small b"><input type="checkbox" id="stObrig" checked> Etapa obrigatória para desbloquear a próxima</label></div>
+          <div class="field full"><label for="stDesc">Instruções para o profissional</label><textarea id="stDesc" placeholder="Orientações de execução da etapa"></textarea></div>
+        </div>
+        <div class="row between"><span></span><div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+      </form>`, true);
+
+      const $m = $("#modal"), tipoEl = $m.querySelector("#stTipo"), hintEl = $m.querySelector("#stTipoHint");
+      const diagWrap = $m.querySelector("#stDiagWrap"), diagEl = $m.querySelector("#stDiag");
+      const trnWrap = $m.querySelector("#stTrnWrap"), trnEl = $m.querySelector("#stTrn");
+      function syncTipo(){
+        const t = tipoEl.value;
+        if (t === "diagnostico"){
+          diagWrap.style.display = ""; diagEl.disabled = false;
+          trnWrap.style.display = "none"; trnEl.disabled = true; trnEl.value = "";
+          hintEl.textContent = "Exibindo somente opções de Avaliação / Diagnóstico.";
+        } else if (t === "treinamento"){
+          trnWrap.style.display = ""; trnEl.disabled = false;
+          diagWrap.style.display = "none"; diagEl.disabled = true; diagEl.value = "";
+          hintEl.textContent = "Exibindo somente opções de Treinamento / Capacitação.";
+        } else {
+          diagWrap.style.display = "none"; diagEl.disabled = true; diagEl.value = "";
+          trnWrap.style.display = "none"; trnEl.disabled = true; trnEl.value = "";
+          hintEl.textContent = "Escolha o tipo de etapa para habilitar as opções de diagnóstico ou treinamento.";
+        }
+      }
+      tipoEl.addEventListener("change", syncTipo);
+      syncTipo();
+
+      $m.querySelector("#trEtapaForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const tipo = tipoEl.value;
+        if (!tipo){ toast("Selecione o tipo de etapa."); tipoEl.focus(); return; }
+        const titulo = $m.querySelector("#stTitulo").value.trim();
+        if (!titulo){ toast("Preencha: Título da etapa"); $m.querySelector("#stTitulo").focus(); return; }
+        const instId = tipo === "diagnostico" ? (diagEl.value || null) : null;
+        const trnId = tipo === "treinamento" ? (trnEl.value || null) : null;
         tr.etapas = tr.etapas || [];
         tr.etapas.push({
-          id:uid("st_"), ordem:tr.etapas.length+1, titulo:v.titulo, descricao:v.descricao||"",
-          tipo:v.tipo||"diagnostico", instrument_id:v.instrument_id||null, instrument_ref:v.instrument_id||null,
-          training_id:v.training_id||null, obrigatoria:!!v.obrigatoria
+          id:uid("st_"), ordem:tr.etapas.length+1, titulo, descricao:$m.querySelector("#stDesc").value.trim(),
+          tipo, instrument_id:instId, instrument_ref:instId,
+          training_id:trnId, obrigatoria:$m.querySelector("#stObrig").checked
         });
         await persistTrackLocalAndDb(tr);
+        closeModal(); render(true);
         toast("Etapa adicionada na posição " + tr.etapas.length);
-      }, {wide:true});
+      });
     },
     "tr-st-up": async el => {
       const tr = allTrilhas().find(x => x.id === el.dataset.t), i = +el.dataset.i;
@@ -8996,24 +9046,38 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const empIds = [...document.querySelectorAll(".trEnrEmp:checked")].map(x => x.value);
       const userIds = [...document.querySelectorAll(".trEnrUsr:checked")].map(x => x.value);
       if (!empIds.length && !userIds.length){ toast("Selecione ao menos um profissional"); return; }
-      if (SB.ok && typeof DB !== "undefined" && DB.enrollTrack && /^[0-9a-f-]{36}$/i.test(tr.id)){
-        await DB.enrollTrack(tr.id, empIds, userIds);
-        await DB.loadTracks(true);
-      } else {
-        tr.inscricoes = tr.inscricoes || [];
-        const firstId = (tr.etapas && tr.etapas[0]) ? tr.etapas[0].id : null;
+      tr.inscricoes = tr.inscricoes || [];
+      const firstId = (tr.etapas && tr.etapas[0]) ? tr.etapas[0].id : null;
+      const addLocal = () => {
         empIds.forEach(eid => {
-          if (tr.inscricoes.some(x => x.employee_id === eid)) return;
           const p = PES(eid);
-          tr.inscricoes.push({id:uid("en_"), employee_id:eid, participante_nome:p?p.nome:"Colaborador", status:"nao_iniciada", etapa_atual:1, progresso:0, etapas_status:firstId?[{step_id:firstId,status:"disponivel"}]:[]});
+          const resolvedEid = (p && p.dbId) || eid;
+          if (tr.inscricoes.some(x => x.employee_id === eid || x.employee_id === resolvedEid)) return;
+          tr.inscricoes.push({id:uid("en_"), employee_id:resolvedEid, participante_nome:p?p.nome:"Colaborador", status:"nao_iniciada", etapa_atual:1, progresso:0, etapas_status:firstId?[{step_id:firstId,status:"disponivel"}]:[]});
         });
         userIds.forEach(uidVal => {
           if (tr.inscricoes.some(x => x.user_id === uidVal)) return;
           const u = (S.usuarios||[]).find(x => x.id === uidVal);
           tr.inscricoes.push({id:uid("en_"), user_id:uidVal, participante_nome:u?u.nome:"Usuário", status:"nao_iniciada", etapa_atual:1, progresso:0, etapas_status:firstId?[{step_id:firstId,status:"disponivel"}]:[]});
         });
-        save();
+      };
+      addLocal();
+      if (SB.ok && typeof DB !== "undefined" && DB.enrollTrack && /^[0-9a-f-]{36}$/i.test(tr.id)){
+        const prevLocal = tr.inscricoes.slice();
+        const dbRes = await DB.enrollTrack(tr.id, empIds, userIds);
+        if (dbRes != null){
+          await DB.loadTracks(true);
+          const reloaded = allTrilhas().find(x => x.id === tr.id);
+          if (reloaded){
+            reloaded.inscricoes = reloaded.inscricoes || [];
+            prevLocal.forEach(loc => {
+              const exists = reloaded.inscricoes.some(r => (loc.employee_id && r.employee_id === loc.employee_id) || (loc.user_id && r.user_id === loc.user_id));
+              if (!exists) reloaded.inscricoes.push(loc);
+            });
+          }
+        }
       }
+      save();
       closeModal(); toast("Profissionais inscritos na trilha!"); render(true);
     },
     "tr-exec": el => {

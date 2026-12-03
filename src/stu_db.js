@@ -1146,11 +1146,14 @@
 
     async enrollTrack(trackId, empIds, userIds){
       if (!ready() || !isUuid(trackId)) return null;
+      const resolvedEmps = (empIds || []).map(id => resolveObjUuid(S.colaboradores, id) || id).filter(isUuid);
+      const resolvedUsers = (userIds || []).filter(isUuid);
+      if (!resolvedEmps.length && !resolvedUsers.length) return null;
       try {
         const {data, error} = await SB.client.rpc("nx_enroll_track", {
           p_track_id: trackId,
-          p_employee_ids: (empIds || []).filter(isUuid),
-          p_user_ids: (userIds || []).filter(isUuid)
+          p_employee_ids: resolvedEmps,
+          p_user_ids: resolvedUsers
         });
         if (error){ if (isMissingRpc(error)) return null; throw error; }
         this.clearCache("tracks:");
