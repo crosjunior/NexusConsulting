@@ -57,10 +57,10 @@ const FORMS_NATIVOS = [DIAG_ORG, FORM_TD, FORM_CLIMA];
 
 /* ================= ESTADO ================= */
 const LS = "ca_hrhub_v2";
-let S; try { S = JSON.parse(localStorage.getItem(LS)); } catch(e) { S = null; }
-if (!S || S.v !== 2) S = seedState();
+let LEGADO = null; try { LEGADO = JSON.parse(localStorage.getItem(LS)); } catch(e) { LEGADO = null; }   // só para migrar dados antigos ao banco (uma única vez)
+let S = seedState();
 let remote = null, writing = false, pending = false, saveT = null;
-function persistLocal(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e){} }
+function persistLocal(){ /* sem gravação local: a base de dados é a única fonte dos dados */ }
 function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); }
 async function pushRemote(){
   if (!remote) return; if (writing){ pending = true; return; }
@@ -68,7 +68,7 @@ async function pushRemote(){
   try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
   writing = false; if (pending){ pending = false; pushRemote(); }
 }
-function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Sincronizado na sua conta":"Salvo neste navegador"); }
+function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
 let AI = null;
 (async () => {
   try {

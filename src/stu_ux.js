@@ -134,7 +134,7 @@ function uxPosRender(){
   const r = rota(), b = r.split("-")[0], cur = curRoute(r);
   // aviso de falha de gravação na nuvem
   if (typeof SB!=="undefined" && SB.erro && /Falha ao gravar/.test(SB.erro)){
-    v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível salvar na nuvem.</b> Suas alterações estão guardadas neste navegador e serão enviadas assim que a conexão voltar. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
+    v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível gravar na base de dados.</b> A plataforma está tentando novamente — não feche esta página até a mensagem sumir. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
   }
   if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return;
   // abas da área

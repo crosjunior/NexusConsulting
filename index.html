@@ -10,9 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
 <script>
 /* tema: claro por padrão; escuro só quando o usuário escolher */
-(function(){ var t=null; try{ t=localStorage.getItem("hub_theme"); }catch(e){}
-  var dark = t==="dark";
-  if (dark) document.documentElement.classList.add("dark"); })();
+/* a preferência de tema é lida do banco (preferências do usuário) após o login */
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/apexcharts/3.54.1/apexcharts.min.js"></script>
@@ -892,10 +890,10 @@ const FORMS_NATIVOS = [DIAG_ORG, FORM_TD, FORM_CLIMA];
 
 /* ================= ESTADO ================= */
 const LS = "ca_hrhub_v2";
-let S; try { S = JSON.parse(localStorage.getItem(LS)); } catch(e) { S = null; }
-if (!S || S.v !== 2) S = seedState();
+let LEGADO = null; try { LEGADO = JSON.parse(localStorage.getItem(LS)); } catch(e) { LEGADO = null; }   // só para migrar dados antigos ao banco (uma única vez)
+let S = seedState();
 let remote = null, writing = false, pending = false, saveT = null;
-function persistLocal(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e){} }
+function persistLocal(){ /* sem gravação local: a base de dados é a única fonte dos dados */ }
 function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); }
 async function pushRemote(){
   if (!remote) return; if (writing){ pending = true; return; }
@@ -903,7 +901,7 @@ async function pushRemote(){
   try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
   writing = false; if (pending){ pending = false; pushRemote(); }
 }
-function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Sincronizado na sua conta":"Salvo neste navegador"); }
+function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
 let AI = null;
 (async () => {
   try {
@@ -2529,9 +2527,9 @@ function vMais(){ return head("Menu","Todos os módulos","","") + NAV.map(([g,it
 /* ================= CAMADA TAILADMIN: shell, componentes e gráficos ================= */
 document.documentElement.style.setProperty("--grid-shape", `url("${GRID_SVG}")`);
 const isDark = () => document.documentElement.classList.contains("dark");
-let SYNC = {ok:false, t:"Salvo neste navegador"};
-function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Sincronizado na sua conta":"Salvo neste navegador")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
-const syncHtml = () => `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
+let SYNC = {ok:false, t:"Aguardando conexão com a base de dados"};
+function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
+const syncHtml = () => (typeof SB!=="undefined" && SB.client) ? sbBadge() : `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
 function modal(html, wide){ const m = $("#modal"); m.className = "modal"+(wide?" wide":""); m.innerHTML = html; $("#modalBg").classList.add("show"); mountCharts(); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 60); }
 
 /* avatares com fotos do template */
@@ -2804,9 +2802,9 @@ function vPainel(){
 function rerenderShell(){ renderNav(rota()); renderTop(); }
 const EXTRA_HANDLERS = {
  "sb-toggle": el => { const v = el.dataset.v; openSub = openSub===v ? "" : v; renderNav(rota()); },
- "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; try { localStorage.setItem("hub_sb", sbCollapsed?"1":"0"); } catch(e){} applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
+ "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs({sb:sbCollapsed?1:0}); applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
  "app-menu": () => { appMenu = !appMenu; renderTop(); },
- theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d); try { localStorage.setItem("hub_theme", d?"dark":"light"); } catch(e){} if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
+ theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d);  if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
  dd: el => { openDD = openDD===el.dataset.v ? null : el.dataset.v; renderTop(); },
  "dd-close": () => { openDD = null; renderTop(); },
  "search-go": () => { openDD = null; searchQ = ""; renderTop(); },
@@ -2816,7 +2814,6 @@ const EXTRA_HANDLERS = {
  "go-admin": () => { openDD = null; go("admin"); }, "go-ia": () => { openDD = null; go("ia"); },
  sair: () => { openDD = null; renderTop(); toast("Sessão encerrada (demonstração)"); }
 };
-try { sbCollapsed = localStorage.getItem("hub_sb")==="1"; } catch(e){}
 document.addEventListener("click", e => {
   if (openDD && !e.target.closest("[data-dd]")){ openDD = null; if (e.target.id!=="hubSearch") renderTop(); }
   if (sbMobile && e.target.closest("#backdrop")){ sbMobile = false; applySidebar(); renderTop(); }
@@ -4147,8 +4144,11 @@ const SB_URL = "https://imbpwknjiumqerppztia.supabase.co";
 const SB_KEY = "sb_publishable_ZOY79af5TiJtrieL3OlyMQ_MUW0CaQa";
 const SB = {client:null, session:null, ctx:null, ok:false, status:"Desconectado", last:null, erro:"", pushT:null, pushing:false, tipos:null, counts:null, imports:null};
 function sbBadge(){
-  const cor = SB.ok ? "bg-success-500" : SB.erro ? "bg-error-500" : "bg-gray-400";
-  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${SB.ok?"Supabase · "+esc(SB.ctx?SB.ctx.consultoria:"conectado")+(SB.last?" · "+SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Supabase desconectado"}</span></a>`;
+  const salvando = SB.ok && (SB.pend || SB.pushing);
+  const cor = SB.erro && SB.ok ? "bg-error-500" : salvando ? "bg-warning-500" : SB.ok ? "bg-success-500" : "bg-gray-400";
+  const hora = SB.last ? " · " + SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) : "";
+  const txt = !SB.ok ? "Base de dados desconectada" : SB.erro ? "Erro ao gravar — tentando de novo" : salvando ? "Gravando na base de dados…" : "Gravado na base de dados" + hora;
+  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
 }
 function sbRefreshBadge(){ const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 function sbInit(){
@@ -4159,9 +4159,6 @@ function sbInit(){
     SB.client.auth.getSession().then(async ({data}) => {
       if (data && data.session) await sbOnLogin(data.session);
       else {
-        if (typeof EXIGE_LOGIN!=="undefined" && EXIGE_LOGIN && !isPubRoute()){
-          try { localStorage.removeItem(LS); } catch(e){}
-        }
         if (typeof AUTH!=="undefined"){ AUTH.pronto = true; render(); }
       }
     }).catch(e => {
@@ -4207,33 +4204,77 @@ async function sbOnLogin(session){
   } catch(e){ SB.ok = false; SB.erro = "Falha ao conectar: "+(e.message||e); SB.status = SB.erro; }
   sbRefreshBadge();
 }
+/* Fonte única: a base de dados. Nada é guardado no navegador.
+   Dados antigos que tenham ficado no navegador (versões anteriores) sobem para o banco uma única vez. */
+function sbLimparLegado(){ LEGADO = null; try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){} }
 async function sbPull(){
   const {data, error} = await SB.client.rpc("get_workspace_state");
   if (error) throw error;
-  if (data && data.state && data.state.v===2){
-    const remoto = new Date(data.updated_at).getTime();
-    if (!S.updatedAt || remoto >= (S.updatedAt||0) || S.exemplo){
-      const perfil = S.perfil, tenant = S.tenant;
-      S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal();
-      SB.last = new Date(data.updated_at);
-      return;
-    }
+  const remoto = data && data.state && data.state.v===2 ? data : null;
+  const tRem = remoto ? new Date(remoto.updated_at).getTime() : 0;
+  const uid = SB.session && SB.session.user && SB.session.user.id;
+  const L = LEGADO;
+  const legadoValido = L && L.v===2 && !L.exemplo && L.semDemo && (L.updatedAt||0) > tRem
+    && (L.owner ? L.owner === uid : (!SB.ctx || !L.tenant || L.tenant.nome === SB.ctx.consultoria));
+  const perfil = S.perfil, tenant = S.tenant;
+  if (legadoValido && can("editar")){
+    S = L; S.perfil = perfil; S.tenant = tenant; S.owner = uid; ensureStudio();
+    const ok = await sbPush(true);
+    if (ok){ sbLimparLegado(); toast("Dados que estavam só neste navegador foram gravados na base de dados"); }
+    return;
+  }
+  sbLimparLegado();
+  if (remoto){
+    S = remoto.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
+    return;
   }
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
-  if (!SB.ok || !SB.client) return;
-  if (typeof can==="function" && !can("editar")) return;
-  if (SB.pushing){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1500); return; }
-  SB.pushing = true;
+  if (!SB.ok || !SB.client) return false;
+  if (typeof can==="function" && !can("editar")) return false;
+  if (SB.pushing){ SB.pend = true; return false; }
+  SB.pushing = true; SB.pend = false; sbRefreshBadge();
+  let ok = false;
   try {
     const {data, error} = await SB.client.rpc("save_workspace_state", {p_state:S, p_versao:"nexus-2026.12"});
     if (error) throw error;
-    SB.last = new Date(data || Date.now()); SB.erro = "";
-  } catch(e){ SB.erro = "Falha ao gravar: "+(e.message||e); }
-  SB.pushing = false; sbRefreshBadge();
+    SB.last = new Date(data || Date.now()); SB.versaoRemota = SB.last.getTime(); SB.erro = ""; SB.falhas = 0; ok = true;
+  } catch(e){
+    SB.erro = "Falha ao gravar: "+(e.message||e); SB.pend = true; SB.falhas = (SB.falhas||0) + 1;
+    clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), Math.min(30000, 3000 * SB.falhas));
+    if (SB.falhas === 1 && typeof render==="function") render(true);
+  }
+  SB.pushing = false;
+  if (ok && SB.pend){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 300); }
+  sbRefreshBadge();
+  return ok;
 }
-function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); if (SB.ok){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1800); } }
+function save(){
+  S.updatedAt = Date.now(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000);
+  if (SB.ok){ SB.pend = true; clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 600); sbRefreshBadge(); }
+}
+/* consulta: ao voltar para a aba (ou a cada 60 s) relê a base se outra pessoa gravou algo */
+async function sbRecarregarSeMudou(){
+  if (!SB.ok || SB.pushing || SB.pend || document.hidden) return;
+  if (document.querySelector("#modalBg.show") || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) return;
+  try {
+    const {data, error} = await SB.client.rpc("get_workspace_state");
+    if (error || !data || !data.state || data.state.v!==2) return;
+    const t = new Date(data.updated_at).getTime();
+    if (SB.versaoRemota && t <= SB.versaoRemota) return;
+    if (SB.pushing || SB.pend) return;
+    const perfil = S.perfil, tenant = S.tenant;
+    S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(data.updated_at); SB.versaoRemota = t;
+    if (typeof clearAlertasCache==="function") clearAlertasCache();
+    render(true);
+  } catch(e){}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sbRecarregarSeMudou(); });
+setInterval(sbRecarregarSeMudou, 60000);
+window.addEventListener("beforeunload", e => { if (SB.ok && (SB.pend || SB.pushing)){ e.preventDefault(); e.returnValue = ""; } });
 async function sbLoadTipos(){
   if (!SB.ok) return;
   const {data, error} = await SB.client.from("diagnostic_types").select("id,nome,metodologia,descricao,escala_padrao,sistema").order("sistema",{ascending:false}).order("nome");
@@ -5759,7 +5800,7 @@ async function sair(){
   try { if (SB.client) await SB.client.auth.signOut(); } catch(e){}
   SB.ok = false; SB.session = null; SB.ctx = null;
   if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
-  try { localStorage.removeItem(LS); localStorage.removeItem("nx_tours"); sessionStorage.removeItem("nx_alerta"); } catch(e){}
+  try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   if (EXIGE_LOGIN){ location.hash = ""; location.reload(); }
   else { toast("Sessão encerrada"); render(true); }
 }
@@ -5783,13 +5824,11 @@ async function admEmpresas(){
 async function admEntrar(id){
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
   if (error){ toast(error.message); return; }
-  try { localStorage.removeItem(LS); sessionStorage.setItem("nx_troca", "1"); } catch(e){}
   location.hash = "painel"; location.reload();
 }
 const _sbPullApp = sbPull;
 sbPull = async function(){
-  let troca = null; try { troca = sessionStorage.getItem("nx_troca"); sessionStorage.removeItem("nx_troca"); } catch(e){}
-  if (!troca) return _sbPullApp();
+  return _sbPullApp();
   const {data, error} = await SB.client.rpc("get_workspace_state"); if (error) throw error;
   if (data && data.state && data.state.v===2){ const perfil = S.perfil, tenant = S.tenant; S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); return; }
   const perfil = S.perfil, tenant = S.tenant, owner = S.owner;
@@ -5807,7 +5846,7 @@ Object.assign(HANDLERS, {
 const _sbOnLoginApp = sbOnLogin;
 sbOnLogin = async function(session){
   if (session && session.user && S && S.owner && S.owner !== session.user.id){   // outro usuário neste navegador: começa limpo
-    try { localStorage.removeItem(LS); } catch(e){} location.reload(); return;
+    location.reload(); return;
   }
   await _sbOnLoginApp(session);
   if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }
@@ -6119,7 +6158,7 @@ const TOURS = [
 ];
 
 /* ---------- central de ajuda ---------- */
-const toursFeitos = () => { try { return JSON.parse(localStorage.getItem("nx_tours")||"{}"); } catch(e){ return {}; } };
+const toursFeitos = () => Object.assign({}, typeof DB!=="undefined" && DB.uiPrefs && DB.uiPrefs.tours || {});
 let AJ_Q = "";
 function vAjuda(){
   const F = toursFeitos(), q = AJ_Q.trim().toLowerCase();
@@ -6175,7 +6214,6 @@ function tourDesenhar(){
 function tourFechar(concluido){
   if (TOUR && concluido){
     const F = toursFeitos(); F[TOUR.t.id] = new Date().toISOString();
-    try { localStorage.setItem("nx_tours", JSON.stringify(F)); } catch(e){}
     if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({tours: F});
     toast("Tour concluído: " + TOUR.t.t);
   }
@@ -6387,12 +6425,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           S.theme = data.ui_prefs.theme;
           document.documentElement.classList.toggle("dark", S.theme === "dark");
         }
-        if (data.ui_prefs.tours && typeof data.ui_prefs.tours === "object"){
-          try {
-            const loc = JSON.parse(localStorage.getItem("nx_tours") || "{}");
-            localStorage.setItem("nx_tours", JSON.stringify(Object.assign({}, loc, data.ui_prefs.tours)));
-          } catch(e){}
-        }
+        if (data.ui_prefs.sb != null && typeof sbCollapsed !== "undefined"){ sbCollapsed = !!data.ui_prefs.sb; if (typeof applySidebar==="function") applySidebar(); }
       }
       return ctx;
     },
@@ -9297,7 +9330,7 @@ function uxPosRender(){
   const r = rota(), b = r.split("-")[0], cur = curRoute(r);
   // aviso de falha de gravação na nuvem
   if (typeof SB!=="undefined" && SB.erro && /Falha ao gravar/.test(SB.erro)){
-    v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível salvar na nuvem.</b> Suas alterações estão guardadas neste navegador e serão enviadas assim que a conexão voltar. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
+    v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível gravar na base de dados.</b> A plataforma está tentando novamente — não feche esta página até a mensagem sumir. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
   }
   if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return;
   // abas da área
@@ -9615,11 +9648,145 @@ Object.assign(HANDLERS, {
   "ux-aval-escolher": el => uxAvalEscolher(el.dataset.cy),
   "ux-go": el => { closeModal(); go(el.dataset.r); }
 });
+/* ================= ORIENTAÇÃO DE CADA PÁGINA + "ME AJUDE" CONTEXTUAL =================
+   Cada página mostra no topo um card (amarelo claro, borda tracejada) explicando o que é,
+   como funciona e qual o objetivo. O usuário fecha no X e a preferência é gravada na base
+   de dados (preferências do usuário). O "Me ajude" sempre mostra a orientação da página aberta.
+*/
+const GUIAS = {
+  painel:{t:"Visão geral", o:"O resumo da consultoria: receita, contratos, projetos, alertas e próximos passos.", c:"Os números são calculados a partir dos cadastros. Clique em qualquer indicador ou alerta para abrir o detalhe.", obj:"Saber em poucos segundos o que precisa da sua atenção hoje."},
+  dashdiag:{t:"Painel de diagnósticos", o:"Visão consolidada dos diagnósticos, campanhas e da conformidade dos clientes.", c:"Filtre pelo cliente no topo da tela. Cada bloco leva à campanha, ao resultado ou ao plano de ação correspondente.", obj:"Acompanhar a adesão às pesquisas e os riscos que pedem ação."},
+  analytics:{t:"Indicadores", o:"Indicadores de negócio e de pessoas, com comparação entre clientes (benchmark).", c:"Escolha o período e o cliente; os gráficos se atualizam com os dados gravados na base.", obj:"Medir resultados e apoiar decisões com dados."},
+  clientes:{t:"Carteira de clientes", o:"A lista de todas as empresas atendidas, com saúde da conta, contratos, serviços e coletas ativas.", c:"Use “Visão geral” para comparar todos os clientes numa tabela ou “Cartões” para navegar. Clique em um cliente para abrir a página completa dele.", obj:"Ter a carteira inteira numa tela e identificar quem precisa de atenção."},
+  cliente:{t:"Cliente (visão 360°)", o:"Tudo sobre um cliente numa única página: dados, serviços contratados, pessoas, contratos, projetos, diagnósticos, avaliações e histórico.", c:"Use os atalhos do topo para ir direto a uma seção; abra ou feche as seções clicando no título. A lista à esquerda troca de cliente.", obj:"Atender o cliente sem precisar navegar por várias telas."},
+  crm:{t:"CRM e funil", o:"As oportunidades comerciais organizadas por etapa do funil.", c:"Crie oportunidades, arraste entre as etapas e registre interações. Ao ganhar, gere a proposta e o contrato.", obj:"Prever receita e não perder nenhuma negociação."},
+  catalogo:{t:"Serviços da consultoria", o:"O catálogo de serviços que a consultoria vende, com preço, escopo e entregáveis.", c:"Cadastre cada serviço uma vez; ele passa a ser usado em propostas, contratos e projetos.", obj:"Padronizar a oferta e a precificação."},
+  servico:{t:"Serviço", o:"O detalhe de um serviço do catálogo: escopo, etapas, preço e entregáveis.", c:"Edite as informações e as etapas; contratos e projetos novos usam esta versão.", obj:"Garantir que o serviço seja entregue sempre do mesmo jeito."},
+  contratos:{t:"Contratos", o:"Todos os contratos da consultoria, com vigência, valores e serviços contratados.", c:"Crie o contrato escolhendo cliente e serviços. Contratos a vencer aparecem em destaque. Atividades de clientes sem contrato são sinalizadas.", obj:"Controlar o que foi vendido e o que está vigente."},
+  contrato:{t:"Contrato", o:"O detalhe de um contrato: serviços, parcelas, horas, assinaturas e aditivos.", c:"Registre parcelas, aditivos e assinaturas. Os serviços daqui aparecem no perfil do cliente.", obj:"Ter o histórico completo e auditável do contrato."},
+  financeiro:{t:"Financeiro", o:"Receitas, parcelas a receber e indicadores financeiros da consultoria.", c:"As parcelas vêm dos contratos; marque como pagas ao receber.", obj:"Acompanhar o caixa e a inadimplência."},
+  projetos:{t:"Projetos", o:"Os projetos em andamento organizados por fase, num quadro kanban.", c:"Crie um projeto ligado a um cliente e contrato. Arraste os cartões para mudar a fase; abra o projeto para tarefas, atas, horas e entregáveis.", obj:"Garantir prazo e qualidade na entrega de cada projeto."},
+  projeto:{t:"Projeto", o:"O detalhe de um projeto: tarefas, atas, horas, riscos e entregáveis.", c:"Atualize o avanço, registre reuniões e entregáveis para aprovação do cliente.", obj:"Conduzir a entrega com transparência para o cliente."},
+  agenda:{t:"Agenda e horas", o:"Os compromissos da consultoria e o apontamento de horas por projeto.", c:"Cadastre eventos e aponte horas; as horas consomem o banco do contrato.", obj:"Controlar o tempo investido e a rentabilidade."},
+  biblioteca:{t:"Novo diagnóstico", o:"A biblioteca de questionários (diagnósticos) da consultoria.", c:"Crie do zero, use um modelo, importe um arquivo ou use o assistente passo a passo. Publique para poder aplicar.", obj:"Ter instrumentos prontos e versionados para aplicar nos clientes."},
+  formularios:{t:"Novo diagnóstico", o:"A biblioteca de questionários (diagnósticos) da consultoria.", c:"Crie do zero, use um modelo, importe um arquivo ou use o assistente passo a passo. Publique para poder aplicar.", obj:"Ter instrumentos prontos e versionados para aplicar nos clientes."},
+  assistente:{t:"Assistente passo a passo", o:"Um roteiro guiado para criar um diagnóstico sem experiência prévia.", c:"Responda cada etapa (objetivo, público, dimensões, perguntas) e o questionário é montado para você revisar.", obj:"Criar diagnósticos de qualidade com rapidez."},
+  importar:{t:"Importar diagnóstico", o:"Importação de questionários a partir de arquivos (Word, Markdown, CSV ou JSON).", c:"Envie o arquivo, confira a pré-visualização e confirme. O questionário é gravado na base de dados.", obj:"Aproveitar questionários que você já tem."},
+  builder:{t:"Editor do questionário", o:"Onde se monta o questionário: seções, perguntas, escalas e configurações.", c:"Adicione seções e perguntas, ajuste pesos e publique uma versão. Versões publicadas não mudam.", obj:"Construir um instrumento confiável e rastreável."},
+  form:{t:"Questionário", o:"Os detalhes de um questionário: estrutura, versões, link público e respostas.", c:"Edite, publique, gere o link público e acompanhe as respostas.", obj:"Gerenciar o instrumento do começo ao fim."},
+  regras:{t:"Regras do questionário", o:"Regras condicionais: pular perguntas, pontuar ou encerrar conforme a resposta.", c:"Escolha a pergunta de origem, a condição e a ação. Teste antes de publicar.", obj:"Deixar o questionário inteligente e mais curto para quem responde."},
+  testes:{t:"Testes do questionário", o:"Cenários de teste das regras e da pontuação.", c:"Cadastre respostas de exemplo e o resultado esperado; rode os testes antes de publicar.", obj:"Evitar erros de cálculo nos resultados."},
+  simulador:{t:"Simulador", o:"Uma simulação completa do questionário como o respondente verá.", c:"Responda como teste; nada é contado como resposta real.", obj:"Validar a experiência e o resultado antes de aplicar."},
+  versoes:{t:"Versões", o:"O histórico de versões publicadas de cada questionário.", c:"Compare versões e veja quem publicou e quando. Respostas ficam ligadas à versão usada.", obj:"Garantir rastreabilidade e comparabilidade."},
+  campanhas:{t:"Campanhas de coleta", o:"As aplicações de um questionário para um público, com prazo e acompanhamento da adesão.", c:"Crie a campanha (com ou sem cliente), ative e use “Enviar convites” para mandar o link por e-mail, WhatsApp ou QR Code.", obj:"Coletar respostas com boa adesão e anonimato garantido."},
+  camp:{t:"Campanha", o:"O acompanhamento de uma campanha: adesão, convites e resultados.", c:"Ative a campanha, envie os convites e acompanhe as respostas. Feche ao final do prazo.", obj:"Chegar ao volume de respostas esperado no prazo."},
+  r:{t:"Responder pesquisa", o:"A tela em que a pessoa responde o questionário.", c:"Responda cada pergunta e avance; é possível voltar antes de enviar.", obj:"Registrar a sua percepção com segurança e sigilo."},
+  resultados:{t:"Central de resultados", o:"Os resultados de todos os diagnósticos e pesquisas aplicados.", c:"Escolha o diagnóstico ou campanha para ver índices, dimensões, lacunas e comparações.", obj:"Transformar respostas em decisões e planos de ação."},
+  res:{t:"Resultado", o:"O resultado detalhado de uma aplicação ou campanha.", c:"Navegue pelos indicadores e dimensões; exporte ou gere relatório para o cliente.", obj:"Entender o cenário e priorizar ações."},
+  respub:{t:"Resultado do link público", o:"As respostas recebidas pelo link público de um questionário.", c:"Veja as respostas consolidadas e individuais (quando não anônimas).", obj:"Analisar o que foi coletado pelo link."},
+  relatorios:{t:"Relatórios", o:"Relatórios e exportações prontas para entregar aos clientes.", c:"Escolha o modelo e o recorte, gere o relatório e exporte. Cada relatório fica gravado com sua versão.", obj:"Entregar devolutivas profissionais com rapidez."},
+  diagnosticos:{t:"Diagnósticos aplicados", o:"As aplicações do diagnóstico organizacional SINAPSE nos clientes.", c:"Aplique em reunião ou envie o link; abra uma aplicação para ver o resultado completo.", obj:"Medir a maturidade da organização e acompanhar a evolução."},
+  diag:{t:"Resultado do diagnóstico", o:"O relatório de uma aplicação do diagnóstico: índice, dimensões, lacunas e recomendações.", c:"Leia as dimensões mais fracas e use as recomendações para montar a proposta ou o plano.", obj:"Apoiar a devolutiva e o próximo passo com o cliente."},
+  aplicar:{t:"Aplicar diagnóstico", o:"O preenchimento do diagnóstico junto com o cliente.", c:"Responda cada pergunta; ao concluir o resultado é calculado e gravado.", obj:"Registrar o diagnóstico de forma estruturada."},
+  avaliacoes:{t:"Avaliação 180°/360°", o:"Os ciclos de avaliação de desempenho dos clientes.", c:"Crie o ciclo, escolha participantes e pesos, ative e envie convites. Depois calibre e libere os resultados.", obj:"Avaliar pessoas de forma justa e gerar desenvolvimento."},
+  ciclo:{t:"Ciclo de avaliação", o:"O acompanhamento de um ciclo: quem já respondeu, resultados, calibragem e devolutivas.", c:"Use “Enviar convites” ou “Registrar avaliação”. Na calibragem, ajuste nota e potencial com justificativa — o 9 Box se atualiza sozinho.", obj:"Concluir o ciclo com resultados calibrados e devolutivas."},
+  aval:{t:"Resultado individual", o:"O resultado da avaliação de uma pessoa por dimensão e perspectiva.", c:"Compare autoavaliação, gestor e demais perspectivas; registre a devolutiva.", obj:"Orientar a conversa de desenvolvimento."},
+  ninebox:{t:"Matriz 9 Box", o:"A distribuição das pessoas por desempenho e potencial.", c:"As posições são calculadas pelo resultado da avaliação e atualizadas a cada calibragem. Clique na pessoa para ver detalhes.", obj:"Apoiar decisões de sucessão, desenvolvimento e retenção."},
+  disc:{t:"DISC", o:"Os perfis comportamentais DISC das pessoas e das equipes.", c:"Aplique o questionário e veja o perfil individual e o mapa da equipe.", obj:"Melhorar comunicação, liderança e composição de times."},
+  competencias:{t:"Competências e cargos", o:"As competências, os cargos e as faixas salariais dos clientes.", c:"Cadastre competências e ligue aos cargos com o nível esperado.", obj:"Ter uma base clara para avaliar, contratar e remunerar."},
+  td:{t:"T&D e PDI", o:"Treinamentos e planos de desenvolvimento individual (PDI).", c:"Registre treinamentos, presença e eficácia; crie PDIs com ações e prazos.", obj:"Fechar lacunas de competência com ações acompanhadas."},
+  trilhas:{t:"Trilhas e avaliações", o:"Trilhas de desenvolvimento com etapas (questionários, treinamentos) para as pessoas.", c:"Monte a trilha, inscreva participantes e acompanhe o progresso de cada etapa.", obj:"Conduzir o desenvolvimento de forma estruturada."},
+  trilha:{t:"Trilha", o:"O detalhe de uma trilha: etapas, participantes e progresso.", c:"Adicione etapas, inscreva pessoas e acompanhe quem concluiu.", obj:"Garantir que cada pessoa complete a jornada."},
+  nr01:{t:"NR-01 e clima", o:"O gerenciamento de riscos psicossociais (NR-01) e as pesquisas de clima.", c:"Aplique a pesquisa, veja o inventário de riscos por grupo e gere o plano de ação e o relatório.", obj:"Cumprir a NR-01 e cuidar da saúde das pessoas."},
+  conformidade:{t:"Controles de conformidade", o:"Os controles exigidos (LGPD, NR-01 e outros), com status, validade e evidências.", c:"Anexe evidências e mantenha a validade em dia; controles vencidos geram alertas.", obj:"Estar sempre pronto para auditorias e fiscalizações."},
+  planos:{t:"Planos de ação", o:"As ações geradas pelos diagnósticos, avaliações e controles.", c:"Defina responsável, prazo e critério de conclusão; atualize o progresso. Atrasos são escalonados.", obj:"Garantir que os resultados virem mudanças reais."},
+  notificacoes:{t:"Notificações", o:"As regras e o histórico de avisos automáticos (prazos, atrasos, lembretes).", c:"Configure quando e para quem avisar; veja os avisos enviados.", obj:"Ninguém esquecer um prazo importante."},
+  ia:{t:"Copiloto IA", o:"Um assistente de inteligência artificial com o contexto da sua consultoria.", c:"Escolha um modelo de pedido ou escreva a pergunta; revise a resposta antes de usar com o cliente.", obj:"Ganhar tempo em análises, textos e devolutivas."},
+  minhas:{t:"Minhas pesquisas", o:"As pesquisas e avaliações abertas para você responder.", c:"Clique em “Responder” em cada cartão. Avaliações de liderados aparecem para o gestor direto.", obj:"Participar dentro do prazo, com sigilo garantido."},
+  portal:{t:"Portal do cliente", o:"O espaço do RH do cliente: projetos, entregáveis, resultados e documentos.", c:"Acompanhe o andamento, aprove entregáveis e consulte relatórios liberados.", obj:"Dar transparência e agilidade ao relacionamento com a consultoria."},
+  admin:{t:"Usuários e LGPD", o:"A gestão de usuários da consultoria, consentimentos e direitos dos titulares (LGPD).", c:"Convide usuários com o perfil adequado e trate solicitações de titulares.", obj:"Controlar acessos e cumprir a LGPD."},
+  plataforma:{t:"Usuários da plataforma", o:"A administração global de usuários e empresas (somente administrador da plataforma).", c:"Crie, edite ou desative usuários em qualquer empresa e troque de empresa para dar suporte.", obj:"Administrar a plataforma inteira com segurança."},
+  permissoes:{t:"Perfis e permissões", o:"O que cada perfil (dono, consultor, analista, gestor, respondente, RH cliente) pode fazer.", c:"Marque ou desmarque as permissões por perfil; vale para todos os usuários daquele perfil.", obj:"Dar a cada pessoa só o acesso necessário."},
+  governanca:{t:"Governança e políticas", o:"As políticas da consultoria: anonimato, retenção de dados, revisão humana e bloqueios.", c:"Ative ou desative cada política; as regras passam a valer na hora.", obj:"Garantir uso ético e seguro dos dados."},
+  auditoria:{t:"Auditoria", o:"O registro de tudo o que foi feito na plataforma, por quem e quando.", c:"Filtre por pessoa, ação ou período e exporte quando precisar.", obj:"Ter rastreabilidade completa para auditorias."},
+  banco:{t:"Base de dados", o:"O status da conexão com a base de dados e a conferência do que está gravado.", c:"Veja quando foi a última gravação e quantos registros há em cada tabela. Todas as informações ficam na base de dados, nada fica no navegador.", obj:"Ter certeza de que os dados estão seguros e atualizados."},
+  ajuda:{t:"Me ajude", o:"A central de ajuda com tours guiados de cada funcionalidade.", c:"Busque o que você quer fazer e siga o passo a passo na própria tela.", obj:"Aprender a usar a plataforma no seu ritmo."},
+  mais:{t:"Todos os módulos", o:"A lista completa de módulos da plataforma.", c:"Clique em um módulo para abri-lo.", obj:"Encontrar rapidamente qualquer funcionalidade."}
+};
+const guiaChave = r => { const b = (r||"").split("-")[0]; return GUIAS[b] ? b : (GUIAS[r] ? r : ""); };
+const guiasFechadas = () => Object.assign({}, typeof DB!=="undefined" && DB.uiPrefs && DB.uiPrefs.guias || {});
+let GUIAS_MEM = {};   // modo demonstração (sem login): vale só enquanto a página estiver aberta
+function guiaFechada(k){ return !!(guiasFechadas()[k] || GUIAS_MEM[k]); }
+function guiaMarcar(k, fechada){
+  const g = guiasFechadas(); if (fechada) g[k] = 1; else delete g[k];
+  if (fechada) GUIAS_MEM[k] = 1; else delete GUIAS_MEM[k];
+  if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({guias:g});
+}
+function guiaHtml(k, comX){
+  const g = GUIAS[k]; if (!g) return "";
+  return `<div class="nx-guia" role="note" aria-label="Sobre esta página">
+    <span class="nx-guia-ic" aria-hidden="true">💡</span>
+    <div style="flex:1;min-width:0"><b class="nx-guia-t">Sobre esta página: ${esc(g.t)}</b>
+      <p><b>O que é:</b> ${esc(g.o)}</p><p><b>Como funciona:</b> ${esc(g.c)}</p><p><b>Objetivo:</b> ${esc(g.obj)}</p>
+      ${comX?'<p class="nx-guia-pe">Ao fechar, esta orientação continua disponível em <b>Me ajude</b>.</p>':""}</div>
+    ${comX?`<button type="button" class="nx-guia-x" data-act="guia-fechar" data-k="${k}" aria-label="Fechar orientação" title="Fechar">✕</button>`:""}</div>`;
+}
+(function(){
+  const st = document.createElement("style");
+  st.textContent = `
+.nx-guia{display:flex;gap:12px;align-items:flex-start;background:#fffbea;border:2px dashed #f0c03a;border-radius:14px;padding:14px 16px;margin:0 0 18px;color:#5b4708;font-size:14px;line-height:1.5}
+.nx-guia p{margin:3px 0 0}
+.nx-guia-t{display:block;font-size:15px;color:#3f3205}
+.nx-guia-ic{font-size:20px;line-height:1.2}
+.nx-guia-pe{font-size:12px;opacity:.75;margin-top:6px!important}
+.nx-guia-x{border:0;background:transparent;color:#5b4708;font-size:16px;line-height:1;cursor:pointer;padding:6px 8px;border-radius:8px}
+.nx-guia-x:hover{background:rgba(240,192,58,.25)}
+html.dark .nx-guia{background:rgba(250,204,21,.08);border-color:#a8841c;color:#f5e6b3}
+html.dark .nx-guia-t{color:#fdf1c4}
+html.dark .nx-guia-x{color:#f5e6b3}`;
+  document.head.appendChild(st);
+})();
+function guiaInserir(){
+  if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
+  const v = $("#view"); if (!v || v.querySelector(".nx-guia")) return;
+  const k = guiaChave(rota()); if (!k || guiaFechada(k)) return;
+  const col = v.querySelector(".ux-360 > div:last-child");
+  if (col){ const back = col.querySelector(".ux-pageback"); (back || col).insertAdjacentHTML(back ? "afterend" : "afterbegin", guiaHtml(k, true)); return; }
+  const ap = [...v.querySelectorAll(":scope > .ux-syncwarn, :scope > .ux-tabs, :scope > .ux-pageback")].pop();
+  if (ap) ap.insertAdjacentHTML("afterend", guiaHtml(k, true)); else v.insertAdjacentHTML("afterbegin", guiaHtml(k, true));
+}
+{ const _r = render; render = function(keep){ _r(keep); try { guiaInserir(); } catch(e){ console.error(e); } }; }
+
+/* "Me ajude" contextual: orientação da página aberta + tours relacionados */
+function ajudaContexto(){
+  const r = rota(), k = guiaChave(r), base = r.split("-")[0];
+  const tours = (typeof TOURS!=="undefined" ? TOURS : []).filter(t => (!t.admin || (typeof ehAdminGlobal==="function" && ehAdminGlobal())) && t.passos.some(p => p.r===base || p.r===k));
+  const F = typeof toursFeitos==="function" ? toursFeitos() : {};
+  const html = uxCabecalho("Me ajude", GUIAS[k] ? "Você está em: " + esc(GUIAS[k].t) : "Ajuda da plataforma")
+   + `<div style="margin-top:14px">${k ? guiaHtml(k, false) : '<p class="small muted">Ainda não há orientação específica para esta tela.</p>'}</div>`
+   + (k && guiaFechada(k) ? `<button class="btn sm" data-act="guia-reabrir" data-k="${k}">${ico("search")} Mostrar a orientação no topo desta página</button>` : "")
+   + `<h3 style="margin:18px 0 8px">Passo a passo guiado ${tours.length?"para esta página":""}</h3>`
+   + (tours.length ? tours.map(t => `<button class="card aj-card" data-act="tour" data-id="${t.id}" style="width:100%;margin-bottom:8px"><span class="aj-ico">${ico(t.i,18)}</span><div style="flex:1;min-width:0;text-align:left"><b>${esc(t.t)}</b><p class="xs muted" style="margin-top:4px">${esc(t.d)}</p><div class="xs" style="margin-top:6px">${t.passos.length} passos${F[t.id]?' · <span style="color:var(--ok)">concluído</span>':""}</div></div></button>`).join("")
+      : '<p class="small muted">Não há tour específico para esta tela. Veja todos na central de ajuda.</p>')
+   + `<div class="row" style="margin-top:14px"><button class="btn" data-act="ux-go" data-r="ajuda">${ico("spark")} Abrir a central de ajuda</button></div>`;
+  uxDrawer(html, true);
+}
+Object.assign(HANDLERS, {
+  "guia-fechar": el => { guiaMarcar(el.dataset.k, true); const c = el.closest(".nx-guia"); if (c) c.remove(); toast("Orientação fechada — ela continua disponível em Me ajude"); },
+  "guia-reabrir": el => { guiaMarcar(el.dataset.k, false); closeModal(); render(true); },
+  ajuda: () => { if (typeof openDD!=="undefined") openDD = null; if (rota()==="ajuda") { render(true); return; } ajudaContexto(); }
+});
+/* o item "Me ajude" do menu lateral também abre a ajuda da página atual */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest('#sidebar a[href="#ajuda"]');
+  if (!a || rota()==="ajuda") return;
+  e.preventDefault(); e.stopImmediatePropagation(); ajudaContexto();
+}, true);
 /* ---------- inicialização ---------- */
 sbInit();
 authInit();
 if (S.ultProc !== iso(HOJE)){ processarNotificacoes(false); save(); }
-try { if (!EXIGE_LOGIN && !/^pub-/.test(rota()) && !sessionStorage.getItem("nx_alerta")){ const v = alertasValidade(0).length; if (v) setTimeout(()=>toast(`${v} controle(s) de conformidade vencido(s) — veja Conformidade`), 1200); sessionStorage.setItem("nx_alerta","1"); } } catch(e){}
+try { if (!EXIGE_LOGIN && !/^pub-/.test(rota())){ const v = alertasValidade(0).length; if (v) setTimeout(()=>toast(`${v} controle(s) de conformidade vencido(s) — veja Conformidade`), 1200); } } catch(e){}
 render();
 </script>
 </body>

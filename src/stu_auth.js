@@ -86,7 +86,7 @@ async function sair(){
   try { if (SB.client) await SB.client.auth.signOut(); } catch(e){}
   SB.ok = false; SB.session = null; SB.ctx = null;
   if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
-  try { localStorage.removeItem(LS); localStorage.removeItem("nx_tours"); sessionStorage.removeItem("nx_alerta"); } catch(e){}
+  try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   if (EXIGE_LOGIN){ location.hash = ""; location.reload(); }
   else { toast("Sessão encerrada"); render(true); }
 }
@@ -110,13 +110,11 @@ async function admEmpresas(){
 async function admEntrar(id){
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
   if (error){ toast(error.message); return; }
-  try { localStorage.removeItem(LS); sessionStorage.setItem("nx_troca", "1"); } catch(e){}
   location.hash = "painel"; location.reload();
 }
 const _sbPullApp = sbPull;
 sbPull = async function(){
-  let troca = null; try { troca = sessionStorage.getItem("nx_troca"); sessionStorage.removeItem("nx_troca"); } catch(e){}
-  if (!troca) return _sbPullApp();
+  return _sbPullApp();
   const {data, error} = await SB.client.rpc("get_workspace_state"); if (error) throw error;
   if (data && data.state && data.state.v===2){ const perfil = S.perfil, tenant = S.tenant; S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); return; }
   const perfil = S.perfil, tenant = S.tenant, owner = S.owner;
@@ -134,7 +132,7 @@ Object.assign(HANDLERS, {
 const _sbOnLoginApp = sbOnLogin;
 sbOnLogin = async function(session){
   if (session && session.user && S && S.owner && S.owner !== session.user.id){   // outro usuário neste navegador: começa limpo
-    try { localStorage.removeItem(LS); } catch(e){} location.reload(); return;
+    location.reload(); return;
   }
   await _sbOnLoginApp(session);
   if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }

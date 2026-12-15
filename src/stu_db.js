@@ -155,12 +155,7 @@
           S.theme = data.ui_prefs.theme;
           document.documentElement.classList.toggle("dark", S.theme === "dark");
         }
-        if (data.ui_prefs.tours && typeof data.ui_prefs.tours === "object"){
-          try {
-            const loc = JSON.parse(localStorage.getItem("nx_tours") || "{}");
-            localStorage.setItem("nx_tours", JSON.stringify(Object.assign({}, loc, data.ui_prefs.tours)));
-          } catch(e){}
-        }
+        if (data.ui_prefs.sb != null && typeof sbCollapsed !== "undefined"){ sbCollapsed = !!data.ui_prefs.sb; if (typeof applySidebar==="function") applySidebar(); }
       }
       return ctx;
     },
