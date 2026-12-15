@@ -253,11 +253,11 @@ begin
   if octet_length(coalesce(p_state, '{}'::jsonb)::text) > 5242880 then
     raise exception 'Estado do workspace excede o limite de 5 MB.';
   end if;
-  insert into public.workspace_state (tenant_id, state, app_versao, updated_by, updated_at, version)
+  insert into public.workspace_state (tenant_id, state, versao_app, updated_by, updated_at, version)
     values (t, p_state, p_versao, auth.uid(), ts, 1)
     on conflict (tenant_id) do update
       set state = excluded.state,
-          app_versao = coalesce(excluded.app_versao, workspace_state.app_versao),
+          versao_app = coalesce(excluded.versao_app, workspace_state.versao_app),
           updated_by = auth.uid(),
           updated_at = ts,
           version = workspace_state.version + 1;
