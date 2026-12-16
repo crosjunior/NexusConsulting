@@ -404,7 +404,7 @@ document.addEventListener("keydown", ev => {
 
 /* ---------- página pública ---------- */
 let PUB = null;
-const isPubRoute = () => /^pub-/.test(rota());
+const isPubRoute = () => /^(pub|j|meu)-/.test(rota());
 const _ctxDeApp = ctxDe;
 ctxDe = function(ctx){ if (ctx==="pub") return PUB && PUB.I ? {X:PUB, I:PUB.I} : null; return _ctxDeApp(ctx); };
 const _renderApp = render;
@@ -413,6 +413,7 @@ render = function(keep){
   document.body.classList.add("pubmode");
   let root = document.getElementById("pubView");
   if (!root){ root = document.createElement("div"); root.id = "pubView"; document.body.appendChild(root); }
+  if (!/^pub-/.test(rota())){ jnRenderPublico(root, keep); return; }
   const slug = rota().slice(4);
   if (!PUB || PUB.slug !== slug){ PUB = {slug, estado:"carregando", resp:{}, mem:{}, tmp:{}, ident:{}, etapa:"intro"}; pubCarregar(slug); }
   const y = window.scrollY; root.innerHTML = pubHtml();
