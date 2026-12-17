@@ -10,9 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
 <script>
 /* tema: claro por padrão; escuro só quando o usuário escolher */
-(function(){ var t=null; try{ t=localStorage.getItem("hub_theme"); }catch(e){}
-  var dark = t==="dark";
-  if (dark) document.documentElement.classList.add("dark"); })();
+/* a preferência de tema é lida do banco (preferências do usuário) após o login */
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/apexcharts/3.54.1/apexcharts.min.js"></script>
@@ -892,10 +890,10 @@ const FORMS_NATIVOS = [DIAG_ORG, FORM_TD, FORM_CLIMA];
 
 /* ================= ESTADO ================= */
 const LS = "ca_hrhub_v2";
-let S; try { S = JSON.parse(localStorage.getItem(LS)); } catch(e) { S = null; }
-if (!S || S.v !== 2) S = seedState();
+let LEGADO = null; try { LEGADO = JSON.parse(localStorage.getItem(LS)); } catch(e) { LEGADO = null; }   // só para migrar dados antigos ao banco (uma única vez)
+let S = seedState();
 let remote = null, writing = false, pending = false, saveT = null;
-function persistLocal(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e){} }
+function persistLocal(){ /* sem gravação local: a base de dados é a única fonte dos dados */ }
 function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); }
 async function pushRemote(){
   if (!remote) return; if (writing){ pending = true; return; }
@@ -903,7 +901,7 @@ async function pushRemote(){
   try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
   writing = false; if (pending){ pending = false; pushRemote(); }
 }
-function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Sincronizado na sua conta":"Salvo neste navegador"); }
+function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
 let AI = null;
 (async () => {
   try {
@@ -2881,9 +2879,9 @@ function vMais(){ return head("Menu","Todos os módulos","","") + NAV.map(([g,it
 /* ================= CAMADA TAILADMIN: shell, componentes e gráficos ================= */
 document.documentElement.style.setProperty("--grid-shape", `url("${GRID_SVG}")`);
 const isDark = () => document.documentElement.classList.contains("dark");
-let SYNC = {ok:false, t:"Salvo neste navegador"};
-function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Sincronizado na sua conta":"Salvo neste navegador")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
-const syncHtml = () => `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
+let SYNC = {ok:false, t:"Aguardando conexão com a base de dados"};
+function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
+const syncHtml = () => (typeof SB!=="undefined" && SB.client) ? sbBadge() : `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
 function modal(html, wide){
   const m = $("#modal"); m.className = "modal"+(wide?" wide":"");
   let out = String(html||"");
@@ -3176,9 +3174,9 @@ function vPainel(){
 function rerenderShell(){ renderNav(rota()); renderTop(); }
 const EXTRA_HANDLERS = {
  "sb-toggle": el => { const v = el.dataset.v; openSub = openSub===v ? "" : v; renderNav(rota()); },
- "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; try { localStorage.setItem("hub_sb", sbCollapsed?"1":"0"); } catch(e){} applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
+ "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs({sb:sbCollapsed?1:0}); applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
  "app-menu": () => { appMenu = !appMenu; renderTop(); },
- theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d); try { localStorage.setItem("hub_theme", d?"dark":"light"); } catch(e){} if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
+ theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d);  if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
  dd: el => { openDD = openDD===el.dataset.v ? null : el.dataset.v; renderTop(); },
  "dd-close": () => { openDD = null; renderTop(); },
  "search-go": () => { openDD = null; searchQ = ""; renderTop(); },
@@ -3188,7 +3186,6 @@ const EXTRA_HANDLERS = {
  "go-admin": () => { openDD = null; go("admin"); }, "go-ia": () => { openDD = null; go("ia"); },
  sair: () => { openDD = null; renderTop(); toast("Sessão encerrada (demonstração)"); }
 };
-try { sbCollapsed = localStorage.getItem("hub_sb")==="1"; } catch(e){}
 document.addEventListener("click", e => {
   if (openDD && !e.target.closest("[data-dd]")){ openDD = null; if (e.target.id!=="hubSearch") renderTop(); }
   if (sbMobile && e.target.closest("#backdrop")){ sbMobile = false; applySidebar(); renderTop(); }
@@ -4828,8 +4825,11 @@ const SB_URL = "https://imbpwknjiumqerppztia.supabase.co";
 const SB_KEY = "sb_publishable_ZOY79af5TiJtrieL3OlyMQ_MUW0CaQa";
 const SB = {client:null, session:null, ctx:null, ok:false, status:"Desconectado", last:null, erro:"", pushT:null, pushing:false, tipos:null, counts:null, imports:null};
 function sbBadge(){
-  const cor = SB.ok ? "bg-success-500" : SB.erro ? "bg-error-500" : "bg-gray-400";
-  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${SB.ok?"Supabase · "+esc(SB.ctx?SB.ctx.consultoria:"conectado")+(SB.last?" · "+SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Supabase desconectado"}</span></a>`;
+  const salvando = SB.ok && (SB.pend || SB.pushing);
+  const cor = SB.erro && SB.ok ? "bg-error-500" : salvando ? "bg-warning-500" : SB.ok ? "bg-success-500" : "bg-gray-400";
+  const hora = SB.last ? " · " + SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) : "";
+  const txt = !SB.ok ? "Base de dados desconectada" : SB.erro ? "Erro ao gravar — tentando de novo" : salvando ? "Gravando na base de dados…" : "Gravado na base de dados" + hora;
+  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
 }
 function sbRefreshBadge(){ const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 function sbInit(){
@@ -4840,9 +4840,6 @@ function sbInit(){
     SB.client.auth.getSession().then(async ({data}) => {
       if (data && data.session) await sbOnLogin(data.session);
       else {
-        if (typeof EXIGE_LOGIN!=="undefined" && EXIGE_LOGIN && !isPubRoute()){
-          try { localStorage.removeItem(LS); } catch(e){}
-        }
         if (typeof AUTH!=="undefined"){ AUTH.pronto = true; render(); }
       }
     }).catch(e => {
@@ -4888,33 +4885,77 @@ async function sbOnLogin(session){
   } catch(e){ SB.ok = false; SB.erro = "Falha ao conectar: "+(e.message||e); SB.status = SB.erro; }
   sbRefreshBadge();
 }
+/* Fonte única: a base de dados. Nada é guardado no navegador.
+   Dados antigos que tenham ficado no navegador (versões anteriores) sobem para o banco uma única vez. */
+function sbLimparLegado(){ LEGADO = null; try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){} }
 async function sbPull(){
   const {data, error} = await SB.client.rpc("get_workspace_state");
   if (error) throw error;
-  if (data && data.state && data.state.v===2){
-    const remoto = new Date(data.updated_at).getTime();
-    if (!S.updatedAt || remoto >= (S.updatedAt||0) || S.exemplo){
-      const perfil = S.perfil, tenant = S.tenant;
-      S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal();
-      SB.last = new Date(data.updated_at);
-      return;
-    }
+  const remoto = data && data.state && data.state.v===2 ? data : null;
+  const tRem = remoto ? new Date(remoto.updated_at).getTime() : 0;
+  const uid = SB.session && SB.session.user && SB.session.user.id;
+  const L = LEGADO;
+  const legadoValido = L && L.v===2 && !L.exemplo && L.semDemo && (L.updatedAt||0) > tRem
+    && (L.owner ? L.owner === uid : (!SB.ctx || !L.tenant || L.tenant.nome === SB.ctx.consultoria));
+  const perfil = S.perfil, tenant = S.tenant;
+  if (legadoValido && can("editar")){
+    S = L; S.perfil = perfil; S.tenant = tenant; S.owner = uid; ensureStudio();
+    const ok = await sbPush(true);
+    if (ok){ sbLimparLegado(); toast("Dados que estavam só neste navegador foram gravados na base de dados"); }
+    return;
+  }
+  sbLimparLegado();
+  if (remoto){
+    S = remoto.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
+    return;
   }
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
-  if (!SB.ok || !SB.client) return;
-  if (typeof can==="function" && !can("editar")) return;
-  if (SB.pushing){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1500); return; }
-  SB.pushing = true;
+  if (!SB.ok || !SB.client) return false;
+  if (typeof can==="function" && !can("editar")) return false;
+  if (SB.pushing){ SB.pend = true; return false; }
+  SB.pushing = true; SB.pend = false; sbRefreshBadge();
+  let ok = false;
   try {
     const {data, error} = await SB.client.rpc("save_workspace_state", {p_state:S, p_versao:"nexus-2026.12"});
     if (error) throw error;
-    SB.last = new Date(data || Date.now()); SB.erro = "";
-  } catch(e){ SB.erro = "Falha ao gravar: "+(e.message||e); }
-  SB.pushing = false; sbRefreshBadge();
+    SB.last = new Date(data || Date.now()); SB.versaoRemota = SB.last.getTime(); SB.erro = ""; SB.falhas = 0; ok = true;
+  } catch(e){
+    SB.erro = "Falha ao gravar: "+(e.message||e); SB.pend = true; SB.falhas = (SB.falhas||0) + 1;
+    clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), Math.min(30000, 3000 * SB.falhas));
+    if (SB.falhas === 1 && typeof render==="function") render(true);
+  }
+  SB.pushing = false;
+  if (ok && SB.pend){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 300); }
+  sbRefreshBadge();
+  return ok;
 }
-function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); if (SB.ok){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1800); } }
+function save(){
+  S.updatedAt = Date.now(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000);
+  if (SB.ok){ SB.pend = true; clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 600); sbRefreshBadge(); }
+}
+/* consulta: ao voltar para a aba (ou a cada 60 s) relê a base se outra pessoa gravou algo */
+async function sbRecarregarSeMudou(){
+  if (!SB.ok || SB.pushing || SB.pend || document.hidden) return;
+  if (document.querySelector("#modalBg.show") || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) return;
+  try {
+    const {data, error} = await SB.client.rpc("get_workspace_state");
+    if (error || !data || !data.state || data.state.v!==2) return;
+    const t = new Date(data.updated_at).getTime();
+    if (SB.versaoRemota && t <= SB.versaoRemota) return;
+    if (SB.pushing || SB.pend) return;
+    const perfil = S.perfil, tenant = S.tenant;
+    S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(data.updated_at); SB.versaoRemota = t;
+    if (typeof clearAlertasCache==="function") clearAlertasCache();
+    render(true);
+  } catch(e){}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sbRecarregarSeMudou(); });
+setInterval(sbRecarregarSeMudou, 60000);
+window.addEventListener("beforeunload", e => { if (SB.ok && (SB.pend || SB.pushing)){ e.preventDefault(); e.returnValue = ""; } });
 async function sbLoadTipos(){
   if (!SB.ok) return;
   const {data, error} = await SB.client.from("diagnostic_types").select("id,nome,metodologia,descricao,escala_padrao,sistema").order("sistema",{ascending:false}).order("nome");
@@ -6176,7 +6217,7 @@ document.addEventListener("keydown", ev => {
 
 /* ---------- página pública ---------- */
 let PUB = null;
-const isPubRoute = () => /^pub-/.test(rota());
+const isPubRoute = () => /^(pub|j|meu)-/.test(rota());
 const _ctxDeApp = ctxDe;
 ctxDe = function(ctx){ if (ctx==="pub") return PUB && PUB.I ? {X:PUB, I:PUB.I} : null; return _ctxDeApp(ctx); };
 const _renderApp = render;
@@ -6185,6 +6226,7 @@ render = function(keep){
   document.body.classList.add("pubmode");
   let root = document.getElementById("pubView");
   if (!root){ root = document.createElement("div"); root.id = "pubView"; document.body.appendChild(root); }
+  if (!/^pub-/.test(rota())){ jnRenderPublico(root, keep); return; }
   const slug = rota().slice(4);
   if (!PUB || PUB.slug !== slug){ PUB = {slug, estado:"carregando", resp:{}, mem:{}, tmp:{}, ident:{}, etapa:"intro"}; pubCarregar(slug); }
   const y = window.scrollY; root.innerHTML = pubHtml();
@@ -6440,7 +6482,7 @@ async function sair(){
   try { if (SB.client) await SB.client.auth.signOut(); } catch(e){}
   SB.ok = false; SB.session = null; SB.ctx = null;
   if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
-  try { localStorage.removeItem(LS); localStorage.removeItem("nx_tours"); sessionStorage.removeItem("nx_alerta"); } catch(e){}
+  try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   if (EXIGE_LOGIN){ location.hash = ""; location.reload(); }
   else { toast("Sessão encerrada"); render(true); }
 }
@@ -6464,13 +6506,11 @@ async function admEmpresas(){
 async function admEntrar(id){
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
   if (error){ toast(error.message); return; }
-  try { localStorage.removeItem(LS); sessionStorage.setItem("nx_troca", "1"); } catch(e){}
   location.hash = "painel"; location.reload();
 }
 const _sbPullApp = sbPull;
 sbPull = async function(){
-  let troca = null; try { troca = sessionStorage.getItem("nx_troca"); sessionStorage.removeItem("nx_troca"); } catch(e){}
-  if (!troca) return _sbPullApp();
+  return _sbPullApp();
   const {data, error} = await SB.client.rpc("get_workspace_state"); if (error) throw error;
   if (data && data.state && data.state.v===2){ const perfil = S.perfil, tenant = S.tenant; S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); return; }
   const perfil = S.perfil, tenant = S.tenant, owner = S.owner;
@@ -6488,7 +6528,7 @@ Object.assign(HANDLERS, {
 const _sbOnLoginApp = sbOnLogin;
 sbOnLogin = async function(session){
   if (session && session.user && S && S.owner && S.owner !== session.user.id){   // outro usuário neste navegador: começa limpo
-    try { localStorage.removeItem(LS); } catch(e){} location.reload(); return;
+    location.reload(); return;
   }
   await _sbOnLoginApp(session);
   if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }
@@ -6816,7 +6856,7 @@ const TOURS = [
 ];
 
 /* ---------- central de ajuda ---------- */
-const toursFeitos = () => { try { return JSON.parse(localStorage.getItem("nx_tours")||"{}"); } catch(e){ return {}; } };
+const toursFeitos = () => Object.assign({}, typeof DB!=="undefined" && DB.uiPrefs && DB.uiPrefs.tours || {});
 let AJ_Q = "";
 function vAjuda(){
   const F = toursFeitos(), q = AJ_Q.trim().toLowerCase();
@@ -6872,7 +6912,6 @@ function tourDesenhar(){
 function tourFechar(concluido){
   if (TOUR && concluido){
     const F = toursFeitos(); F[TOUR.t.id] = new Date().toISOString();
-    try { localStorage.setItem("nx_tours", JSON.stringify(F)); } catch(e){}
     if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({tours: F});
     toast("Tour concluído: " + TOUR.t.t);
   }
@@ -7084,12 +7123,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           S.theme = data.ui_prefs.theme;
           document.documentElement.classList.toggle("dark", S.theme === "dark");
         }
-        if (data.ui_prefs.tours && typeof data.ui_prefs.tours === "object"){
-          try {
-            const loc = JSON.parse(localStorage.getItem("nx_tours") || "{}");
-            localStorage.setItem("nx_tours", JSON.stringify(Object.assign({}, loc, data.ui_prefs.tours)));
-          } catch(e){}
-        }
+        if (data.ui_prefs.sb != null && typeof sbCollapsed !== "undefined"){ sbCollapsed = !!data.ui_prefs.sb; if (typeof applySidebar==="function") applySidebar(); }
       }
       return ctx;
     },
@@ -9898,11 +9932,1062 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     outrosG[1].splice(2, 0, {n:"Minhas trilhas", i:"route", r:"trilhas"});
   }
 })();
+/* ================= UX SIMPLIFICADA (dez/2026 · sugestões da Camila) =================
+   1. Cadastros e seleções em painel lateral à direita (drawer), com "Voltar" entre painéis
+      e botão Voltar do navegador/celular fechando o painel.
+   2. Botão "Voltar" nas páginas de detalhe.
+   3. Menu lateral com um item por área; as páginas da área viram abas no topo.
+   4. Cliente 360 em página única (seções recolhíveis) + lista de clientes ao lado.
+   5. Carteira de clientes em visão geral única.
+   6. Contrato sinaliza (não bloqueia), campanha sem cliente, convites por e-mail/WhatsApp,
+      indicadores do diagnóstico, "Minhas pesquisas" real, avaliação respondível e 9 Box pela calibragem.
+*/
+const UX = {stack:[], cur:"", wide:false, drawer:false, restorable:false, next:null, hist:false, popIgnore:false,
+  nav:[], open:{}, cliView:"tabela", railQ:"", prevPes:""};
+
+/* ---------- estilos ---------- */
+(function(){
+  const st = document.createElement("style");
+  st.textContent = `
+.modal-bg.drawer{justify-content:flex-end;align-items:stretch;padding:0;background:rgba(16,24,40,.38);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.modal-bg.drawer .modal{max-width:560px;height:100vh;max-height:100vh;border-radius:22px 0 0 22px;animation:uxslide .26s cubic-bezier(.2,.8,.2,1);box-shadow:-12px 0 40px rgba(16,24,40,.18)}
+.modal-bg.drawer .modal.wide{max-width:780px}
+@keyframes uxslide{from{transform:translateX(48px);opacity:.3}to{transform:none;opacity:1}}
+@media (max-width:767px){.modal-bg.drawer{align-items:flex-end}.modal-bg.drawer .modal{max-width:100%;height:94vh;border-radius:22px 22px 0 0;animation:pop .26s ease}}
+.ux-modal-top{display:flex;align-items:center;gap:8px;margin:-6px 0 2px}
+.ux-back{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--accent,#465fff);background:none;border:0;cursor:pointer;padding:6px 8px;border-radius:8px}
+.ux-back:hover{background:color-mix(in srgb,var(--accent,#465fff) 10%,transparent)}
+.ux-pageback{margin:-4px 0 10px}
+.ux-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--line,#e4e7ec) 45%,transparent);width:max-content;max-width:100%;overflow-x:auto}
+.ux-tabs a{padding:8px 14px;border-radius:9px;font-size:14px;font-weight:500;color:inherit;text-decoration:none;white-space:nowrap;opacity:.75}
+.ux-tabs a.on{background:var(--card,#fff);opacity:1;box-shadow:0 1px 3px rgba(16,24,40,.12);font-weight:600}
+html.dark .ux-tabs a.on{background:#1d2939}
+.ux-360{display:grid;grid-template-columns:1fr;gap:20px;align-items:start}
+@media (min-width:1280px){.ux-360{grid-template-columns:250px minmax(0,1fr)}}
+.ux-rail{display:none;position:sticky;top:90px;max-height:calc(100vh - 110px);overflow:auto;padding:12px}
+@media (min-width:1280px){.ux-rail{display:block}}
+.ux-rail a{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;text-decoration:none;color:inherit;font-size:14px}
+.ux-rail a:hover{background:color-mix(in srgb,var(--line,#e4e7ec) 50%,transparent)}
+.ux-rail a.on{background:color-mix(in srgb,var(--accent,#465fff) 12%,transparent);font-weight:600}
+.ux-rail .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.ux-secnav{position:sticky;top:72px;z-index:5;display:flex;gap:6px;overflow-x:auto;padding:8px 0 10px;margin-bottom:6px;background:var(--bg,#f9fafb)}
+html.dark .ux-secnav{background:#0c111d}
+.ux-secnav button{border:1px solid var(--line,#e4e7ec);background:var(--card,#fff);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap;cursor:pointer;color:inherit}
+html.dark .ux-secnav button{background:#101828;border-color:#1d2939}
+.ux-sec{margin-bottom:14px;padding:0!important;scroll-margin-top:130px}
+.ux-sec>details>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px}
+.ux-sec>details>summary::-webkit-details-marker{display:none}
+.ux-sec>details>summary h3{margin:0;font-size:17px}
+.ux-sec>details>summary .chev{transition:transform .2s;opacity:.6}
+.ux-sec>details[open]>summary .chev{transform:rotate(90deg)}
+.ux-sec>details>.ux-body{padding:0 20px 20px}
+.ux-sec .ux-cnt{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--line,#e4e7ec) 70%,transparent)}
+.ux-servs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.ux-serv{border:1px solid var(--line,#e4e7ec);border-radius:12px;padding:12px}
+.ux-scale{display:flex;gap:6px;flex-wrap:wrap}
+.ux-scale label{flex:1;min-width:64px;text-align:center;border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:8px 4px;cursor:pointer;font-size:12px}
+.ux-scale input{display:none}
+.ux-scale label:has(input:checked){border-color:var(--accent,#465fff);background:color-mix(in srgb,var(--accent,#465fff) 12%,transparent);font-weight:700}
+.ux-syncwarn{position:sticky;top:70px;z-index:6;margin-bottom:12px}
+.ux-chk{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line,#e4e7ec);font-size:14px}
+`;
+  document.head.appendChild(st);
+})();
+
+/* ---------- painel lateral + pilha de "Voltar" ---------- */
+const uxEhForm = html => /id="ff_|class="field|<form/.test(html);
+const _uxModal = modal, _uxClose = closeModal;
+function uxMoldura(html){
+  if (!UX.stack.length) return html;
+  return `<div class="ux-modal-top"><button type="button" class="ux-back" data-act="ux-voltar">${ico("back",16)} Voltar</button></div>` + html;
+}
+modal = function(html, wide){
+  const bg = $("#modalBg"), aberto = bg.classList.contains("show"), nx = UX.next || {}; UX.next = null;
+  if (aberto && UX.cur && UX.restorable && !nx.replace) UX.stack.push({html:UX.cur, wide:UX.wide, drawer:UX.drawer});
+  else if (!aberto || !nx.keepStack) { if (!nx.replace) UX.stack = []; }
+  UX.cur = html; UX.wide = !!wide; UX.restorable = !!nx.restorable;
+  UX.drawer = nx.drawer != null ? nx.drawer : uxEhForm(html);
+  _uxModal(uxMoldura(html), wide);
+  bg.classList.toggle("drawer", UX.drawer);
+  if (!aberto && !UX.hist){ try { history.pushState({nxModal:1}, ""); UX.hist = true; } catch(e){} }
+};
+function uxDrawer(html, wide){ UX.next = {restorable:true, drawer:true}; modal(html, wide); }
+function uxCabecalho(t, sub){ return `<div class="row between nowrap" style="gap:10px;align-items:flex-start"><div><h2>${t}</h2>${sub?`<p class="xs muted" style="margin-top:4px">${sub}</p>`:""}</div><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>`; }
+function uxFecharBase(){ UX.stack = []; UX.cur = ""; UX.restorable = false; _uxClose(); $("#modalBg").classList.remove("drawer"); }
+closeModal = function(){
+  const estava = $("#modalBg").classList.contains("show");
+  uxFecharBase();
+  if (estava && UX.hist){ UX.hist = false; try { history.replaceState({nxDead:1}, ""); } catch(e){} }
+};
+function uxFecharUsuario(){
+  if (UX.stack.length) return uxVoltar();
+  const h = UX.hist; uxFecharBase();
+  if (h){ UX.hist = false; UX.popIgnore = true; history.back(); }
+}
+function uxVoltar(){
+  const prev = UX.stack.pop(); if (!prev){ uxFecharUsuario(); return; }
+  UX.next = {restorable:true, drawer:prev.drawer, replace:true, keepStack:true};
+  modal(prev.html, prev.wide);
+}
+window.addEventListener("popstate", () => {
+  if (UX.popIgnore){ UX.popIgnore = false; return; }
+  const bg = $("#modalBg");
+  if (bg.classList.contains("show") && UX.hist){
+    UX.hist = false;
+    if (UX.stack.length){ uxVoltar(); try { history.pushState({nxModal:1}, ""); UX.hist = true; } catch(e){} }
+    else uxFecharBase();
+    return;
+  }
+  if (history.state && history.state.nxDead) history.back();
+});
+$("#modalBg").addEventListener("mousedown", e => { if (e.target.id==="modalBg"){ e.stopImmediatePropagation(); uxFecharUsuario(); } }, true);
+window.addEventListener("keydown", e => { if (e.key==="Escape" && $("#modalBg").classList.contains("show")){ e.stopImmediatePropagation(); uxFecharUsuario(); } }, true);
+
+/* ---------- navegação: menu por área + abas + voltar ---------- */
+const uxGrupos = () => menuVisivel().flatMap(([g,items]) => items.filter(it=>it.sub && it.sub.length));
+const _uxRenderNav = renderNav;
+renderNav = function(r){
+  if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return _uxRenderNav(r);
+  const orig = menuVisivel;
+  menuVisivel = () => orig().map(([g,items]) => [g, items.map(it => it.sub ? {n:it.n, i:it.i, r:it.sub[0][0], badge:it.badge} : it)]);
+  try { _uxRenderNav(r); } finally { menuVisivel = orig; }
+  const cur = curRoute(r);
+  uxGrupos().forEach(it => {
+    const a = document.querySelector(`#sidebar a[href="#${it.sub[0][0]}"]`); if (!a) return;
+    const on = it.sub.some(s=>s[0]===cur);
+    a.classList.toggle("menu-item-active", on); a.classList.toggle("menu-item-inactive", !on);
+    const sp = a.querySelector("span"); if (sp){ sp.classList.toggle("menu-item-icon-active", on); sp.classList.toggle("menu-item-icon-inactive", !on); }
+  });
+};
+UX.nav = [rota()];
+window.addEventListener("hashchange", () => { const r = rota(); if (UX.nav[UX.nav.length-1] !== r) UX.nav.push(r); if (UX.nav.length > 40) UX.nav.shift(); });
+const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", servico:"catalogo", diag:"diagnosticos", ciclo:"avaliacoes", aval:"avaliacoes", camp:"campanhas", res:"resultados", form:"biblioteca", trilha:"trilhas", respub:"resultados"};
+function uxPosRender(){
+  if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
+  const v = $("#view"); if (!v) return;
+  const r = rota(), b = r.split("-")[0], cur = curRoute(r);
+  // aviso de falha de gravação na nuvem
+  if (typeof SB!=="undefined" && SB.erro && /Falha ao gravar/.test(SB.erro)){
+    v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível gravar na base de dados.</b> A plataforma está tentando novamente — não feche esta página até a mensagem sumir. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
+  }
+  if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return;
+  // abas da área
+  const g = uxGrupos().find(it => it.sub.length > 1 && it.sub.some(s=>s[0]===cur));
+  if (g && r === cur){
+    v.insertAdjacentHTML("afterbegin", `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===cur?"on":""}">${esc(l)}</a>`).join("")}</nav>`);
+  }
+  // voltar em páginas de detalhe
+  if (r.includes("-") && UX_PAI[b]){
+    const col = v.querySelector(".ux-360 > div:last-child");
+    const alvo = col ? null : (v.querySelector(".crumbs") || v.querySelector(".page-head"));
+    const html = `<div class="ux-pageback"><button type="button" class="ux-back" data-act="ux-pg-voltar" data-p="${UX_PAI[b]}">${ico("back",16)} Voltar</button></div>`;
+    if (col) col.insertAdjacentHTML("afterbegin", html); else if (alvo) alvo.insertAdjacentHTML("beforebegin", html); else v.insertAdjacentHTML("afterbegin", html);
+  }
+}
+const _uxRender = render;
+render = function(keep){ _uxRender(keep); try { uxPosRender(); } catch(e){ console.error(e); } };
+
+/* ---------- utilidades ---------- */
+const uxServNome = id => { const s = S.servicos.find(x=>x.id===id||x.dbId===id||x.codigo===id); return s ? s.nome : (typeof servNome==="function" ? servNome(id) : id); };
+const uxBloq = () => !!(S.politicas && S.politicas.bloqSemContrato);
+const uxPubUrl = f => f && f.link && f.link.slug ? PUB_BASE + "#pub-" + f.link.slug : "";
+async function uxToken(){
+  if (typeof SB==="undefined" || !SB.client) return null;
+  const {data} = await SB.client.auth.getSession(); return data && data.session ? data.session.access_token : null;
+}
+const uxMeuEmail = () => (typeof SB!=="undefined" && SB.session && SB.session.user && SB.session.user.email || "").toLowerCase();
+const uxEhStaffReal = () => typeof SB!=="undefined" && SB.ctx && ["dono","consultor","analista"].includes(String(SB.ctx.perfil||"").toLowerCase());
+
+/* ---------- Cliente 360 em página única ---------- */
+const UX_SEC_ABERTA = {geral:1, servicos:1, contratos:1, diag:1, aval:1, projetos:1};
+function uxServicosCliente(id){
+  const cts = S.contratos.filter(x=>x.cliente===id);
+  const itens = []; cts.forEach(ct => (ct.servicos||[]).forEach(s => itens.push({s, ct, vig:contratoVigente(ct)})));
+  const vig = cts.some(contratoVigente);
+  const atividades = [
+    ...S.aplicacoes.filter(a=>a.cliente===id).map(a=>"Diagnóstico: "+formById(a.form).nome),
+    ...(S.campanhas||[]).filter(c=>c.cliente===id && c.status==="Ativa").map(c=>"Campanha: "+c.nome),
+    ...S.ciclos.filter(c=>c.cliente===id && c.status==="Em andamento").map(c=>"Avaliação: "+c.nome)];
+  const aviso = !vig && atividades.length ? `<div class="banner warn" style="margin-bottom:12px"><span><b>Atividades sem contrato vigente.</b> ${uxBloq()?"A política da consultoria bloqueia novas ativações.":"Seguem liberadas e ficam sinalizadas para regularização."} <span class="xs muted">${esc(atividades.slice(0,4).join(" · "))}${atividades.length>4?" …":""}</span></span></div>` : "";
+  const cards = itens.length ? `<div class="ux-servs">${itens.map(x=>`<div class="ux-serv"><div class="row between nowrap" style="gap:8px"><b class="small">${esc(uxServNome(x.s))}</b><span class="pill ${x.vig?"p-ok":"p-warn"}">${x.vig?"Vigente":"Fora de vigência"}</span></div><div class="xs muted" style="margin-top:6px">Contrato ${esc(x.ct.numero||"—")} · ${esc(x.ct.status)}${x.ct.fim?" · até "+fd(x.ct.fim):""}</div></div>`).join("")}</div>`
+    : `<p class="small muted">Nenhum serviço contratado. Os serviços escolhidos no contrato aparecem aqui automaticamente.</p>`;
+  return {html: aviso + cards + `<div class="row" style="margin-top:12px"><button class="btn sm primary" data-act="contrato-novo" data-c="${id}">${ico("plus")} Novo contrato</button></div>`, n: itens.length};
+}
+function uxRail(id){
+  const q = UX.railQ.toLowerCase();
+  const L = S.clientes.filter(c => !q || (c.fantasia+" "+(c.razao||"")).toLowerCase().includes(q));
+  return `<aside class="card ux-rail" aria-label="Clientes"><input type="search" id="uxRailQ" placeholder="Buscar cliente" value="${esc(UX.railQ)}" style="margin-bottom:8px" aria-label="Buscar cliente">
+   <a href="#clientes" style="font-weight:600">${ico("grid",16)} Visão da carteira</a>
+   ${L.map(c=>{ const h = saudeCliente(c); return `<a href="#cliente-${c.id}" class="${c.id===id?"on":""}"><span class="dot" style="background:${h.cor}"></span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.fantasia)}</span></a>`; }).join("") || '<p class="xs muted">Nenhum cliente.</p>'}</aside>`;
+}
+const _uxVCliente = vCliente;
+vCliente = function(id){
+  const c = CLI(id); if (!c) return _uxVCliente(id);
+  const MARK = "<!--NXTABS-->", tb = tabsBar, salvo = tab360; let lista = [], topo = "", secs = [];
+  tabsBar = (cur, list) => { lista = list; return MARK; };
+  try {
+    tab360 = "geral"; const g = _uxVCliente(id); const i = g.indexOf(MARK);
+    if (i < 0) return g;
+    topo = g.slice(0, i); const corpoGeral = g.slice(i + MARK.length);
+    for (const [k,l] of lista){
+      let body = corpoGeral;
+      if (k !== "geral"){ tab360 = k; const h = _uxVCliente(id); body = h.slice(h.indexOf(MARK) + MARK.length); }
+      if (k === "diag") body = body.replace(/data-act="aplicar-form"/g, 'data-act="ux-diag-ind"');
+      secs.push([k, l, body]);
+    }
+  } finally { tabsBar = tb; tab360 = salvo; }
+  const cnt = {contatos:S.contatos.filter(x=>x.cliente===id).length, estrutura:S.setores.filter(s=>s.cliente===id).length, pessoas:S.colaboradores.filter(p=>p.cliente===id).length,
+    contratos:S.contratos.filter(x=>x.cliente===id).length, projetos:S.projetos.filter(x=>x.cliente===id).length, diag:S.aplicacoes.filter(a=>a.cliente===id).length,
+    aval:S.ciclos.filter(x=>x.cliente===id).length, td:S.treinamentos.filter(t=>t.cliente===id).length + S.pdis.filter(p=>p.cliente===id).length};
+  const sv = uxServicosCliente(id);
+  secs.splice(1, 0, ["servicos", "Serviços contratados", sv.html]); cnt.servicos = sv.n;
+  // campanhas do cliente junto dos diagnósticos
+  const camps = (S.campanhas||[]).filter(x=>x.cliente===id);
+  if (camps.length){ const d = secs.find(s=>s[0]==="diag"); if (d) d[2] += `<h3 style="margin:18px 0 8px">Campanhas de coleta</h3><div class="grid g3">${camps.map(x=>{ const n = x.respostas.filter(r=>r.ok).length; return `<a class="card flat hov" href="#camp-${x.id}" style="text-decoration:none;color:inherit"><div class="row between">${campPill(x.status)}<span class="xs muted">${n}/${x.volume}</span></div><b class="small" style="display:block;margin-top:6px">${esc(x.nome)}</b><div class="xs muted">prazo ${fd(x.prazo)}</div></a>`; }).join("")}</div>`; }
+  const aberto = k => (UX.open[id+":"+k] != null ? UX.open[id+":"+k] : UX_SEC_ABERTA[k]);
+  const troca = `<select id="uxTrocaCli" style="width:auto;max-width:260px" aria-label="Trocar de cliente">${S.clientes.map(x=>`<option value="${x.id}" ${x.id===id?"selected":""}>${esc(x.fantasia)}</option>`).join("")}</select>`;
+  const nav = `<div class="ux-secnav" role="navigation" aria-label="Seções do cliente">${secs.map(([k,l])=>`<button type="button" data-act="ux-sec" data-v="${k}">${esc(l)}${cnt[k]?` · ${cnt[k]}`:""}</button>`).join("")}</div>`;
+  const corpo = secs.map(([k,l,body]) => `<section class="card ux-sec" id="uxsec-${k}"><details data-uxsec="${id}:${k}" ${aberto(k)?"open":""}><summary><span class="row nowrap" style="gap:10px"><span class="chev">${ico("arrow",16)}</span><h3>${esc(l)}</h3>${cnt[k]!=null?`<span class="ux-cnt">${cnt[k]}</span>`:""}</span></summary><div class="ux-body">${body}</div></details></section>`).join("");
+  return `<div class="ux-360">${uxRail(id)}<div style="min-width:0">${topo.replace('<div class="crumbs"', `<div class="row between" style="margin-bottom:8px;gap:10px"><div class="crumbs"`).replace("</div>", `</div>${troca}</div>`)}${nav}${corpo}</div></div>`;
+};
+document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.uxsec) UX.open[d.dataset.uxsec] = d.open ? 1 : 0; }, true);
+document.addEventListener("input", e => { if (e.target && e.target.id==="uxRailQ"){ UX.railQ = e.target.value; const pos = e.target.selectionStart; render(true); const n = $("#uxRailQ"); if (n){ n.focus(); try { n.setSelectionRange(pos,pos); } catch(_){} } } });
+document.addEventListener("change", e => { if (e.target && e.target.id==="uxTrocaCli") go("cliente-"+e.target.value); });
+
+/* ---------- carteira em visão geral ---------- */
+const _uxVClientes = vClientes;
+vClientes = function(){
+  const h = _uxVClientes();
+  const tog = `<div class="chips" style="margin-bottom:14px"><button class="chip ${UX.cliView==="tabela"?"on":""}" data-act="ux-cliview" data-v="tabela">Visão geral</button><button class="chip ${UX.cliView==="cards"?"on":""}" data-act="ux-cliview" data-v="cards">Cartões</button></div>`;
+  const i = h.indexOf('<div class="grid g3">'); if (i < 0) return h;
+  if (UX.cliView === "cards") return h.slice(0, i) + tog + h.slice(i);
+  const q = (typeof fCli!=="undefined" ? fCli : {q:"",st:"",seg:""});
+  const L = S.clientes.filter(c => (!q.q || (c.fantasia+c.razao+c.cnpj+c.cidade).toLowerCase().includes(q.q.toLowerCase())) && (!q.st||c.status===q.st) && (!q.seg||c.segmento===q.seg));
+  const ctsV = S.contratos.filter(contratoVigente);
+  const kp = `<div class="grid g4" style="margin-bottom:16px">${kpi("Clientes ativos", S.clientes.filter(c=>c.status==="Ativo").length, S.clientes.length+" na carteira","building")}${kpi("Contratos vigentes", ctsV.length, brlK(sum(ctsV,x=>x.valor))+" em carteira","file","g")}${kpi("Coletas ativas", (S.campanhas||[]).filter(c=>c.status==="Ativa").length + S.ciclos.filter(c=>c.status==="Em andamento").length, "campanhas e avaliações","pulse")}${kpi("Sem contrato vigente", S.clientes.filter(c=>c.status==="Ativo" && !S.contratos.some(x=>x.cliente===c.id&&contratoVigente(x))).length, "clientes ativos para regularizar","alert","warn")}</div>`;
+  const linhas = L.map(c => { const s = saudeCliente(c), cts = S.contratos.filter(x=>x.cliente===c.id), vig = cts.filter(contratoVigente), servs = [...new Set(cts.flatMap(x=>x.servicos||[]))];
+    const prox = vig.map(x=>x.fim).filter(Boolean).sort()[0];
+    return `<tr class="click" data-act="go" data-r="cliente-${c.id}"><td><span class="row nowrap">${monoCli(c)}<span><b>${esc(c.fantasia)}</b><div class="xs muted">${esc(c.segmento||"—")}</div></span></span></td>
+     <td><span class="row xs b nowrap" style="color:${s.cor}"><span class="sem" style="background:${s.cor};color:${s.cor}"></span>${s.s}</span></td>
+     <td class="r num">${vig.length}${cts.length>vig.length?` <span class="xs muted">/ ${cts.length}</span>`:""}</td>
+     <td class="small">${servs.slice(0,2).map(x=>`<span class="tag">${esc(uxServNome(x))}</span>`).join(" ")}${servs.length>2?` <span class="xs muted">+${servs.length-2}</span>`:""}${servs.length?"":'<span class="xs muted">—</span>'}</td>
+     <td class="r num">${S.aplicacoes.filter(a=>a.cliente===c.id).length}</td>
+     <td class="r num">${(S.campanhas||[]).filter(x=>x.cliente===c.id&&x.status==="Ativa").length + S.ciclos.filter(x=>x.cliente===c.id&&x.status==="Em andamento").length}</td>
+     <td>${prox?fd(prox):(vig.length?"—":'<span class="pill p-warn">Sem contrato</span>')}</td><td>${ico("arrow")}</td></tr>`; });
+  return h.slice(0, i) + tog + kp + tbl(["Cliente","Saúde",">Contratos","Serviços",">Diagnósticos",">Coletas ativas","Próx. vencimento",""], linhas, {empty:"Nenhum cliente encontrado. Clique em <b>+ Novo cliente</b> para cadastrar o primeiro."});
+};
+ROUTES.clientes = vClientes;
+
+/* ---------- contrato sinaliza (não bloqueia) ---------- */
+const UX_TXT_BLOQ = [
+  ["Novos ciclos ficam bloqueados (RN-10, R-C5).", "Novos ciclos continuam liberados e ficam sinalizados para regularização."],
+  ["Novos ciclos e avaliações estão bloqueados (RN-10).", "Novos ciclos e avaliações seguem liberados, sinalizados para regularização."],
+  ["Contrato vencido bloqueia novas campanhas (RN-10).", "Campanhas de clientes sem contrato vigente ficam sinalizadas."]];
+const uxSemBloq = h => uxBloq() ? h : UX_TXT_BLOQ.reduce((a,[x,y]) => a.split(x).join(y), h);
+["vCiclo","vContrato"].forEach(n => { const f = window[n]; if (typeof f === "function") window[n] = function(){ return uxSemBloq(f.apply(this, arguments)); }; });
+{ const f = ROUTES.campanhas; ROUTES.campanhas = function(){ return uxSemBloq(f.apply(this, arguments)); }; }
+HANDLERS["camp-st"] = el => { const c = CAMP(el.dataset.id), v = el.dataset.v, f = formById(c.form);
+  if (v==="Ativa"){
+    if (!isPub(f) && !(f.versoes||[]).some(x=>x.v===c.versao)){ toast("Instrumento não publicado"); return; }
+    if (c.cliente && !temContrato(c.cliente) && S.contratos.length){
+      if (uxBloq()){ logX("Bloqueou ativação de campanha (RN-10)","Campanha",c.nome); save(); toast("Cliente sem contrato vigente: ativação bloqueada pela política da consultoria"); render(true); return; }
+      logX("Ativou campanha sem contrato vigente (sinalizado)","Campanha",c.nome); toast("Atenção: cliente sem contrato vigente — campanha ativada e sinalizada");
+    }
+  }
+  const a = c.status; c.status = v; logX("Alterou status de campanha","Campanha",c.nome,a,v); if (typeof DB!=="undefined"&&DB.upsertCampaign) DB.upsertCampaign(c); save(); render(true); toast("Campanha: "+v); };
+
+/* ---------- campanha sem cliente (modelo anual / todos) ---------- */
+HANDLERS["camp-nova"] = () => { const pubs = FORMS_NATIVOS.filter(isPub).concat(S.formularios.filter(isPub)); if (!pubs.length){ toast("Publique um instrumento antes"); return; }
+  openForm("Nova campanha",[{k:"nome",l:"Nome da campanha",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",blank:false,o:[["","Sem cliente — campanha geral / anual"]].concat(CLI_OPTS()),help:"Deixe sem cliente para campanhas anuais aplicadas a vários clientes."},{k:"form",l:"Instrumento publicado",t:"select",o:pubs.map(f=>[f.id,f.nome+" · v"+f.versao]),req:1},{k:"acesso",l:"Modo de acesso",t:"select",o:["Link público","Lista específica","QR Code / quiosque","Grupo"],blank:false},{k:"publico",l:"Público",ph:"Ex.: todos os colaboradores ativos"},{k:"setores",l:"Unidades / departamentos (separados por vírgula)",full:1},{k:"volume",l:"Volume esperado",t:"number",req:1},{k:"prazo",l:"Prazo",t:"date",req:1},{k:"k",l:"Limiar de anonimato (k)",t:"number"},{k:"lembretes",l:"Lembretes automáticos",t:"check"}],
+   {cliente:S.clienteSel||"",acesso:"Link público",volume:50,prazo:addD(15),k:S.politicas.k,lembretes:true,setores:""},v=>{ const f = formById(v.form);
+     const c = {...v,id:uid("cp"),versao:f.versao,setores:String(v.setores||"").split(",").map(s=>s.trim()).filter(Boolean),k:Math.max(3,+v.k||S.politicas.k),volume:+v.volume,status:"Rascunho",criada:iso(HOJE),respostas:[]};
+     S.campanhas.push(c); logX("Criou campanha","Campanha",c.nome,"","Rascunho · "+f.nome+" v"+f.versao+(c.cliente?"":" · sem cliente")); if (typeof DB!=="undefined"&&DB.upsertCampaign) DB.upsertCampaign(c); setTimeout(()=>go("camp-"+c.id),50); }, {wide:true}); };
+
+/* ---------- política opcional de bloqueio ---------- */
+if (ROUTES.governanca){ const f = ROUTES.governanca; ROUTES.governanca = function(){ const h = f.apply(this, arguments), ed = can("acessos");
+  const item = `<label class="card flat row nowrap hov" style="gap:14px;cursor:${ed?"pointer":"default"};align-items:flex-start"><input type="checkbox" data-pol="bloqSemContrato" ${uxBloq()?"checked":""} ${ed?"":"disabled"} style="margin-top:3px"><div><b class="small">Bloquear atividades de clientes sem contrato vigente</b><div class="xs muted">Desligado (recomendado): campanhas, ciclos e diagnósticos seguem liberados e ficam sinalizados. Ligado: a ativação é bloqueada (RN-10).</div></div></label>`;
+  const i = h.indexOf('data-pol="marcaDagua"'); if (i < 0) return h; const j = h.lastIndexOf("<label", i); return h.slice(0, j) + item + h.slice(j); }; }
+
+/* ---------- indicadores do diagnóstico (em vez de abrir o questionário) ---------- */
+function uxDiagIndicadores(fid, cid){
+  const f = formById(fid); if (!f){ toast("Instrumento não encontrado"); return; }
+  const apps = S.aplicacoes.filter(a=>a.form===fid && a.cliente===cid).sort((a,b)=>b.data.localeCompare(a.data));
+  const camps = (S.campanhas||[]).filter(c=>c.form===fid && (c.cliente===cid || !c.cliente));
+  const acoes = `<div class="row" style="margin-top:16px;gap:8px"><button class="btn primary" data-act="ux-convite" data-f="${fid}" data-c="${cid}">${ico("send")} Enviar para responder</button><button class="btn" data-act="aplicar-form" data-f="${fid}" data-c="${cid}">${ico("play")} Preencher agora</button></div>`;
+  let corpo;
+  if (!apps.length){
+    corpo = `<div class="empty" style="margin-top:12px">Este diagnóstico ainda não foi respondido para ${esc(cliNome(cid))}.<br><span class="xs muted">Envie o link por e-mail ou WhatsApp, ou preencha agora em reunião com o cliente.</span></div>`;
+  } else {
+    const a = apps[0], r = apurar(f, a.resp), ant = apps[1] ? apurar(f, apps[1].resp) : null;
+    const delta = ant ? r.pctGeral - ant.pctGeral : null;
+    const dims = Object.entries(r.por).sort((x,y)=>x[1]-y[1]);
+    corpo = `<div class="grid g2" style="margin:14px 0">${kpi("Índice geral", pct(r.pctGeral), delta==null?`aplicado em ${fd(a.data)}`:`${delta>=0?"▲":"▼"} ${pct(Math.abs(delta))} vs. ${fd(apps[1].data)}`, "chart", r.geral<2.6?"crit":r.geral<3.4?"warn":"ok")}${kpi("Nível de maturidade", nivelMat(r.geral), `${apps.length} aplicação(ões)`, "target")}</div>
+     <div class="card flat"><h3 style="margin-bottom:8px">Por dimensão</h3>${dims.map(([d,v])=>`<div style="padding:6px 0"><div class="row between small"><span>${esc(d)}</span><b class="num">${v.toFixed(1)}</b></div><div class="bar" style="margin-top:4px"><i style="width:${Math.max(4,(v-1)/4*100)}%;background:${v<2.6?"var(--crit)":v<3.4?"var(--warn)":"var(--ok)"}"></i></div></div>`).join("")}</div>
+     ${r.gaps.length?`<div class="card flat" style="margin-top:12px"><h3 style="margin-bottom:6px">Principais lacunas</h3>${r.gaps.slice(0,4).map(g=>`<div class="small" style="padding:4px 0;border-top:1px solid var(--line)">${esc(g.q.t||g.q.texto||"")} <span class="xs muted">· ${esc(g.d)} · ${g.sc.toFixed(1)}</span></div>`).join("")}</div>`:""}
+     <div class="row" style="margin-top:12px"><button class="btn sm" data-act="ux-go" data-r="diag-${a.id}">${ico("doc")} Relatório completo</button></div>`;
+  }
+  const lk = f.link && f.link.slug ? `<div class="xs muted" style="margin-top:10px">${ico("link",13)} Link público ativo · ${f.link.n||0} resposta(s) recebida(s)</div>` : "";
+  const cp = camps.length ? `<div style="margin-top:14px"><h3 style="margin-bottom:6px">Campanhas deste diagnóstico</h3>${camps.map(c=>`<div class="row between small" style="padding:6px 0;border-top:1px solid var(--line)"><a href="#camp-${c.id}" data-act="ux-go" data-r="camp-${c.id}">${esc(c.nome)}</a><span>${campPill(c.status)} <span class="xs muted">${c.respostas.filter(x=>x.ok).length}/${c.volume}</span></span></div>`).join("")}</div>` : "";
+  uxDrawer(uxCabecalho(esc(f.nome), esc(cliNome(cid))) + corpo + lk + cp + acoes, true);
+}
+
+/* ---------- enviar convites: link, QR, WhatsApp e e-mail (pessoa ou setor) ---------- */
+async function uxConvite(o){
+  const c = o.camp ? CAMP(o.camp) : null, cy = o.cy ? S.ciclos.find(x=>x.id===o.cy) : null;
+  const f = c ? formById(c.form) : o.f ? formById(o.f) : null;
+  const cid = c ? c.cliente : cy ? cy.cliente : o.c || "";
+  const titulo = cy ? cy.nome : c ? c.nome : f ? f.nome : "Pesquisa";
+  let url = "";
+  if (cy) url = PUB_BASE + "#minhas";
+  else if (f){
+    url = uxPubUrl(f);
+    if (!url && typeof linkGerar === "function"){ try { await linkGerar(f); url = uxPubUrl(f); } catch(e){ toast("Não foi possível gerar o link público: "+(e.message||e)); } }
+  }
+  const pes = S.colaboradores.filter(p=>(!cid || p.cliente===cid) && p.status!=="Inativo" && p.email);
+  const setores = S.setores.filter(s=>!cid || s.cliente===cid);
+  const prazo = cy ? cy.prazo : c ? c.prazo : "";
+  const msgPadrao = cy
+    ? `Olá! Você foi convidado(a) para o ciclo de avaliação "${titulo}". Acesse a plataforma com o seu e-mail, abra "Minhas pesquisas" e responda.${prazo?` Prazo: ${fd(prazo)}.`:""}`
+    : `Olá! Sua opinião é muito importante. Responda a pesquisa "${titulo}" pelo link abaixo — leva poucos minutos.${prazo?` Prazo: ${fd(prazo)}.`:""}`;
+  const qr = url && typeof qrDataUrl === "function" ? qrDataUrl(url, 4) : "";
+  UX.conv = {url, titulo, prazo:prazo?fd(prazo):"", ref:(c?"camp:"+c.id:cy?"ciclo:"+cy.id:f?"form:"+f.id:""), cid, cy:cy?cy.id:""};
+  const html = uxCabecalho("Enviar convites", esc(titulo)+(cid?" · "+esc(cliNome(cid)):""))
+   + (url ? `<div class="card flat" style="margin-top:12px"><div class="row nowrap" style="gap:14px;align-items:center">${qr?`<img src="${qr}" alt="QR Code" width="96" height="96" style="border-radius:8px;border:1px solid var(--line);background:#fff;padding:4px;image-rendering:pixelated">`:""}<div style="min-width:0"><div class="xs muted">Link para responder</div><div class="small b" style="word-break:break-all">${esc(url)}</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="copy-txt" data-v="${esc(url)}">${ico("copy")} Copiar</button><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">${ico("link")} Abrir</a></div></div></div></div>`
+          : `<div class="banner warn" style="margin-top:12px"><span>Publique o instrumento para gerar o link de resposta.</span></div>`)
+   + `<div class="field" style="margin-top:14px"><label for="uxMsg">Mensagem</label><textarea id="uxMsg" style="min-height:90px">${esc(msgPadrao)}</textarea></div>`
+   + `<div class="card flat" style="margin-top:12px"><h3>${ico("whats")} WhatsApp</h3><p class="xs muted" style="margin:4px 0 10px">Abre o WhatsApp com a mensagem e o link prontos. Escolha um contato ou grupo.</p><button class="btn sm primary" data-act="ux-wa" ${url?"":"disabled"}>${ico("whats")} Compartilhar no WhatsApp</button></div>`
+   + `<div class="card flat" style="margin-top:12px"><h3>${ico("send")} E-mail</h3>
+      <p class="xs muted" style="margin:4px 0 8px">Marque as pessoas ou informe e-mails de setor (ex.: rh@cliente.com). E-mails de setor recebem orientação para repassar o link a toda a equipe.</p>
+      ${pes.length?`<div class="row between" style="margin-top:6px"><b class="small">Pessoas (${pes.length})</b><label class="row small" style="gap:6px"><input type="checkbox" data-act="ux-todos"> Selecionar todos</label></div><div style="max-height:220px;overflow:auto;margin-top:4px">${pes.map(p=>`<label class="ux-chk"><input type="checkbox" class="ux-pes" value="${esc(p.email)}" data-n="${esc(p.nome)}"><span style="flex:1">${esc(p.nome)}</span><span class="xs muted">${esc(p.email)}</span></label>`).join("")}</div>`:`<p class="small muted">Nenhum colaborador com e-mail cadastrado${cid?" para este cliente":""}.</p>`}
+      ${setores.length?`<b class="small" style="display:block;margin-top:12px">E-mails de setor</b>${setores.map(s=>`<div class="row nowrap" style="gap:8px;margin-top:6px"><span class="small" style="width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.nome)}</span><input type="email" class="ux-set" data-id="${s.id}" data-n="${esc(s.nome)}" value="${esc(s.email||"")}" placeholder="email@do-setor"></div>`).join("")}`:""}
+      <div class="field" style="margin-top:12px"><label for="uxExtra">Outros e-mails (um por linha; opcional "Setor; email")</label><textarea id="uxExtra" placeholder="financeiro@cliente.com&#10;Operação; operacao@cliente.com" style="min-height:64px"></textarea></div>
+      <div class="row between" style="margin-top:10px"><span class="xs muted" id="uxEnvInfo"></span><button class="btn primary" data-act="ux-email" ${url?"":"disabled"}>${ico("send")} Enviar e-mails</button></div></div>`;
+  uxDrawer(html, true);
+}
+async function uxEnviarEmails(btn){
+  const C = UX.conv; if (!C || !C.url) return;
+  const dest = [];
+  document.querySelectorAll(".ux-pes:checked").forEach(i => dest.push({email:i.value, nome:i.dataset.n}));
+  document.querySelectorAll(".ux-set").forEach(i => { const e = i.value.trim(); const s = S.setores.find(x=>x.id===i.dataset.id); if (s && s.email !== e){ s.email = e; } if (e) dest.push({email:e, setor:i.dataset.n}); });
+  ($("#uxExtra").value||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).forEach(l => { const p = l.split(/[;,]/).map(x=>x.trim()); const e = p.find(x=>x.includes("@")); if (e) dest.push({email:e, setor:p.length>1 ? p.find(x=>!x.includes("@")) : ""}); });
+  const ok = dest.filter(d => typeof isValidEmail==="function" ? isValidEmail(d.email) : /\S+@\S+\.\S+/.test(d.email));
+  if (!ok.length){ toast("Selecione pessoas ou informe pelo menos um e-mail"); return; }
+  save();
+  const tok = await uxToken();
+  if (!tok){ toast("Entre com sua conta para enviar e-mails"); return; }
+  btn.disabled = true; const info = $("#uxEnvInfo"); if (info) info.textContent = `Enviando ${ok.length} convite(s)…`;
+  try {
+    const r = await fetch(SB_URL + "/functions/v1/nx-invite", {method:"POST", headers:{"Content-Type":"application/json", apikey:SB_KEY, Authorization:"Bearer "+tok},
+      body:JSON.stringify({destinos:ok, link:C.url, titulo:C.titulo, mensagem:($("#uxMsg").value||""), prazo:C.prazo, remetente:S.tenant.nome||"", referencia:C.ref})});
+    let j = {}; try { j = await r.json(); } catch(_){}
+    if (!r.ok || j.error) throw new Error(j.error || ("Erro "+r.status));
+    (S.convites = S.convites||[]).unshift({data:new Date().toISOString(), ref:C.ref, n:j.enviados, erros:j.erros});
+    logA("Enviou convites por e-mail", C.titulo, `${j.enviados} enviado(s)${j.erros?`, ${j.erros} com erro`:""}`); save();
+    toast(j.erros ? `${j.enviados} enviado(s), ${j.erros} com erro` : `${j.enviados} convite(s) enviado(s) por e-mail`);
+    if (info) info.textContent = `Último envio: ${j.enviados} enviado(s)${j.erros?`, ${j.erros} com erro`:""}.`;
+  } catch(e){
+    toast("Não foi possível enviar: "+(e.message||e)); if (info) info.textContent = "Falha no envio. Use o link ou o WhatsApp enquanto isso.";
+  } finally { btn.disabled = false; }
+}
+
+/* ---------- respondente: minhas pesquisas reais ---------- */
+function uxEu(){
+  const em = uxMeuEmail();
+  if (UX.prevPes) return PES(UX.prevPes) || null;
+  return em ? S.colaboradores.find(p => (p.email||"").toLowerCase() === em) || null : null;
+}
+function vMinhasUX(){
+  const preview = uxEhStaffReal() || !(typeof SB!=="undefined" && SB.ok);
+  const eu = uxEu();
+  const sel = preview ? `<div class="banner info" style="margin-bottom:14px"><span><b>Pré-visualização do respondente.</b> Escolha uma pessoa para ver exatamente o que ela recebe: <select id="uxPrevPes" style="width:auto;max-width:280px;margin-left:6px"><option value="">Selecione</option>${S.colaboradores.filter(p=>p.status!=="Inativo").map(p=>`<option value="${p.id}" ${UX.prevPes===p.id?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select></span></div>` : "";
+  const cab = head("Respondente","Minhas pesquisas", eu ? `Olá, ${esc(eu.nome.split(" ")[0])}! Aqui estão as pesquisas e avaliações abertas para você.` : "Pesquisas e avaliações abertas para você.", "");
+  if (!eu) return cab + sel + `<div class="empty">${preview ? "Selecione uma pessoa acima para visualizar." : "Seu e-mail ainda não está vinculado a um colaborador. Peça à consultoria para cadastrar o seu e-mail."}</div>`;
+  const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!c.cliente || c.cliente===eu.cliente));
+  const itens = [];
+  C.forEach(c => { const f = formById(c.form), d = (S.rascCamp||{})[c.id]; const url = f && f.link && f.link.slug ? "#pub-"+f.link.slug : "#r-"+c.id;
+    itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Pesquisa"}</span><h3>${esc(c.nome)}</h3><p class="xs muted">${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p><a class="btn primary" href="${url}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder"} ${ico("arrow")}</a></div>`); });
+  S.ciclos.filter(cy => cy.status==="Em andamento" && cy.cliente===eu.cliente).forEach(cy => {
+    if (cy.participantes.includes(eu.id) && cy.pesos.auto > 0){ const feito = !!(cy.av[eu.id] && cy.av[eu.id].auto);
+      itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-acc"}">${feito?"Enviada":"Autoavaliação"}</span><h3>${esc(cy.nome)}</h3><p class="xs muted">Sua autoavaliação · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${eu.id}" data-m="auto" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Responder"} ${ico("arrow")}</button></div>`); }
+    cy.participantes.map(PES).filter(p => p && p.gestor === eu.id).forEach(p => { const feito = !!(cy.av[p.id] && cy.av[p.id].gestor);
+      itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-warn"}">${feito?"Enviada":"Avaliar liderado"}</span><h3>${esc(p.nome)}</h3><p class="xs muted">${esc(cy.nome)} · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${p.id}" data-m="gestor" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Avaliar"} ${ico("arrow")}</button></div>`); });
+  });
+  return cab + sel + (itens.length ? `<div class="grid g3">${itens.join("")}</div>` : `<div class="empty">Nenhuma pesquisa ou avaliação aberta para você no momento.</div>`);
+}
+ROUTES.minhas = vMinhasUX;
+document.addEventListener("change", e => { if (e.target && e.target.id==="uxPrevPes"){ UX.prevPes = e.target.value; render(true); } });
+
+/* ---------- formulário de avaliação (autoavaliação / gestor) ---------- */
+function uxAvalForm(cyId, pid, m){
+  const cy = S.ciclos.find(x=>x.id===cyId), p = PES(pid); if (!cy || !p) return;
+  const atual = (cy.av[pid] && cy.av[pid][m]) || {};
+  const html = uxCabecalho(m==="auto" ? "Autoavaliação" : "Avaliação de "+esc(p.nome), esc(cy.nome)+" · escala de 1 (muito abaixo) a 5 (referência)")
+   + `<div class="stack" style="gap:14px;margin-top:12px">${SINAPSE.map(d=>`<div class="card flat"><b class="small">${esc(d.nome)}</b><div class="xs muted" style="margin:4px 0 8px">${esc((d.comp||[]).slice(0,3).join(" · "))}</div><div class="ux-scale" role="radiogroup" aria-label="${esc(d.nome)}">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="uxd_${d.id}" value="${n}" ${atual[d.id]===n?"checked":""}><span class="b">${n}</span><br><span class="xs">${esc(ESCALA_SINAPSE[n])}</span></label>`).join("")}</div></div>`).join("")}
+      <div class="field"><label for="uxAvCom">Comentário (opcional)</label><textarea id="uxAvCom"></textarea></div></div>
+     <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="ux-aval-salvar" data-cy="${cyId}" data-p="${pid}" data-m="${m}">${ico("check")} Enviar avaliação</button></div>`;
+  uxDrawer(html, true);
+}
+function uxAvalSalvar(el){
+  const cy = S.ciclos.find(x=>x.id===el.dataset.cy), pid = el.dataset.p, m = el.dataset.m; if (!cy) return;
+  const notas = {}; for (const d of SINAPSE){ const i = document.querySelector(`input[name="uxd_${d.id}"]:checked`); if (!i){ toast("Responda: "+d.nome); return; } notas[d.id] = +i.value; }
+  cy.av[pid] = cy.av[pid] || {gestor:null,auto:null,calib:null,liberado:false,potencial:2,comentarios:[]};
+  cy.av[pid][m] = notas;
+  const com = ($("#uxAvCom")||{}).value; if (com && com.trim()) (cy.av[pid].comentarios = cy.av[pid].comentarios||[]).push({m, txt:com.trim(), data:iso(HOJE)});
+  logA(m==="auto"?"Enviou autoavaliação":"Enviou avaliação do gestor", pesNome(pid)+" · "+cy.nome);
+  if (!can("editar") && typeof SB!=="undefined" && SB.ok){
+    el.disabled = true;
+    SB.client.rpc("nx_submit_cycle_eval", {p_cycle:cy.id, p_person:pid, p_modo:m, p_notas:notas, p_comentario:com||null}).then(({error}) => {
+      if (error){ el.disabled = false; toast("Não foi possível enviar: "+error.message); return; }
+      persistLocal(); closeModal(); render(true); toast("Avaliação enviada");
+    });
+    return;
+  }
+  closeModal(); save(); render(true); toast("Avaliação enviada");
+}
+{ const f = window.vCiclo; window.vCiclo = function(id){ const h = f.apply(this, arguments), cy = S.ciclos.find(x=>x.id===id); if (!cy) return h;
+  const bt = `<button class="btn" data-act="ux-convite" data-cy="${id}">${ico("send")} Enviar convites</button><button class="btn" data-act="ux-aval-escolher" data-cy="${id}">${ico("edit")} Registrar avaliação</button>`;
+  return h.replace('<a class="btn" href="#ninebox">', bt + '<a class="btn" href="#ninebox">'); }; }
+function uxAvalEscolher(cyId){
+  const cy = S.ciclos.find(x=>x.id===cyId); if (!cy) return;
+  const linhas = cy.participantes.map(PES).filter(Boolean).map(p => { const a = cy.av[p.id]||{};
+    return `<tr><td><b class="small">${esc(p.nome)}</b><div class="xs muted">${esc(p.cargo||"")}</div></td><td>${a.auto?'<span class="pill p-ok">Recebida</span>':`<button class="btn sm" data-act="ux-aval" data-cy="${cy.id}" data-p="${p.id}" data-m="auto">Registrar</button>`}</td><td>${a.gestor?'<span class="pill p-ok">Recebida</span>':`<button class="btn sm primary" data-act="ux-aval" data-cy="${cy.id}" data-p="${p.id}" data-m="gestor">Registrar</button>`}</td></tr>`; });
+  uxDrawer(uxCabecalho("Registrar avaliação", esc(cy.nome)+" · use em reunião ou quando a pessoa não tiver acesso à plataforma") + `<div style="margin-top:12px">${tbl(["Pessoa","Autoavaliação","Gestor"], linhas, {empty:"Sem participantes."})}</div>`, true);
+}
+
+/* ---------- 9 Box a partir da avaliação + calibragem ---------- */
+HANDLERS.calibrar = el => { const cy = S.ciclos.find(x=>x.id===el.dataset.c), pid = el.dataset.id, r = idsPessoa(cy, pid); if (!r){ toast("A avaliação do gestor ainda não foi recebida"); return; }
+  const a = cy.av[pid];
+  openForm("Calibrar — "+pesNome(pid),[{k:"nota",l:"Nota de desempenho calibrada (1-5)",t:"number",req:1},{k:"pot",l:"Potencial (comitê)",t:"select",blank:false,o:[["3","Alto"],["2","Médio"],["1","Baixo"]]},{k:"just",l:"Justificativa",t:"textarea",req:1}],{nota:+(a.calib?a.calib.nota:r.ids).toFixed(1), pot:String(a.potencial||2)},v=>{
+    if (v.nota<1||v.nota>5){ toast("Nota entre 1 e 5"); return false; }
+    a.calib = {nota:v.nota, just:v.just, autor:S.tenant.consultor, data:iso(HOJE), original:+r.ids.toFixed(2)};
+    a.potencial = +v.pot || 2;
+    const antes = S.ninebox.length; S.ninebox = S.ninebox.filter(n => !(n.ciclo===cy.id && n.colab===pid));
+    logA("Calibrou nota e potencial", pesNome(pid), v.just + (antes!==S.ninebox.length?" · posição manual do 9 Box substituída pela calibragem":""));
+    toast("Calibragem salva — 9 Box atualizado");
+  },{intro:`IDS original ${f1(r.ids)}. A posição no 9 Box é recalculada automaticamente (desempenho calibrado × potencial). As respostas originais não são alteradas (RN-06).`}); };
+if (ROUTES.ninebox){ const f = ROUTES.ninebox; ROUTES.ninebox = function(){ const h = f.apply(this, arguments);
+  return h.replace('<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)" id="nbGrid">', `<div class="banner info" style="margin-bottom:12px"><span><b>Montado automaticamente</b> a partir do resultado da avaliação (IDS) e atualizado a cada calibragem — o potencial é definido no comitê, na própria calibragem.</span></div><div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)" id="nbGrid">`); }; }
+
+/* ---------- ações ---------- */
+Object.assign(HANDLERS, {
+  close: () => uxFecharUsuario(),
+  "ux-voltar": () => uxVoltar(),
+  "ux-pg-voltar": el => { const anterior = UX.nav.length > 1 ? UX.nav[UX.nav.length-2] : null; if (anterior){ UX.nav.pop(); UX.nav.pop(); history.back(); } else go(el.dataset.p); },
+  "ux-sec": el => { const s = $("#uxsec-"+el.dataset.v); if (!s) return; const d = s.querySelector("details"); if (d && !d.open) d.open = true; s.scrollIntoView({behavior:"smooth", block:"start"}); },
+  "ux-cliview": el => { UX.cliView = el.dataset.v; render(true); },
+  "ux-diag-ind": el => uxDiagIndicadores(el.dataset.f, el.dataset.c || S.clienteSel),
+  "ux-convite": el => uxConvite({camp:el.dataset.camp, f:el.dataset.f, c:el.dataset.c, cy:el.dataset.cy}),
+  "camp-tokens": el => uxConvite({camp:el.dataset.id}),
+  "ux-wa": () => { const C = UX.conv; if (!C) return; window.open("https://wa.me/?text="+encodeURIComponent(($("#uxMsg").value||"")+"\n"+C.url), "_blank", "noopener"); logA("Compartilhou convite via WhatsApp", C.titulo); save(); },
+  "ux-email": el => uxEnviarEmails(el),
+  "ux-todos": el => document.querySelectorAll(".ux-pes").forEach(i => i.checked = el.checked),
+  "ux-aval": el => uxAvalForm(el.dataset.cy, el.dataset.p, el.dataset.m),
+  "ux-aval-salvar": el => uxAvalSalvar(el),
+  "ux-aval-escolher": el => uxAvalEscolher(el.dataset.cy),
+  "ux-go": el => { closeModal(); go(el.dataset.r); }
+});
+/* ================= ORIENTAÇÃO DE CADA PÁGINA + "ME AJUDE" CONTEXTUAL =================
+   Cada página mostra no topo um card (amarelo claro, borda tracejada) explicando o que é,
+   como funciona e qual o objetivo. O usuário fecha no X e a preferência é gravada na base
+   de dados (preferências do usuário). O "Me ajude" sempre mostra a orientação da página aberta.
+*/
+const GUIAS = {
+  painel:{t:"Visão geral", o:"O resumo da consultoria: receita, contratos, projetos, alertas e próximos passos.", c:"Os números são calculados a partir dos cadastros. Clique em qualquer indicador ou alerta para abrir o detalhe.", obj:"Saber em poucos segundos o que precisa da sua atenção hoje."},
+  dashdiag:{t:"Painel de diagnósticos", o:"Visão consolidada dos diagnósticos, campanhas e da conformidade dos clientes.", c:"Filtre pelo cliente no topo da tela. Cada bloco leva à campanha, ao resultado ou ao plano de ação correspondente.", obj:"Acompanhar a adesão às pesquisas e os riscos que pedem ação."},
+  analytics:{t:"Indicadores", o:"Indicadores de negócio e de pessoas, com comparação entre clientes (benchmark).", c:"Escolha o período e o cliente; os gráficos se atualizam com os dados gravados na base.", obj:"Medir resultados e apoiar decisões com dados."},
+  clientes:{t:"Carteira de clientes", o:"A lista de todas as empresas atendidas, com saúde da conta, contratos, serviços e coletas ativas.", c:"Use “Visão geral” para comparar todos os clientes numa tabela ou “Cartões” para navegar. Clique em um cliente para abrir a página completa dele.", obj:"Ter a carteira inteira numa tela e identificar quem precisa de atenção."},
+  cliente:{t:"Cliente (visão 360°)", o:"Tudo sobre um cliente numa única página: dados, serviços contratados, pessoas, contratos, projetos, diagnósticos, avaliações e histórico.", c:"Use os atalhos do topo para ir direto a uma seção; abra ou feche as seções clicando no título. A lista à esquerda troca de cliente.", obj:"Atender o cliente sem precisar navegar por várias telas."},
+  crm:{t:"CRM e funil", o:"As oportunidades comerciais organizadas por etapa do funil.", c:"Crie oportunidades, arraste entre as etapas e registre interações. Ao ganhar, gere a proposta e o contrato.", obj:"Prever receita e não perder nenhuma negociação."},
+  catalogo:{t:"Serviços da consultoria", o:"O catálogo de serviços que a consultoria vende, com preço, escopo e entregáveis.", c:"Cadastre cada serviço uma vez; ele passa a ser usado em propostas, contratos e projetos.", obj:"Padronizar a oferta e a precificação."},
+  servico:{t:"Serviço", o:"O detalhe de um serviço do catálogo: escopo, etapas, preço e entregáveis.", c:"Edite as informações e as etapas; contratos e projetos novos usam esta versão.", obj:"Garantir que o serviço seja entregue sempre do mesmo jeito."},
+  contratos:{t:"Contratos", o:"Todos os contratos da consultoria, com vigência, valores e serviços contratados.", c:"Crie o contrato escolhendo cliente e serviços. Contratos a vencer aparecem em destaque. Atividades de clientes sem contrato são sinalizadas.", obj:"Controlar o que foi vendido e o que está vigente."},
+  contrato:{t:"Contrato", o:"O detalhe de um contrato: serviços, parcelas, horas, assinaturas e aditivos.", c:"Registre parcelas, aditivos e assinaturas. Os serviços daqui aparecem no perfil do cliente.", obj:"Ter o histórico completo e auditável do contrato."},
+  financeiro:{t:"Financeiro", o:"Receitas, parcelas a receber e indicadores financeiros da consultoria.", c:"As parcelas vêm dos contratos; marque como pagas ao receber.", obj:"Acompanhar o caixa e a inadimplência."},
+  projetos:{t:"Projetos", o:"Os projetos em andamento organizados por fase, num quadro kanban.", c:"Crie um projeto ligado a um cliente e contrato. Arraste os cartões para mudar a fase; abra o projeto para tarefas, atas, horas e entregáveis.", obj:"Garantir prazo e qualidade na entrega de cada projeto."},
+  projeto:{t:"Projeto", o:"O detalhe de um projeto: tarefas, atas, horas, riscos e entregáveis.", c:"Atualize o avanço, registre reuniões e entregáveis para aprovação do cliente.", obj:"Conduzir a entrega com transparência para o cliente."},
+  agenda:{t:"Agenda e horas", o:"Os compromissos da consultoria e o apontamento de horas por projeto.", c:"Cadastre eventos e aponte horas; as horas consomem o banco do contrato.", obj:"Controlar o tempo investido e a rentabilidade."},
+  biblioteca:{t:"Novo diagnóstico", o:"A biblioteca de questionários (diagnósticos) da consultoria.", c:"Crie do zero, use um modelo, importe um arquivo ou use o assistente passo a passo. Publique para poder aplicar.", obj:"Ter instrumentos prontos e versionados para aplicar nos clientes."},
+  formularios:{t:"Novo diagnóstico", o:"A biblioteca de questionários (diagnósticos) da consultoria.", c:"Crie do zero, use um modelo, importe um arquivo ou use o assistente passo a passo. Publique para poder aplicar.", obj:"Ter instrumentos prontos e versionados para aplicar nos clientes."},
+  assistente:{t:"Assistente passo a passo", o:"Um roteiro guiado para criar um diagnóstico sem experiência prévia.", c:"Responda cada etapa (objetivo, público, dimensões, perguntas) e o questionário é montado para você revisar.", obj:"Criar diagnósticos de qualidade com rapidez."},
+  importar:{t:"Importar diagnóstico", o:"Importação de questionários a partir de arquivos (Word, Markdown, CSV ou JSON).", c:"Envie o arquivo, confira a pré-visualização e confirme. O questionário é gravado na base de dados.", obj:"Aproveitar questionários que você já tem."},
+  builder:{t:"Editor do questionário", o:"Onde se monta o questionário: seções, perguntas, escalas e configurações.", c:"Adicione seções e perguntas, ajuste pesos e publique uma versão. Versões publicadas não mudam.", obj:"Construir um instrumento confiável e rastreável."},
+  form:{t:"Questionário", o:"Os detalhes de um questionário: estrutura, versões, link público e respostas.", c:"Edite, publique, gere o link público e acompanhe as respostas.", obj:"Gerenciar o instrumento do começo ao fim."},
+  regras:{t:"Regras do questionário", o:"Regras condicionais: pular perguntas, pontuar ou encerrar conforme a resposta.", c:"Escolha a pergunta de origem, a condição e a ação. Teste antes de publicar.", obj:"Deixar o questionário inteligente e mais curto para quem responde."},
+  testes:{t:"Testes do questionário", o:"Cenários de teste das regras e da pontuação.", c:"Cadastre respostas de exemplo e o resultado esperado; rode os testes antes de publicar.", obj:"Evitar erros de cálculo nos resultados."},
+  simulador:{t:"Simulador", o:"Uma simulação completa do questionário como o respondente verá.", c:"Responda como teste; nada é contado como resposta real.", obj:"Validar a experiência e o resultado antes de aplicar."},
+  versoes:{t:"Versões", o:"O histórico de versões publicadas de cada questionário.", c:"Compare versões e veja quem publicou e quando. Respostas ficam ligadas à versão usada.", obj:"Garantir rastreabilidade e comparabilidade."},
+  campanhas:{t:"Campanhas de coleta", o:"As aplicações de um questionário para um público, com prazo e acompanhamento da adesão.", c:"Crie a campanha (com ou sem cliente), ative e use “Enviar convites” para mandar o link por e-mail, WhatsApp ou QR Code.", obj:"Coletar respostas com boa adesão e anonimato garantido."},
+  camp:{t:"Campanha", o:"O acompanhamento de uma campanha: adesão, convites e resultados.", c:"Ative a campanha, envie os convites e acompanhe as respostas. Feche ao final do prazo.", obj:"Chegar ao volume de respostas esperado no prazo."},
+  r:{t:"Responder pesquisa", o:"A tela em que a pessoa responde o questionário.", c:"Responda cada pergunta e avance; é possível voltar antes de enviar.", obj:"Registrar a sua percepção com segurança e sigilo."},
+  resultados:{t:"Central de resultados", o:"Os resultados de todos os diagnósticos e pesquisas aplicados.", c:"Escolha o diagnóstico ou campanha para ver índices, dimensões, lacunas e comparações.", obj:"Transformar respostas em decisões e planos de ação."},
+  res:{t:"Resultado", o:"O resultado detalhado de uma aplicação ou campanha.", c:"Navegue pelos indicadores e dimensões; exporte ou gere relatório para o cliente.", obj:"Entender o cenário e priorizar ações."},
+  respub:{t:"Resultado do link público", o:"As respostas recebidas pelo link público de um questionário.", c:"Veja as respostas consolidadas e individuais (quando não anônimas).", obj:"Analisar o que foi coletado pelo link."},
+  relatorios:{t:"Relatórios", o:"Relatórios e exportações prontas para entregar aos clientes.", c:"Escolha o modelo e o recorte, gere o relatório e exporte. Cada relatório fica gravado com sua versão.", obj:"Entregar devolutivas profissionais com rapidez."},
+  diagnosticos:{t:"Diagnósticos aplicados", o:"As aplicações do diagnóstico organizacional SINAPSE nos clientes.", c:"Aplique em reunião ou envie o link; abra uma aplicação para ver o resultado completo.", obj:"Medir a maturidade da organização e acompanhar a evolução."},
+  diag:{t:"Resultado do diagnóstico", o:"O relatório de uma aplicação do diagnóstico: índice, dimensões, lacunas e recomendações.", c:"Leia as dimensões mais fracas e use as recomendações para montar a proposta ou o plano.", obj:"Apoiar a devolutiva e o próximo passo com o cliente."},
+  aplicar:{t:"Aplicar diagnóstico", o:"O preenchimento do diagnóstico junto com o cliente.", c:"Responda cada pergunta; ao concluir o resultado é calculado e gravado.", obj:"Registrar o diagnóstico de forma estruturada."},
+  avaliacoes:{t:"Avaliação 180°/360°", o:"Os ciclos de avaliação de desempenho dos clientes.", c:"Crie o ciclo, escolha participantes e pesos, ative e envie convites. Depois calibre e libere os resultados.", obj:"Avaliar pessoas de forma justa e gerar desenvolvimento."},
+  ciclo:{t:"Ciclo de avaliação", o:"O acompanhamento de um ciclo: quem já respondeu, resultados, calibragem e devolutivas.", c:"Use “Enviar convites” ou “Registrar avaliação”. Na calibragem, ajuste nota e potencial com justificativa — o 9 Box se atualiza sozinho.", obj:"Concluir o ciclo com resultados calibrados e devolutivas."},
+  aval:{t:"Resultado individual", o:"O resultado da avaliação de uma pessoa por dimensão e perspectiva.", c:"Compare autoavaliação, gestor e demais perspectivas; registre a devolutiva.", obj:"Orientar a conversa de desenvolvimento."},
+  ninebox:{t:"Matriz 9 Box", o:"A distribuição das pessoas por desempenho e potencial.", c:"As posições são calculadas pelo resultado da avaliação e atualizadas a cada calibragem. Clique na pessoa para ver detalhes.", obj:"Apoiar decisões de sucessão, desenvolvimento e retenção."},
+  disc:{t:"DISC", o:"Os perfis comportamentais DISC das pessoas e das equipes.", c:"Aplique o questionário e veja o perfil individual e o mapa da equipe.", obj:"Melhorar comunicação, liderança e composição de times."},
+  competencias:{t:"Competências e cargos", o:"As competências, os cargos e as faixas salariais dos clientes.", c:"Cadastre competências e ligue aos cargos com o nível esperado.", obj:"Ter uma base clara para avaliar, contratar e remunerar."},
+  td:{t:"T&D e PDI", o:"Treinamentos e planos de desenvolvimento individual (PDI).", c:"Registre treinamentos, presença e eficácia; crie PDIs com ações e prazos.", obj:"Fechar lacunas de competência com ações acompanhadas."},
+  trilhas:{t:"Trilhas e avaliações", o:"Trilhas de desenvolvimento com etapas (questionários, treinamentos) para as pessoas.", c:"Monte a trilha, inscreva participantes e acompanhe o progresso de cada etapa.", obj:"Conduzir o desenvolvimento de forma estruturada."},
+  trilha:{t:"Trilha", o:"O detalhe de uma trilha: etapas, participantes e progresso.", c:"Adicione etapas, inscreva pessoas e acompanhe quem concluiu.", obj:"Garantir que cada pessoa complete a jornada."},
+  nr01:{t:"NR-01 e clima", o:"O gerenciamento de riscos psicossociais (NR-01) e as pesquisas de clima.", c:"Aplique a pesquisa, veja o inventário de riscos por grupo e gere o plano de ação e o relatório.", obj:"Cumprir a NR-01 e cuidar da saúde das pessoas."},
+  conformidade:{t:"Controles de conformidade", o:"Os controles exigidos (LGPD, NR-01 e outros), com status, validade e evidências.", c:"Anexe evidências e mantenha a validade em dia; controles vencidos geram alertas.", obj:"Estar sempre pronto para auditorias e fiscalizações."},
+  planos:{t:"Planos de ação", o:"As ações geradas pelos diagnósticos, avaliações e controles.", c:"Defina responsável, prazo e critério de conclusão; atualize o progresso. Atrasos são escalonados.", obj:"Garantir que os resultados virem mudanças reais."},
+  notificacoes:{t:"Notificações", o:"As regras e o histórico de avisos automáticos (prazos, atrasos, lembretes).", c:"Configure quando e para quem avisar; veja os avisos enviados.", obj:"Ninguém esquecer um prazo importante."},
+  ia:{t:"Copiloto IA", o:"Um assistente de inteligência artificial com o contexto da sua consultoria.", c:"Escolha um modelo de pedido ou escreva a pergunta; revise a resposta antes de usar com o cliente.", obj:"Ganhar tempo em análises, textos e devolutivas."},
+  minhas:{t:"Minhas pesquisas", o:"As pesquisas e avaliações abertas para você responder.", c:"Clique em “Responder” em cada cartão. Avaliações de liderados aparecem para o gestor direto.", obj:"Participar dentro do prazo, com sigilo garantido."},
+  portal:{t:"Portal do cliente", o:"O espaço do RH do cliente: projetos, entregáveis, resultados e documentos.", c:"Acompanhe o andamento, aprove entregáveis e consulte relatórios liberados.", obj:"Dar transparência e agilidade ao relacionamento com a consultoria."},
+  admin:{t:"Usuários e LGPD", o:"A gestão de usuários da consultoria, consentimentos e direitos dos titulares (LGPD).", c:"Convide usuários com o perfil adequado e trate solicitações de titulares.", obj:"Controlar acessos e cumprir a LGPD."},
+  plataforma:{t:"Usuários da plataforma", o:"A administração global de usuários e empresas (somente administrador da plataforma).", c:"Crie, edite ou desative usuários em qualquer empresa e troque de empresa para dar suporte.", obj:"Administrar a plataforma inteira com segurança."},
+  permissoes:{t:"Perfis e permissões", o:"O que cada perfil (dono, consultor, analista, gestor, respondente, RH cliente) pode fazer.", c:"Marque ou desmarque as permissões por perfil; vale para todos os usuários daquele perfil.", obj:"Dar a cada pessoa só o acesso necessário."},
+  governanca:{t:"Governança e políticas", o:"As políticas da consultoria: anonimato, retenção de dados, revisão humana e bloqueios.", c:"Ative ou desative cada política; as regras passam a valer na hora.", obj:"Garantir uso ético e seguro dos dados."},
+  auditoria:{t:"Auditoria", o:"O registro de tudo o que foi feito na plataforma, por quem e quando.", c:"Filtre por pessoa, ação ou período e exporte quando precisar.", obj:"Ter rastreabilidade completa para auditorias."},
+  banco:{t:"Base de dados", o:"O status da conexão com a base de dados e a conferência do que está gravado.", c:"Veja quando foi a última gravação e quantos registros há em cada tabela. Todas as informações ficam na base de dados, nada fica no navegador.", obj:"Ter certeza de que os dados estão seguros e atualizados."},
+  ajuda:{t:"Me ajude", o:"A central de ajuda com tours guiados de cada funcionalidade.", c:"Busque o que você quer fazer e siga o passo a passo na própria tela.", obj:"Aprender a usar a plataforma no seu ritmo."},
+  mais:{t:"Todos os módulos", o:"A lista completa de módulos da plataforma.", c:"Clique em um módulo para abri-lo.", obj:"Encontrar rapidamente qualquer funcionalidade."}
+};
+const guiaChave = r => { const b = (r||"").split("-")[0]; return GUIAS[b] ? b : (GUIAS[r] ? r : ""); };
+const guiasFechadas = () => Object.assign({}, typeof DB!=="undefined" && DB.uiPrefs && DB.uiPrefs.guias || {});
+let GUIAS_MEM = {};   // modo demonstração (sem login): vale só enquanto a página estiver aberta
+function guiaFechada(k){ return !!(guiasFechadas()[k] || GUIAS_MEM[k]); }
+function guiaMarcar(k, fechada){
+  const g = guiasFechadas(); if (fechada) g[k] = 1; else delete g[k];
+  if (fechada) GUIAS_MEM[k] = 1; else delete GUIAS_MEM[k];
+  if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({guias:g});
+}
+function guiaHtml(k, comX){
+  const g = GUIAS[k]; if (!g) return "";
+  return `<div class="nx-guia" role="note" aria-label="Sobre esta página">
+    <span class="nx-guia-ic" aria-hidden="true">💡</span>
+    <div style="flex:1;min-width:0"><b class="nx-guia-t">Sobre esta página: ${esc(g.t)}</b>
+      <p><b>O que é:</b> ${esc(g.o)}</p><p><b>Como funciona:</b> ${esc(g.c)}</p><p><b>Objetivo:</b> ${esc(g.obj)}</p>
+      ${comX?'<p class="nx-guia-pe">Ao fechar, esta orientação continua disponível em <b>Me ajude</b>.</p>':""}</div>
+    ${comX?`<button type="button" class="nx-guia-x" data-act="guia-fechar" data-k="${k}" aria-label="Fechar orientação" title="Fechar">✕</button>`:""}</div>`;
+}
+(function(){
+  const st = document.createElement("style");
+  st.textContent = `
+.nx-guia{display:flex;gap:12px;align-items:flex-start;background:#fffbea;border:2px dashed #f0c03a;border-radius:14px;padding:14px 16px;margin:0 0 18px;color:#5b4708;font-size:14px;line-height:1.5}
+.nx-guia p{margin:3px 0 0}
+.nx-guia-t{display:block;font-size:15px;color:#3f3205}
+.nx-guia-ic{font-size:20px;line-height:1.2}
+.nx-guia-pe{font-size:12px;opacity:.75;margin-top:6px!important}
+.nx-guia-x{border:0;background:transparent;color:#5b4708;font-size:16px;line-height:1;cursor:pointer;padding:6px 8px;border-radius:8px}
+.nx-guia-x:hover{background:rgba(240,192,58,.25)}
+html.dark .nx-guia{background:rgba(250,204,21,.08);border-color:#a8841c;color:#f5e6b3}
+html.dark .nx-guia-t{color:#fdf1c4}
+html.dark .nx-guia-x{color:#f5e6b3}`;
+  document.head.appendChild(st);
+})();
+function guiaInserir(){
+  if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
+  const v = $("#view"); if (!v || v.querySelector(".nx-guia")) return;
+  const k = guiaChave(rota()); if (!k || guiaFechada(k)) return;
+  const col = v.querySelector(".ux-360 > div:last-child");
+  if (col){ const back = col.querySelector(".ux-pageback"); (back || col).insertAdjacentHTML(back ? "afterend" : "afterbegin", guiaHtml(k, true)); return; }
+  const ap = [...v.querySelectorAll(":scope > .ux-syncwarn, :scope > .ux-tabs, :scope > .ux-pageback")].pop();
+  if (ap) ap.insertAdjacentHTML("afterend", guiaHtml(k, true)); else v.insertAdjacentHTML("afterbegin", guiaHtml(k, true));
+}
+{ const _r = render; render = function(keep){ _r(keep); try { guiaInserir(); } catch(e){ console.error(e); } }; }
+
+/* "Me ajude" contextual: orientação da página aberta + tours relacionados */
+function ajudaContexto(){
+  const r = rota(), k = guiaChave(r), base = r.split("-")[0];
+  const tours = (typeof TOURS!=="undefined" ? TOURS : []).filter(t => (!t.admin || (typeof ehAdminGlobal==="function" && ehAdminGlobal())) && t.passos.some(p => p.r===base || p.r===k));
+  const F = typeof toursFeitos==="function" ? toursFeitos() : {};
+  const html = uxCabecalho("Me ajude", GUIAS[k] ? "Você está em: " + esc(GUIAS[k].t) : "Ajuda da plataforma")
+   + `<div style="margin-top:14px">${k ? guiaHtml(k, false) : '<p class="small muted">Ainda não há orientação específica para esta tela.</p>'}</div>`
+   + (k && guiaFechada(k) ? `<button class="btn sm" data-act="guia-reabrir" data-k="${k}">${ico("search")} Mostrar a orientação no topo desta página</button>` : "")
+   + `<h3 style="margin:18px 0 8px">Passo a passo guiado ${tours.length?"para esta página":""}</h3>`
+   + (tours.length ? tours.map(t => `<button class="card aj-card" data-act="tour" data-id="${t.id}" style="width:100%;margin-bottom:8px"><span class="aj-ico">${ico(t.i,18)}</span><div style="flex:1;min-width:0;text-align:left"><b>${esc(t.t)}</b><p class="xs muted" style="margin-top:4px">${esc(t.d)}</p><div class="xs" style="margin-top:6px">${t.passos.length} passos${F[t.id]?' · <span style="color:var(--ok)">concluído</span>':""}</div></div></button>`).join("")
+      : '<p class="small muted">Não há tour específico para esta tela. Veja todos na central de ajuda.</p>')
+   + `<div class="row" style="margin-top:14px"><button class="btn" data-act="ux-go" data-r="ajuda">${ico("spark")} Abrir a central de ajuda</button></div>`;
+  uxDrawer(html, true);
+}
+Object.assign(HANDLERS, {
+  "guia-fechar": el => { guiaMarcar(el.dataset.k, true); const c = el.closest(".nx-guia"); if (c) c.remove(); toast("Orientação fechada — ela continua disponível em Me ajude"); },
+  "guia-reabrir": el => { guiaMarcar(el.dataset.k, false); closeModal(); render(true); },
+  ajuda: () => { if (typeof openDD!=="undefined") openDD = null; if (rota()==="ajuda") { render(true); return; } ajudaContexto(); }
+});
+/* o item "Me ajude" do menu lateral também abre a ajuda da página atual */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest('#sidebar a[href="#ajuda"]');
+  if (!a || rota()==="ajuda") return;
+  e.preventDefault(); e.stopImmediatePropagation(); ajudaContexto();
+}, true);
+/* ================= JORNADAS DE DIAGNÓSTICO =================
+   Cliente → Público → Trilha → Comunicação → Revisar e enviar.
+   Tudo gravado em tabelas próprias (journeys, journey_steps, journey_people, journey_invites, journey_pdis);
+   convites, próxima etapa, lembretes, confirmações e devolutivas são automáticos no servidor.
+*/
+const JN = {lista:null, carregandoLista:false, painel:{}, carregando:{}, erro:"", filtro:{q:"", st:""}, wiz:null, pub:null, meu:null};
+const JN_FINS = [["diagnostico","Diagnóstico"],["desempenho","Desempenho"],["potencial","Potencial"],["comportamento","Comportamental"],["cultura","Cultura"],["softskills","Soft skills"],["outro","Outro"]];
+const jnFin = k => (JN_FINS.find(x=>x[0]===k)||["",k])[1];
+const jnOk = () => typeof SB!=="undefined" && SB.ok && SB.client;
+const jnAppUrl = () => /^https:/.test(location.origin) ? location.origin : "https://rh.carlossilvajr.com.br";
+function jnProcessarFila(){ try { fetch(SB_URL + "/functions/v1/nx-jornada", {method:"POST", headers:{"Content-Type":"application/json", apikey:SB_KEY}, body:"{}"}).catch(()=>{}); } catch(e){} }
+async function jnRpc(nome, args){ const {data, error} = await SB.client.rpc(nome, args||{}); if (error) throw error; return data; }
+const jnPct = v => v==null || isNaN(v) ? "—" : Math.round(+v) + "%";
+const jnCor = v => v==null ? "var(--line)" : v < 50 ? "var(--crit)" : v < 75 ? "var(--warn)" : "var(--ok)";
+
+/* ---------- 9 Box ---------- */
+const NB_NOMES = {"1-1":"Insuficiente","1-2":"Eficaz","1-3":"Especialista","2-1":"Questionável","2-2":"Mantenedor","2-3":"Forte desempenho","3-1":"Enigma","3-2":"Forte potencial","3-3":"Talento (estrela)"};
+const nbNivel = v => v==null ? null : v < 50 ? 1 : v < 75 ? 2 : 3;
+function jnNineSugerido(pes, etapas){
+  const res = f => pes.convites.filter(c => c.status==="respondido" && c.resultado && c.resultado.geral!=null && f(etapas.find(e=>e.id===c.step_id)||{})).map(c => +c.resultado.geral);
+  const med = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+  const pot = med(res(e => e.finalidade==="potencial"));
+  let des = med(res(e => e.finalidade==="desempenho"));
+  if (des==null) des = med(res(e => e.finalidade!=="potencial"));
+  const d = nbNivel(des), p = nbNivel(pot);
+  return {desempenho:d, potencial:p, des_pct:des, pot_pct:pot, quadrante: d && p ? NB_NOMES[p+"-"+d] : null};
+}
+
+/* ---------- PDI sugerido (modelo 70-20-10) ---------- */
+function jnDims(pes){
+  const m = {};
+  pes.convites.forEach(c => { if (c.resultado && Array.isArray(c.resultado.dims)) c.resultado.dims.forEach(d => { if (d.pct!=null){ (m[d.d] = m[d.d] || []).push(+d.pct); } }); });
+  return Object.entries(m).map(([d,v]) => ({d, pct:v.reduce((a,b)=>a+b,0)/v.length})).sort((a,b)=>a.pct-b.pct);
+}
+function jnPdiSugerido(pes, etapas){
+  const dims = jnDims(pes), fracos = dims.slice(0,3), fortes = dims.slice(-2).reverse();
+  const nb = jnNineSugerido(pes, etapas);
+  const hoje = new Date(); const em = d => { const x = new Date(hoje); x.setDate(x.getDate()+d); return x.toISOString().slice(0,10); };
+  const acoes = [];
+  fracos.forEach((f,i) => {
+    acoes.push({id:"a"+i+"x", competencia:f.d, tipo:"Experiência (70%)", acao:`Assumir uma entrega prática que desenvolva ${f.d}, com meta e prazo combinados com o gestor`, prazo:em(60), status:"a_fazer", progresso:0});
+    acoes.push({id:"a"+i+"r", competencia:f.d, tipo:"Relacionamento (20%)", acao:`Conversas de feedback quinzenais com o gestor ou um mentor sobre ${f.d}`, prazo:em(45), status:"a_fazer", progresso:0});
+    acoes.push({id:"a"+i+"f", competencia:f.d, tipo:"Formação (10%)", acao:`Curso, leitura ou workshop sobre ${f.d} e compartilhar 3 aprendizados com a equipe`, prazo:em(30), status:"a_fazer", progresso:0});
+  });
+  const resumo = (fortes.length ? `Pontos fortes: ${fortes.map(x=>x.d).join(", ")}. ` : "")
+    + (fracos.length ? `Prioridades de desenvolvimento: ${fracos.map(x=>x.d).join(", ")}. ` : "")
+    + (nb.quadrante ? `Posição no 9 Box: ${nb.quadrante}.` : "");
+  return {resumo:resumo.trim(), ninebox:nb, acoes};
+}
+
+/* ---------- lista de jornadas ---------- */
+async function jnCarregarLista(){
+  if (!jnOk() || JN.carregandoLista) return;
+  JN.carregandoLista = true;
+  try { JN.lista = await jnRpc("nx_jornada_lista"); JN.erro = ""; } catch(e){ JN.erro = e.message || String(e); JN.lista = JN.lista || []; }
+  JN.carregandoLista = false; if (/^jornada/.test(rota())) render(true);
+}
+function vJornadas(){
+  const h = head("Diagnósticos","Jornadas","Programas de diagnóstico por empresa: público, trilha de etapas, convites automáticos, resultados, 9 Box e PDI.",
+    `<button class="btn primary" data-act="jn-nova">${ico("plus")} Nova jornada</button>`);
+  if (!jnOk()) return h + `<div class="empty">As jornadas ficam na base de dados. Entre com a sua conta para criar e acompanhar jornadas.</div>`;
+  if (JN.lista == null){ jnCarregarLista(); return h + `<div class="empty">Carregando jornadas…</div>`; }
+  const L0 = JN.lista.filter(j => !S.clienteSel || j.client_ref === S.clienteSel);
+  const q = JN.filtro.q.toLowerCase(), L = L0.filter(j => (!q || (j.nome+" "+(j.client_nome||"")).toLowerCase().includes(q)) && (!JN.filtro.st || j.status===JN.filtro.st));
+  const soma = k => L0.reduce((a,j)=>a+(+j[k]||0),0);
+  const kp = `<div class="grid g4" style="margin-bottom:16px">${kpi("Jornadas ativas", L0.filter(j=>j.status==="ativa").length, L0.length+" no total","route")}${kpi("Pessoas convidadas", soma("pessoas"), "em todas as jornadas","users")}${kpi("Taxa de resposta", soma("convites") ? Math.round(soma("respostas")/soma("convites")*100)+"%" : "—", soma("respostas")+" de "+soma("convites")+" convites","chart","g")}${kpi("PDIs publicados", soma("pdis"), "devolutivas enviadas","target")}</div>`;
+  const fil = `<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><input type="search" id="jnQ" placeholder="Buscar jornada ou cliente" value="${esc(JN.filtro.q)}" style="max-width:280px"><select id="jnSt" style="width:auto"><option value="">Todos os status</option>${[["rascunho","Rascunho"],["ativa","Ativa"],["encerrada","Encerrada"]].map(([k,l])=>`<option value="${k}" ${JN.filtro.st===k?"selected":""}>${l}</option>`).join("")}</select></div>`;
+  const linhas = L.map(j => { const tx = j.convites ? Math.round(j.respostas/j.convites*100) : 0;
+    return `<tr class="click" data-act="go" data-r="jornada-${j.id}"><td><b>${esc(j.nome)}</b><div class="xs muted">${esc(j.client_nome||"Sem cliente")} · ${fd(j.created_at)}</div></td>
+      <td>${jnStPill(j.status)}</td><td class="r num">${j.pessoas}</td><td class="r num">${j.etapas}</td>
+      <td style="min-width:140px"><div class="row nowrap" style="gap:8px"><div class="bar" style="flex:1"><i style="width:${tx}%;background:${jnCor(tx)}"></i></div><span class="xs num">${tx}%</span></div></td>
+      <td class="r num">${j.pdis}</td><td>${ico("arrow")}</td></tr>`; });
+  const vazio = `Nenhuma jornada ainda. Clique em <b>+ Nova jornada</b> — em 5 passos você define o cliente, o público, a trilha e envia os convites.`;
+  return h + kp + fil + (JN.erro?`<div class="banner warn" style="margin-bottom:10px"><span>${esc(JN.erro)}</span></div>`:"") + tbl(["Jornada","Status",">Pessoas",">Etapas","Respostas",">PDIs",""], linhas, {empty:vazio});
+}
+const jnStPill = st => `<span class="pill ${st==="ativa"?"p-ok":st==="encerrada"?"p-mut":"p-warn"}">${st==="ativa"?"Ativa":st==="encerrada"?"Encerrada":"Rascunho"}</span>`;
+document.addEventListener("input", e => { if (e.target && e.target.id==="jnQ"){ JN.filtro.q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#jnQ"); if (n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(_){} } } });
+document.addEventListener("change", e => { if (e.target && e.target.id==="jnSt"){ JN.filtro.st = e.target.value; render(true); } });
+
+/* ---------- assistente (5 passos) ---------- */
+const JN_PASSOS = ["Cliente","Público","Trilha","Comunicação","Revisar"];
+function jnNova(){
+  JN.wiz = {passo:0, cliente:S.clienteSel||"", nome:"", texto:"", pessoas:[], erros:[], etapas:[], cfg:{mensagem:"", lembretes_auto:true, lembrete_dias:3, max_lembretes:2}};
+  jnWizRender();
+}
+function jnPubs(){ return FORMS_NATIVOS.filter(isPub).concat(S.formularios.filter(isPub)); }
+function jnParsePessoas(txt){
+  const out = [], erros = [], vistos = new Set();
+  String(txt||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean).forEach((l, i) => {
+    const c = l.split(/[;\t]|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.trim().replace(/^"|"$/g,""));
+    if (i===0 && /e-?mail/i.test(l) && !/@/.test(l)) return;   // cabeçalho
+    const email = (c.find(x=>/@/.test(x))||"").toLowerCase();
+    const gest = c.filter(x=>/@/.test(x)).map(x=>x.toLowerCase())[1] || "";
+    const sem = c.filter(x=>!/@/.test(x));
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ erros.push(`Linha ${i+1}: e-mail inválido`); return; }
+    if (vistos.has(email)){ erros.push(`Linha ${i+1}: ${email} repetido`); return; }
+    vistos.add(email);
+    out.push({nome:sem[0] || email.split("@")[0], email, setor:sem[1]||"", cargo:sem[2]||"", gestor_nome:sem[3]||"", gestor_email:gest});
+  });
+  return {pessoas:out, erros};
+}
+function jnWizPasso(){
+  const W = JN.wiz, p = W.passo;
+  if (p===0) return `<div class="stack" style="gap:14px">
+    <div class="field"><label for="jwNome">Nome da jornada</label><input id="jwNome" value="${esc(W.nome)}" placeholder="Ex.: Programa de Desenvolvimento de Líderes 2027"></div>
+    <div class="field"><label for="jwCli">Empresa cliente</label><select id="jwCli"><option value="">Selecione</option>${S.clientes.map(c=>`<option value="${c.id}" ${W.cliente===c.id?"selected":""}>${esc(c.fantasia)}</option>`).join("")}</select><span class="xs muted">Não está na lista? Cadastre em Comercial › Clientes.</span></div></div>`;
+  if (p===1){
+    const col = W.cliente ? S.colaboradores.filter(x=>x.cliente===W.cliente && x.email && x.status!=="Inativo").length : 0;
+    return `<div class="stack" style="gap:12px">
+      <p class="small muted">Cole a lista (uma pessoa por linha) ou importe uma planilha CSV. Formato: <b>Nome; e-mail; setor; cargo; nome do gestor; e-mail do gestor</b> — só o e-mail é obrigatório.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn sm" style="cursor:pointer">${ico("file")} Importar CSV<input type="file" id="jwCsv" accept=".csv,.txt" hidden></label>
+      ${col?`<button class="btn sm" data-act="jw-colab">${ico("users")} Usar colaboradores do cliente (${col})</button>`:""}<button class="btn sm ghost" data-act="jw-modelo">${ico("copy")} Copiar modelo</button></div>
+      <textarea id="jwTxt" style="min-height:200px;font-family:ui-monospace,monospace;font-size:13px" placeholder="Ana Souza; ana@empresa.com; Comercial; Vendedora; Carlos Lima; carlos@empresa.com">${esc(W.texto)}</textarea>
+      <div id="jwPrev" class="small">${jnPrevHtml()}</div></div>`;
+  }
+  if (p===2){
+    const pubs = jnPubs();
+    return `<div class="stack" style="gap:12px"><p class="small muted">Monte a sequência de diagnósticos. Em cada etapa, escolha se a próxima é enviada <b>automaticamente</b> quando a pessoa concluir a anterior, ou só quando você <b>liberar</b>.</p>
+      ${W.etapas.map((e,i)=>`<div class="card flat"><div class="row between nowrap" style="gap:8px"><b class="small">${i+1}. ${esc(e.titulo)}</b><span class="row nowrap" style="gap:4px"><button class="btn icon ghost sm" data-act="jw-mover" data-i="${i}" data-d="-1" ${i?"":"disabled"} aria-label="Subir">↑</button><button class="btn icon ghost sm" data-act="jw-mover" data-i="${i}" data-d="1" ${i<W.etapas.length-1?"":"disabled"} aria-label="Descer">↓</button><button class="btn icon ghost sm" data-act="jw-rem" data-i="${i}" aria-label="Remover">✕</button></span></div>
+        <div class="grid g3" style="gap:8px;margin-top:8px"><label class="xs">Finalidade<select data-jwe="${i}" data-k="finalidade">${JN_FINS.map(([k,l])=>`<option value="${k}" ${e.finalidade===k?"selected":""}>${l}</option>`).join("")}</select></label>
+        <label class="xs">Envio${i?"":" (1ª etapa vai ao iniciar)"}<select data-jwe="${i}" data-k="disparo" ${i?"":"disabled"}><option value="auto" ${e.disparo==="auto"?"selected":""}>Automático ao concluir a anterior</option><option value="manual" ${e.disparo==="manual"?"selected":""}>Quando eu liberar</option></select></label>
+        <label class="xs">Prazo (dias)<input type="number" min="1" max="180" data-jwe="${i}" data-k="prazo_dias" value="${e.prazo_dias}"></label></div></div>`).join("") || '<div class="empty">Nenhuma etapa ainda.</div>'}
+      ${pubs.length ? `<div class="row nowrap" style="gap:8px"><select id="jwAdd"><option value="">+ Adicionar diagnóstico publicado…</option>${pubs.map(f=>`<option value="${f.id}">${esc(f.nome)}</option>`).join("")}</select></div>` : `<div class="banner warn"><span>Nenhum diagnóstico publicado. Crie ou importe em <b>Novo diagnóstico</b> e publique.</span></div>`}
+      <p class="xs muted">Dica: para montar o 9 Box automaticamente, inclua uma etapa com finalidade <b>Desempenho</b> e outra com finalidade <b>Potencial</b>.</p></div>`;
+  }
+  if (p===3) return `<div class="stack" style="gap:14px">
+    <div class="field"><label for="jwMsg">Mensagem do convite (opcional)</label><textarea id="jwMsg" placeholder="Ex.: Este programa faz parte do nosso plano de desenvolvimento de lideranças. Suas respostas são confidenciais.">${esc(W.cfg.mensagem)}</textarea></div>
+    <label class="row" style="gap:8px"><input type="checkbox" id="jwLemb" ${W.cfg.lembretes_auto?"checked":""}> <span class="small">Enviar lembretes automáticos para quem não respondeu</span></label>
+    <div class="grid g2" style="gap:10px"><label class="xs">Intervalo entre lembretes (dias)<input type="number" id="jwDias" min="1" max="30" value="${W.cfg.lembrete_dias}"></label><label class="xs">Máximo de lembretes por etapa<input type="number" id="jwMax" min="0" max="5" value="${W.cfg.max_lembretes}"></label></div>
+    <p class="xs muted">Cada pessoa recebe um link pessoal, um e-mail de confirmação ao concluir e, quando houver, a próxima etapa automaticamente.</p></div>`;
+  return `<div class="stack" style="gap:10px">
+    <div class="card flat"><b class="small">${esc(W.nome||"(sem nome)")}</b><div class="xs muted">${esc(W.cliente?cliNome(W.cliente):"Sem cliente")}</div></div>
+    <div class="grid g3">${kpi("Pessoas", W.pessoas.length, W.erros.length? W.erros.length+" linha(s) ignorada(s)":"prontas para convite","users")}${kpi("Etapas", W.etapas.length, W.etapas.filter(e=>e.disparo==="auto").length+" automáticas","route")}${kpi("Lembretes", W.cfg.lembretes_auto?W.cfg.max_lembretes:0, W.cfg.lembretes_auto?"a cada "+W.cfg.lembrete_dias+" dia(s)":"desligados","bell")}</div>
+    <div class="card flat"><b class="small">Trilha</b>${W.etapas.map((e,i)=>`<div class="xs" style="padding:4px 0">${i+1}. ${esc(e.titulo)} · ${jnFin(e.finalidade)} · ${i?(e.disparo==="auto"?"envio automático":"liberação manual"):"enviada ao iniciar"} · prazo ${e.prazo_dias} dias</div>`).join("")}</div></div>`;
+}
+function jnPrevHtml(){
+  const W = JN.wiz; if (!W) return "";
+  return `<b>${W.pessoas.length}</b> pessoa(s) válida(s)${W.erros.length?` · <span style="color:var(--warn)">${W.erros.length} linha(s) com problema</span><div class="xs muted">${esc(W.erros.slice(0,4).join(" · "))}${W.erros.length>4?" …":""}</div>`:""}`;
+}
+function jnWizRender(){
+  const W = JN.wiz, p = W.passo;
+  const barra = `<div class="row nowrap" style="gap:6px;margin:12px 0 16px">${JN_PASSOS.map((n,i)=>`<div style="flex:1"><div style="height:4px;border-radius:4px;background:${i<=p?"var(--accent)":"var(--line)"}"></div><div class="xs ${i===p?"b":"muted"}" style="margin-top:6px">${i+1}. ${n}</div></div>`).join("")}</div>`;
+  const nav = `<div class="row between" style="margin-top:18px">${p?`<button class="btn" data-act="jw-ant">${ico("back",16)} Voltar</button>`:"<span></span>"}<span class="row" style="gap:8px">${p===4?`<button class="btn" data-act="jw-salvar" data-v="0">Salvar rascunho</button><button class="btn primary" data-act="jw-salvar" data-v="1">${ico("send")} Salvar e enviar convites</button>`:`<button class="btn primary" data-act="jw-prox">Continuar ${ico("arrow",16)}</button>`}</span></div>`;
+  UX.next = {restorable:false, drawer:true, replace:true};
+  modal(uxCabecalho("Nova jornada", "Passo "+(p+1)+" de 5 · "+JN_PASSOS[p]) + barra + `<div id="jwBody">${jnWizPasso()}</div>` + nav, true);
+}
+function jnWizColetar(){
+  const W = JN.wiz; if (!W) return;
+  const v = id => { const e = $("#"+id); return e ? e.value : null; };
+  if (W.passo===0){ W.nome = (v("jwNome")||"").trim(); W.cliente = v("jwCli")||""; }
+  if (W.passo===1){ W.texto = v("jwTxt")||""; const r = jnParsePessoas(W.texto); W.pessoas = r.pessoas; W.erros = r.erros; }
+  if (W.passo===2) document.querySelectorAll("[data-jwe]").forEach(el => { const e = W.etapas[+el.dataset.jwe]; if (e) e[el.dataset.k] = el.dataset.k==="prazo_dias" ? Math.max(1, Math.min(180, +el.value||7)) : el.value; });
+  if (W.passo===3){ W.cfg.mensagem = v("jwMsg")||""; W.cfg.lembretes_auto = !!($("#jwLemb")||{}).checked; W.cfg.lembrete_dias = Math.max(1, +v("jwDias")||3); W.cfg.max_lembretes = Math.max(0, Math.min(5, +v("jwMax")||0)); }
+}
+function jnWizValida(){
+  const W = JN.wiz;
+  if (W.passo===0 && !W.nome){ toast("Dê um nome à jornada"); return false; }
+  if (W.passo===1 && !W.pessoas.length){ toast("Inclua pelo menos uma pessoa com e-mail válido"); return false; }
+  if (W.passo===2 && !W.etapas.length){ toast("Adicione pelo menos um diagnóstico à trilha"); return false; }
+  return true;
+}
+document.addEventListener("input", e => { if (e.target && e.target.id==="jwTxt" && JN.wiz){ const r = jnParsePessoas(e.target.value); JN.wiz.texto = e.target.value; JN.wiz.pessoas = r.pessoas; JN.wiz.erros = r.erros; const pv = $("#jwPrev"); if (pv) pv.innerHTML = jnPrevHtml(); } });
+document.addEventListener("change", async e => {
+  const t = e.target; if (!t || !JN.wiz) return;
+  if (t.id==="jwCsv" && t.files && t.files[0]){ const txt = await t.files[0].text(); const a = $("#jwTxt"); a.value = (a.value.trim() ? a.value.trim()+"\n" : "") + txt; a.dispatchEvent(new Event("input", {bubbles:true})); }
+  if (t.id==="jwAdd" && t.value){ jnWizColetar(); const f = formById(t.value); JN.wiz.etapas.push({ref:f.id, titulo:f.nome, finalidade:/potencial/i.test(f.nome)?"potencial":/desempenho|avalia/i.test(f.nome)?"desempenho":/cultura|clima/i.test(f.nome)?"cultura":/disc|comport/i.test(f.nome)?"comportamento":"diagnostico", disparo:"auto", prazo_dias:7}); jnWizRender(); }
+});
+async function jnWizSalvar(enviar, btn){
+  const W = JN.wiz; if (!jnOk()){ toast("Entre com sua conta para salvar jornadas"); return; }
+  btn.disabled = true; const txt = btn.innerHTML; btn.innerHTML = "Salvando…";
+  try {
+    const tenant = SB.ctx && SB.ctx.tenant_id;
+    // 1) garante link público de cada diagnóstico
+    for (const e of W.etapas){ const f = formById(e.ref); if (!f.link || !f.link.slug || !f.link.db) await linkGerar(f); e.slug = f.link && f.link.slug; if (!e.slug) throw new Error("Não foi possível publicar o link de "+f.nome); }
+    const cfg = {...W.cfg, app_url:jnAppUrl()};
+    const {data:j, error:e1} = await SB.client.from("journeys").insert({tenant_id:tenant, nome:W.nome, client_ref:W.cliente||null, client_nome:W.cliente?cliNome(W.cliente):null, config:cfg}).select().single();
+    if (e1) throw e1;
+    const {error:e2} = await SB.client.from("journey_steps").insert(W.etapas.map((e,i)=>({tenant_id:tenant, journey_id:j.id, ordem:i+1, titulo:e.titulo, link_slug:e.slug, instrument_ref:e.ref, finalidade:e.finalidade, disparo:i?e.disparo:"auto", prazo_dias:e.prazo_dias})));
+    if (e2) throw e2;
+    for (let i = 0; i < W.pessoas.length; i += 500){
+      const lote = W.pessoas.slice(i, i+500).map(p => ({tenant_id:tenant, journey_id:j.id, nome:p.nome, email:p.email, setor:p.setor||null, cargo:p.cargo||null, gestor_nome:p.gestor_nome||null, gestor_email:p.gestor_email||null}));
+      const {error} = await SB.client.from("journey_people").upsert(lote, {onConflict:"journey_id,email"}); if (error) throw error;
+    }
+    let n = 0;
+    if (enviar){ n = await jnRpc("nx_jornada_iniciar", {p_journey:j.id, p_app_url:jnAppUrl()}); jnProcessarFila(); }
+    logA(enviar?"Criou e iniciou jornada":"Criou jornada (rascunho)", W.nome, `${W.pessoas.length} pessoa(s), ${W.etapas.length} etapa(s)`); save();
+    JN.wiz = null; JN.lista = null; closeModal();
+    toast(enviar ? `Jornada iniciada — ${n} convite(s) na fila de envio` : "Jornada salva como rascunho");
+    go("jornada-"+j.id);
+  } catch(e){ toast("Não foi possível salvar: "+(e.message||e)); btn.disabled = false; btn.innerHTML = txt; }
+}
+
+/* ---------- painel de uma jornada ---------- */
+async function jnCarregarPainel(id, silencioso){
+  if (!jnOk() || JN.carregando[id]) return;
+  JN.carregando[id] = true;
+  try { JN.painel[id] = await jnRpc("nx_jornada_painel", {p_journey:id}); JN.erro = ""; } catch(e){ JN.erro = e.message||String(e); if (!silencioso) toast(JN.erro); }
+  JN.carregando[id] = false; if (rota()==="jornada-"+id) render(true);
+}
+function jnStatusPessoa(p, etapas){
+  const resp = p.convites.filter(c=>c.status==="respondido").length;
+  if (p.pdi && p.pdi.status==="publicado") return ["PDI publicado","p-ok"];
+  if (p.pdi) return ["PDI em rascunho","p-acc"];
+  if (resp && resp >= etapas.length) return ["Concluiu a trilha","p-g"];
+  if (resp) return [`${resp}/${etapas.length} etapas`,"p-warn"];
+  if (p.convites.some(c=>c.status==="enviado")) return ["Convidado","p-mut"];
+  return ["Aguardando envio","p-mut"];
+}
+function vJornada(id){
+  if (!jnOk()) return head("Jornadas","Jornada","") + `<div class="empty">Entre com a sua conta para ver esta jornada.</div>`;
+  const D = JN.painel[id];
+  if (!D){ jnCarregarPainel(id); return `<div class="crumbs" style="margin-bottom:8px"><a href="#jornadas">Jornadas</a></div><div class="empty">Carregando jornada…</div>`; }
+  const j = D.jornada, E = D.etapas, P = D.pessoas;
+  const conv = E.reduce((a,e)=>a+(+e.enviados||0),0), resp = E.reduce((a,e)=>a+(+e.respondidos||0),0);
+  const concluiram = P.filter(p => p.convites.filter(c=>c.status==="respondido").length >= E.length && E.length).length;
+  const pdisPub = P.filter(p=>p.pdi && p.pdi.status==="publicado").length, pdisRasc = P.filter(p=>p.pdi && p.pdi.status!=="publicado").length;
+  const semPdi = P.filter(p => !p.pdi && p.convites.some(c=>c.status==="respondido")).length;
+  const acoes = j.status==="rascunho"
+    ? `<button class="btn primary" data-act="jn-iniciar" data-id="${id}">${ico("send")} Enviar convites</button>`
+    : `<button class="btn" data-act="jn-lembrar" data-id="${id}">${ico("bell")} Lembrar pendentes</button>`;
+  const h = head(esc(j.client_nome||"Sem cliente"), esc(j.nome), `${jnStPill(j.status)} · criada em ${fd(j.created_at)}`,
+      `${acoes}<button class="btn" data-act="jn-add-pessoas" data-id="${id}">${ico("users")} Adicionar pessoas</button><button class="btn ghost" data-act="jn-atualizar" data-id="${id}" aria-label="Atualizar">${ico("pulse")}</button>`);
+  const fila = D.emails && (D.emails.pendentes || D.emails.erros) ? `<div class="banner ${D.emails.erros?"warn":"info"}" style="margin-bottom:12px"><span>${D.emails.pendentes?`${D.emails.pendentes} e-mail(s) na fila de envio. `:""}${D.emails.erros?`${D.emails.erros} e-mail(s) com erro nos últimos 7 dias — confira os endereços.`:""}</span></div>` : "";
+  const kp = `<div class="grid g4" style="margin-bottom:16px">${kpi("Pessoas", P.length, P.filter(p=>p.gestor_email).length+" com gestor informado","users")}${kpi("Respostas", conv?Math.round(resp/conv*100)+"%":"—", resp+" de "+conv+" convites","chart", conv && resp/conv>=.7?"g":"warn")}${kpi("Concluíram a trilha", concluiram, P.length?Math.round(concluiram/P.length*100)+"% do público":"","check","g")}${kpi("PDIs publicados", pdisPub, pdisRasc?pdisRasc+" em rascunho":"devolutivas enviadas","target")}</div>`;
+  const trilha = `<div class="card" style="margin-bottom:16px"><div class="row between"><h3>Trilha</h3><span class="xs muted">${E.length} etapa(s)</span></div><div class="grid g3" style="margin-top:12px">${E.map((e,i)=>{ const tx = e.enviados?Math.round(e.respondidos/e.enviados*100):0;
+      return `<div class="card flat"><div class="row between nowrap"><b class="small">${i+1}. ${esc(e.titulo)}</b><span class="pill p-mut">${jnFin(e.finalidade)}</span></div>
+        <div class="xs muted" style="margin:6px 0">${i?(e.disparo==="auto"?"Envio automático ao concluir a anterior":"Liberação manual"):"Primeira etapa"} · prazo ${e.prazo_dias} dias</div>
+        <div class="row nowrap" style="gap:8px"><div class="bar" style="flex:1"><i style="width:${tx}%;background:${jnCor(tx)}"></i></div><span class="xs num">${e.respondidos}/${e.enviados}</span></div>
+        ${j.status==="ativa" && i && !e.liberada?`<button class="btn sm primary" style="margin-top:10px" data-act="jn-liberar" data-id="${e.id}" data-j="${id}">${ico("send")} Liberar esta etapa</button>`:""}</div>`; }).join("")}</div></div>`;
+  // 9 Box consolidado
+  const nb = {}; P.forEach(p => { const n = p.pdi && p.pdi.ninebox && p.pdi.ninebox.potencial ? p.pdi.ninebox : jnNineSugerido(p, E); if (n.potencial && n.desempenho){ const k = n.potencial+"-"+n.desempenho; (nb[k] = nb[k] || []).push(p); } });
+  const temNb = Object.keys(nb).length;
+  const nine = `<div class="card" style="margin-bottom:16px"><div class="row between"><h3>9 Box</h3><span class="xs muted">desempenho × potencial · ${temNb?"calculado pelos resultados":"precisa de etapas de Desempenho e Potencial respondidas"}</span></div>
+    <div style="display:grid;grid-template-columns:28px repeat(3,1fr);gap:6px;margin-top:12px">${[3,2,1].map(pt => `<div class="xs muted" style="writing-mode:vertical-rl;transform:rotate(180deg);text-align:center">${["","Baixo","Médio","Alto"][pt]}</div>` + [1,2,3].map(ds => { const L = nb[pt+"-"+ds]||[]; return `<div class="card flat" style="padding:8px;min-height:64px;background:${pt+ds>=5?"var(--ok-soft)":pt+ds<=3?"var(--crit-soft)":"var(--surface-2)"}"><div class="xs b">${NB_NOMES[pt+"-"+ds]}</div><div class="xs muted">${L.length} pessoa(s)</div><div class="xs" style="margin-top:4px">${L.slice(0,3).map(p=>`<a href="#" data-act="jn-pessoa" data-id="${p.id}" data-j="${id}">${esc(p.nome.split(" ")[0])}</a>`).join(", ")}${L.length>3?" …":""}</div></div>`; }).join("")).join("")}
+    <div></div>${["Baixo","Médio","Alto"].map(x=>`<div class="xs muted" style="text-align:center">${x} desempenho</div>`).join("")}</div></div>`;
+  // pessoas
+  const q = (JN.filtro.pq||"").toLowerCase();
+  const PL = P.filter(p => !q || (p.nome+" "+p.email+" "+(p.setor||"")).toLowerCase().includes(q));
+  const linhas = PL.slice(0, 500).map(p => { const st = jnStatusPessoa(p, E);
+    return `<tr><td><b class="small">${esc(p.nome)}</b><div class="xs muted">${esc(p.email)}${p.setor?" · "+esc(p.setor):""}</div></td>
+      <td>${E.map(e => { const c = p.convites.find(x=>x.step_id===e.id); const r = c && c.resultado && c.resultado.geral;
+        return c && c.status==="respondido" ? `<span class="pill p-ok" title="${esc(e.titulo)}">✓ ${r!=null?jnPct(r):""}</span>` : c && c.status==="enviado" ? `<span class="pill p-warn" title="${esc(e.titulo)} · ${c.lembretes} lembrete(s)">✉</span>` : `<span class="pill p-mut" title="${esc(e.titulo)}">—</span>`; }).join(" ")}</td>
+      <td><span class="pill ${st[1]}">${st[0]}</span></td>
+      <td class="r"><button class="btn sm" data-act="jn-pessoa" data-id="${p.id}" data-j="${id}">Resultados e PDI</button></td></tr>`; });
+  const lote = semPdi || pdisRasc ? `<div class="row" style="gap:8px;flex-wrap:wrap">${semPdi?`<button class="btn sm primary" data-act="jn-gerar-pdis" data-id="${id}">${ico("spark")} Gerar PDI sugerido para ${semPdi} pessoa(s) que já responderam</button>`:""}${pdisRasc?`<button class="btn sm" data-act="jn-publicar-pdis" data-id="${id}">${ico("send")} Publicar ${pdisRasc} PDI(s) e enviar devolutivas</button>`:""}</div>` : "";
+  const pessoas = `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h3>Pessoas</h3>${lote}</div>
+    <input type="search" id="jnPq" placeholder="Buscar pessoa, e-mail ou setor" value="${esc(JN.filtro.pq||"")}" style="max-width:320px;margin:10px 0">
+    ${tbl(["Pessoa","Etapas","Situação",""], linhas, {empty:"Nenhuma pessoa encontrada."})}${PL.length>500?`<p class="xs muted">Mostrando 500 de ${PL.length}. Use a busca para encontrar alguém.</p>`:""}</div>`;
+  const rodape = j.status!=="encerrada" ? `<div class="row" style="margin-top:16px"><button class="btn ghost sm" data-act="jn-encerrar" data-id="${id}">Encerrar jornada</button></div>` : "";
+  return h + fila + kp + trilha + nine + pessoas + rodape;
+}
+document.addEventListener("input", e => { if (e.target && e.target.id==="jnPq"){ JN.filtro.pq = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#jnPq"); if (n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(_){} } } });
+
+/* ---------- pessoa: resultados + 9 Box + PDI ---------- */
+function jnPessoaDrawer(jid, pid){
+  const D = JN.painel[jid]; if (!D) return; const p = D.pessoas.find(x=>x.id===pid); if (!p) return;
+  const E = D.etapas, sug = jnPdiSugerido(p, E);
+  const pdi = p.pdi ? {resumo:p.pdi.resumo||"", ninebox:p.pdi.ninebox||sug.ninebox, acoes:p.pdi.acoes||[]} : sug;
+  JN.edit = {jid, pid, acoes:JSON.parse(JSON.stringify(pdi.acoes||[]))};
+  const res = E.map(e => { const c = p.convites.find(x=>x.step_id===e.id); const r = c && c.resultado;
+    return `<div class="card flat"><div class="row between"><b class="small">${esc(e.titulo)}</b>${c&&c.status==="respondido"?`<span class="pill p-ok">${r&&r.geral!=null?jnPct(r.geral):"Respondido"}</span>`:`<span class="pill p-mut">${c?(c.status==="enviado"?"Aguardando resposta":"Não enviado"):"Não enviado"}</span>`}</div>
+      ${r && Array.isArray(r.dims) ? r.dims.map(d=>`<div style="padding:4px 0"><div class="row between xs"><span>${esc(d.d)}</span><b class="num">${jnPct(d.pct)}</b></div><div class="bar" style="margin-top:3px"><i style="width:${Math.max(3,+d.pct||0)}%;background:${jnCor(+d.pct)}"></i></div></div>`).join("") : ""}</div>`; }).join("");
+  const nbv = pdi.ninebox || {};
+  const sel = (id, v) => `<select id="${id}"><option value="">—</option>${[[1,"Baixo"],[2,"Médio"],[3,"Alto"]].map(([k,l])=>`<option value="${k}" ${+v===k?"selected":""}>${l}</option>`).join("")}</select>`;
+  const html = uxCabecalho(esc(p.nome), esc([p.cargo, p.setor, p.gestor_nome?"gestor: "+p.gestor_nome:""].filter(Boolean).join(" · ")))
+    + `<h3 style="margin:16px 0 8px">Resultados</h3><div class="stack" style="gap:8px">${res}</div>`
+    + `<h3 style="margin:18px 0 8px">9 Box</h3><div class="grid g3" style="gap:8px"><label class="xs">Desempenho${sel("jpDes", nbv.desempenho)}</label><label class="xs">Potencial${sel("jpPot", nbv.potencial)}</label><div class="card flat"><div class="xs muted">Quadrante</div><b class="small" id="jpQuad">${esc(nbv.quadrante||"—")}</b></div></div>
+       <p class="xs muted" style="margin-top:6px">Sugestão pelos resultados: desempenho ${jnPct(sug.ninebox.des_pct)}, potencial ${jnPct(sug.ninebox.pot_pct)}. Ajuste se o comitê de calibragem decidir diferente.</p>`
+    + `<div class="row between" style="margin:18px 0 8px"><h3>Plano de Desenvolvimento (PDI)</h3><button class="btn sm ghost" data-act="jp-sugerir">${ico("spark")} Gerar sugestão</button></div>
+       <div class="field"><label for="jpRes">Resumo para a devolutiva</label><textarea id="jpRes" style="min-height:80px">${esc(pdi.resumo||"")}</textarea></div>
+       <div id="jpAcoes">${jnAcoesHtml()}</div><button class="btn sm" data-act="jp-add" style="margin-top:8px">${ico("plus")} Adicionar ação</button>`
+    + `<label class="row" style="gap:8px;margin-top:16px"><input type="checkbox" id="jpGestor" ${p.gestor_email?"checked":"disabled"}> <span class="small">Enviar também ao gestor${p.gestor_email?" ("+esc(p.gestor_email)+")":" (sem e-mail do gestor)"}</span></label>`
+    + `<div class="row between" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="copy-txt" data-v="${esc(jnAppUrl()+"/#meu-"+p.token)}">${ico("link")} Copiar link da página do profissional</button>
+       <span class="row" style="gap:8px"><button class="btn" data-act="jp-salvar" data-v="0">Salvar rascunho</button><button class="btn primary" data-act="jp-salvar" data-v="1">${ico("send")} ${p.pdi&&p.pdi.status==="publicado"?"Atualizar plano":"Publicar e enviar devolutiva"}</button></span></div>`;
+  uxDrawer(html, true);
+}
+function jnAcoesHtml(){
+  const A = (JN.edit||{}).acoes || [];
+  return A.length ? A.map((a,i)=>`<div class="card flat" style="margin-bottom:8px"><div class="grid g3" style="gap:8px"><label class="xs">Competência<input data-jpa="${i}" data-k="competencia" value="${esc(a.competencia||"")}"></label><label class="xs">Tipo<select data-jpa="${i}" data-k="tipo">${["Experiência (70%)","Relacionamento (20%)","Formação (10%)"].map(t=>`<option ${a.tipo===t?"selected":""}>${t}</option>`).join("")}</select></label><label class="xs">Prazo<input type="date" data-jpa="${i}" data-k="prazo" value="${esc(a.prazo||"")}"></label></div>
+    <div class="row nowrap" style="gap:8px;margin-top:8px"><input data-jpa="${i}" data-k="acao" value="${esc(a.acao||"")}" placeholder="Descreva a ação"><button class="btn icon ghost sm" data-act="jp-rem" data-i="${i}" aria-label="Remover ação">✕</button></div>
+    ${a.status&&a.status!=="a_fazer"?`<div class="xs muted" style="margin-top:6px">Andamento informado: ${a.status==="concluida"?"concluída":"em andamento"} · ${a.progresso||0}%</div>`:""}</div>`).join("") : '<p class="small muted">Nenhuma ação. Use “Gerar sugestão” ou adicione manualmente.</p>';
+}
+function jnColetarAcoes(){ document.querySelectorAll("[data-jpa]").forEach(el => { const a = JN.edit.acoes[+el.dataset.jpa]; if (a) a[el.dataset.k] = el.value; }); }
+document.addEventListener("change", e => { const t = e.target; if (t && (t.id==="jpDes"||t.id==="jpPot")){ const d = +($("#jpDes").value||0), p = +($("#jpPot").value||0); const q = $("#jpQuad"); if (q) q.textContent = d&&p ? NB_NOMES[p+"-"+d] : "—"; } });
+async function jnSalvarPdi(publicar, btn){
+  const E = JN.edit; if (!E) return; jnColetarAcoes();
+  const d = +($("#jpDes").value||0) || null, p = +($("#jpPot").value||0) || null;
+  const acoes = E.acoes.filter(a => (a.acao||"").trim()).map((a,i) => ({...a, id:a.id || ("a"+Date.now().toString(36)+i), status:a.status||"a_fazer", progresso:+a.progresso||0}));
+  if (publicar && !acoes.length){ toast("Inclua pelo menos uma ação no PDI antes de publicar"); return; }
+  btn.disabled = true;
+  try {
+    await jnRpc("nx_pdi_salvar", {p_person:E.pid, p_resumo:$("#jpRes").value, p_ninebox:{desempenho:d, potencial:p, quadrante:d&&p?NB_NOMES[p+"-"+d]:null}, p_acoes:acoes, p_publicar:!!publicar, p_avisar_gestor:!!($("#jpGestor")||{}).checked});
+    if (publicar) jnProcessarFila();
+    toast(publicar ? "PDI publicado — devolutiva enviada por e-mail" : "Rascunho do PDI salvo");
+    closeModal(); await jnCarregarPainel(E.jid, true);
+  } catch(e){ toast("Não foi possível salvar: "+(e.message||e)); btn.disabled = false; }
+}
+async function jnLotePdis(jid, publicar, btn){
+  const D = JN.painel[jid]; if (!D) return;
+  const alvo = publicar ? D.pessoas.filter(p=>p.pdi && p.pdi.status!=="publicado") : D.pessoas.filter(p=>!p.pdi && p.convites.some(c=>c.status==="respondido"));
+  if (!alvo.length) return;
+  if (publicar && !confirm(`Publicar ${alvo.length} PDI(s) e enviar a devolutiva por e-mail para cada profissional (e gestor, quando informado)?`)) return;
+  btn.disabled = true; let ok = 0, falha = 0;
+  for (let i = 0; i < alvo.length; i += 5){
+    await Promise.all(alvo.slice(i, i+5).map(async p => {
+      try {
+        const s = publicar ? {resumo:p.pdi.resumo, ninebox:p.pdi.ninebox, acoes:p.pdi.acoes} : jnPdiSugerido(p, D.etapas);
+        await jnRpc("nx_pdi_salvar", {p_person:p.id, p_resumo:s.resumo, p_ninebox:s.ninebox, p_acoes:s.acoes, p_publicar:publicar, p_avisar_gestor:true}); ok++;
+      } catch(e){ falha++; }
+    }));
+    btn.textContent = `Processando ${Math.min(i+5, alvo.length)}/${alvo.length}…`;
+  }
+  if (publicar) jnProcessarFila();
+  toast(`${ok} PDI(s) ${publicar?"publicado(s)":"gerado(s) como rascunho"}${falha?`, ${falha} com erro`:""}`);
+  await jnCarregarPainel(jid, true);
+}
+function jnAddPessoas(jid){
+  JN.add = {jid};
+  uxDrawer(uxCabecalho("Adicionar pessoas", "Os novos participantes recebem a etapa atual automaticamente se a jornada estiver ativa")
+    + `<p class="small muted" style="margin-top:12px">Uma pessoa por linha: <b>Nome; e-mail; setor; cargo; nome do gestor; e-mail do gestor</b>. E-mails já cadastrados são atualizados.</p>
+       <textarea id="jaTxt" style="min-height:220px;font-family:ui-monospace,monospace;font-size:13px"></textarea><div id="jaPrev" class="small" style="margin-top:6px"></div>
+       <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" data-act="ja-salvar">${ico("plus")} Adicionar</button></div>`, true);
+}
+document.addEventListener("input", e => { if (e.target && e.target.id==="jaTxt"){ const r = jnParsePessoas(e.target.value); const pv = $("#jaPrev"); if (pv) pv.innerHTML = `<b>${r.pessoas.length}</b> válida(s)${r.erros.length?` · ${r.erros.length} com problema`:""}`; } });
+
+/* ---------- respondente: link pessoal (#j-TOKEN) ---------- */
+async function jnCarregarConvite(token){
+  try {
+    if (!SB.client) throw new Error("Sem conexão com a base de dados.");
+    const c = await jnRpc("nx_jornada_convite", {p_token:token});
+    if (!c){ JN.pub = {token, estado:"nao"}; }
+    else if (c.status === "respondido" || c.encerrada){ JN.pub = {token, estado:c.encerrada?"encerrada":"respondido", c}; }
+    else {
+      JN.pub = {token, estado:"ok", c};
+      PUB = {slug:c.slug, token, jn:c, estado:"carregando", resp:{}, mem:{}, tmp:{}, ident:{nome:c.nome, email:c.email}, etapa:"intro"};
+      await pubCarregar(c.slug);
+      if (PUB && PUB.d) PUB.d.empresa = c.empresa;
+    }
+  } catch(e){ JN.pub = {token, estado:"erro", erro:e.message||String(e)}; }
+  render(true);
+}
+function jnRenderPublico(root, keep){
+  const r = rota();
+  if (r.startsWith("meu-")){ root.innerHTML = jnMeuHtml(r.slice(4)); if (!keep) window.scrollTo(0,0); return; }
+  const token = r.slice(2);
+  if (!JN.pub || JN.pub.token !== token){ JN.pub = {token, estado:"carregando"}; jnCarregarConvite(token); }
+  const P = JN.pub;
+  if (P.estado==="carregando") { root.innerHTML = pubMsg ? pubMsg("Carregando…", "Preparando o seu questionário.", "pulse") : ""; return; }
+  if (P.estado==="nao") { root.innerHTML = pubMsg("Link não encontrado", "Este convite não existe ou foi cancelado. Fale com a consultoria responsável.", "alert"); return; }
+  if (P.estado==="erro") { root.innerHTML = pubMsg("Não foi possível abrir", esc(P.erro||""), "alert"); return; }
+  if (P.estado==="encerrada") { root.innerHTML = pubMsg("Programa encerrado", "Este programa já foi encerrado. Obrigado pelo interesse.", "check"); return; }
+  if (P.estado==="respondido") { root.innerHTML = pubMsg("Você já respondeu esta etapa", "Obrigado pela participação!", "check").replace(/(<\/p>)(?![\s\S]*<\/p>)/, `$1<div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#meu-${esc(P.c.meu)}">Ver minhas etapas e resultados</a></div>`); return; }
+  const y = window.scrollY; root.innerHTML = pubHtml();
+  if (keep) window.scrollTo(0, y); else window.scrollTo(0, 0);
+}
+{ const _env = pubEnviar;
+  pubEnviar = async function(){
+    if (!PUB || !PUB.token) return _env();
+    if (PUB.enviando) return;
+    const c = PUB.d.config || {}; PUB.enviando = true; PUB.erroEnvio = ""; render(true);
+    try {
+      const data = await jnRpc("nx_jornada_submit", {p_token:PUB.token, p_respostas:PUB.resp, p_consent:c.termo||null, p_ua:navigator.userAgent});
+      PUB.envio = data; PUB.res = (data && data.resultado) || null; PUB.etapa = "fim"; jnProcessarFila();
+    } catch(e){ PUB.erroEnvio = "Não foi possível enviar: " + (e.message || String(e)); }
+    PUB.enviando = false; render();
+  };
+}
+{ const _fim = pubFim;
+  pubFim = function(){
+    const h = _fim(); if (!PUB || !PUB.token || !PUB.envio) return h;
+    const e = PUB.envio, nota = e.proxima ? "A próxima etapa do programa foi enviada para o seu e-mail." : e.ultima ? "Você concluiu todas as etapas. Você receberá a devolutiva com os resultados e o seu plano por e-mail." : "A próxima etapa será enviada assim que for liberada pela consultoria.";
+    return h.replace(/<div class="row" style="justify-content:center;margin-top:20px"><button class="btn" data-act="pub-novo">[^<]*<\/button><\/div>/, `<div class="banner info" style="margin-top:18px;text-align:left"><span>${nota} Enviamos também uma confirmação para ${esc(PUB.jn.email)}.</span></div><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#meu-${esc(PUB.jn.meu)}">Ver minhas etapas e resultados</a></div>`);
+  };
+}
+
+/* ---------- página do profissional / gestor (#meu-TOKEN) ---------- */
+async function jnCarregarMeu(token){
+  try { const d = SB.client ? await jnRpc("nx_meu_plano", {p_token:token}) : null; JN.meu = {token, estado:d?"ok":"nao", d}; }
+  catch(e){ JN.meu = {token, estado:"erro", erro:e.message||String(e)}; }
+  if (isPubRoute()) render(true);
+}
+const JN_ST = {a_fazer:"A fazer", em_andamento:"Em andamento", concluida:"Concluída"};
+function jnMeuHtml(token){
+  if (!JN.meu || JN.meu.token !== token){ JN.meu = {token, estado:"carregando"}; jnCarregarMeu(token); }
+  const M = JN.meu;
+  if (M.estado==="carregando") return pubMsg("Carregando…", "Buscando o seu plano.", "pulse");
+  if (M.estado!=="ok") return pubMsg("Página não encontrada", M.erro ? esc(M.erro) : "Este link não existe. Fale com a consultoria responsável.", "alert");
+  const d = M.d, gest = d.papel==="gestor", pdi = d.pdi;
+  const e = d.empresa||{}, logo = typeof safeHttpUrl==="function" ? safeHttpUrl(e.logo_url) : "";
+  const topo = `<div class="pub-wrap"><header class="pub-top"><div class="row nowrap" style="gap:12px">${logo?`<img src="${esc(logo)}" alt="${esc(e.nome)}" class="pub-logo">`:""}<div><b>${esc(e.nome||"NexusConsulting")}</b><div class="xs muted">${esc(d.jornada)}${d.cliente?" · "+esc(d.cliente):""}</div></div></div></header><main class="pub-main" style="max-width:820px">`;
+  const intro = `<div class="card fade-up pub-card"><span class="pill p-acc">${gest?"Visão do gestor":"Minha página"}</span><h1 style="margin:10px 0 4px">${gest?"Plano de desenvolvimento de "+esc(d.nome):"Olá, "+esc(d.nome.split(" ")[0])+"!"}</h1><p class="small muted">${gest?"Acompanhe a evolução e deixe comentários para apoiar o desenvolvimento.":"Aqui você acompanha as suas etapas, os seus resultados e atualiza o seu plano de desenvolvimento."}</p></div>`;
+  const etapas = `<div class="card fade-up pub-card"><h3>Etapas do programa</h3>${d.etapas.map((s,i)=>`<div class="row between" style="padding:10px 0;border-top:1px solid var(--line);gap:10px"><span class="small"><b>${i+1}. ${esc(s.titulo)}</b>${s.prazo&&s.status==="enviado"?`<span class="xs muted"> · prazo ${fd(s.prazo)}</span>`:""}</span>${s.status==="respondido"?`<span class="pill p-ok">Concluída${s.resultado&&s.resultado.geral!=null?" · "+jnPct(s.resultado.geral):""}</span>`:s.link?`<a class="btn sm primary" href="#j-${esc(s.link)}">Responder</a>`:`<span class="pill p-mut">${s.status==="enviado"?"Pendente":"Aguardando"}</span>`}</div>`).join("")}</div>`;
+  if (!pdi) return topo + intro + etapas + `<div class="card fade-up pub-card"><h3>Resultados e plano</h3><p class="small muted">${gest?"O plano ainda não foi publicado.":"Assim que a consultoria concluir a análise, os seus resultados e o seu plano aparecem aqui — você também recebe um aviso por e-mail."}</p></div></main></div>`;
+  const nb = pdi.ninebox||{};
+  const dims = {}; d.etapas.forEach(s => s.resultado && (s.resultado.dims||[]).forEach(x => { (dims[x.d] = dims[x.d]||[]).push(+x.pct); }));
+  const DL = Object.entries(dims).map(([k,v])=>[k, v.reduce((a,b)=>a+b,0)/v.length]).sort((a,b)=>b[1]-a[1]);
+  const A = pdi.acoes||[], feitas = A.filter(a=>a.status==="concluida").length, prog = A.length ? Math.round(A.reduce((s,a)=>s+(a.status==="concluida"?100:+a.progresso||0),0)/A.length) : 0;
+  const resultado = `<div class="card fade-up pub-card"><h3>Resultados</h3>${nb.quadrante?`<div class="banner info" style="margin:10px 0"><span><b>9 Box:</b> ${esc(nb.quadrante)}</span></div>`:""}${pdi.resumo?`<p class="small" style="white-space:pre-line">${esc(pdi.resumo)}</p>`:""}
+    ${DL.map(([k,v])=>`<div style="padding:5px 0"><div class="row between small"><span>${esc(k)}</span><b class="num">${jnPct(v)}</b></div><div class="bar" style="margin-top:3px"><i style="width:${Math.max(3,v)}%;background:${jnCor(v)}"></i></div></div>`).join("")}</div>`;
+  const plano = `<div class="card fade-up pub-card"><div class="row between"><h3>Plano de desenvolvimento</h3><span class="small b">${prog}% · ${feitas}/${A.length} concluídas</span></div><div class="bar" style="margin:8px 0 14px"><i style="width:${prog}%;background:${jnCor(prog)}"></i></div>
+    ${A.map(a=>`<div class="card flat" style="margin-bottom:10px"><div class="row between nowrap" style="gap:8px;align-items:flex-start"><div><span class="xs muted">${esc(a.tipo||"")}${a.competencia?" · "+esc(a.competencia):""}${a.prazo?" · até "+fd(a.prazo):""}</span><div class="small b" style="margin-top:2px">${esc(a.acao)}</div></div><span class="pill ${a.status==="concluida"?"p-ok":a.status==="em_andamento"?"p-warn":"p-mut"}">${JN_ST[a.status]||"A fazer"}</span></div>
+      ${gest?"":`<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><select data-meu-st="${esc(a.id)}" style="width:auto">${Object.entries(JN_ST).map(([k,l])=>`<option value="${k}" ${(a.status||"a_fazer")===k?"selected":""}>${l}</option>`).join("")}</select><label class="xs row" style="gap:6px">Progresso <input type="range" min="0" max="100" step="10" value="${+a.progresso||0}" data-meu-pg="${esc(a.id)}" aria-label="Progresso"><b>${+a.progresso||0}%</b></label></div>`}
+      ${(a.notas||[]).map(n=>`<div class="xs" style="margin-top:8px;padding:8px;border-radius:8px;background:var(--surface-2)"><b>${esc(n.nome)}${n.autor==="gestor"?" (gestor)":""}:</b> ${esc(n.texto)} <span class="muted">· ${fd(n.em)}</span></div>`).join("")}
+      <div class="row nowrap" style="gap:6px;margin-top:8px"><input data-meu-nota="${esc(a.id)}" placeholder="${gest?"Deixe um comentário de apoio":"Registre o que você fez"}"><button class="btn sm" data-act="meu-nota" data-id="${esc(a.id)}">Enviar</button></div></div>`).join("") || '<p class="small muted">Nenhuma ação cadastrada.</p>'}</div>`;
+  return topo + intro + resultado + plano + etapas + `<p class="xs muted" style="text-align:center;margin:18px 0">Atualizado em ${fd(pdi.atualizado_em)} · as informações são confidenciais (LGPD).</p></main></div>`;
+}
+async function jnMeuAtualizar(acao, campos){
+  const M = JN.meu; if (!M || !M.d) return;
+  try { const novas = await jnRpc("nx_meu_plano_atualizar", {p_token:M.token, p_acao:acao, p_status:campos.status||null, p_progresso:campos.progresso!=null?campos.progresso:null, p_nota:campos.nota||null});
+    M.d.pdi.acoes = novas; M.d.pdi.atualizado_em = new Date().toISOString(); render(true); toast("Atualizado"); }
+  catch(e){ toast("Não foi possível salvar: "+(e.message||e)); }
+}
+document.addEventListener("change", e => { const t = e.target; if (!t || !t.dataset) return;
+  if (t.dataset.meuSt) jnMeuAtualizar(t.dataset.meuSt, {status:t.value, progresso:t.value==="concluida"?100:undefined});
+  if (t.dataset.meuPg) jnMeuAtualizar(t.dataset.meuPg, {progresso:+t.value}); });
+
+/* ---------- ações ---------- */
+Object.assign(HANDLERS, {
+  "jn-nova": () => jnNova(),
+  "jw-prox": () => { jnWizColetar(); if (!jnWizValida()) return; JN.wiz.passo++; jnWizRender(); },
+  "jw-ant": () => { jnWizColetar(); JN.wiz.passo--; jnWizRender(); },
+  "jw-mover": el => { jnWizColetar(); const E = JN.wiz.etapas, i = +el.dataset.i, d = +el.dataset.d; [E[i], E[i+d]] = [E[i+d], E[i]]; jnWizRender(); },
+  "jw-rem": el => { jnWizColetar(); JN.wiz.etapas.splice(+el.dataset.i, 1); jnWizRender(); },
+  "jw-colab": () => { const W = JN.wiz; const L = S.colaboradores.filter(x=>x.cliente===W.cliente && x.email && x.status!=="Inativo");
+    const linhas = L.map(p => { const g = p.gestor ? PES(p.gestor) : null; const st = SETOR(p.setor); return [p.nome, p.email, st?st.nome:"", p.cargo||"", g?g.nome:"", g&&g.email?g.email:""].join("; "); });
+    const a = $("#jwTxt"); a.value = (a.value.trim()?a.value.trim()+"\n":"") + linhas.join("\n"); a.dispatchEvent(new Event("input", {bubbles:true})); toast(L.length+" colaborador(es) adicionados"); },
+  "jw-modelo": () => { const t = "Nome; e-mail; setor; cargo; nome do gestor; e-mail do gestor\nAna Souza; ana@empresa.com; Comercial; Vendedora; Carlos Lima; carlos@empresa.com"; try { navigator.clipboard.writeText(t); toast("Modelo copiado — cole numa planilha ou aqui"); } catch(e){ toast("Copie: " + t); } },
+  "jw-salvar": el => { jnWizColetar(); jnWizSalvar(el.dataset.v==="1", el); },
+  "jn-atualizar": el => { JN.painel[el.dataset.id] = JN.painel[el.dataset.id]; jnCarregarPainel(el.dataset.id); toast("Atualizando…"); },
+  "jn-iniciar": async el => { if (!confirm("Enviar os convites da primeira etapa para todas as pessoas desta jornada?")) return; el.disabled = true;
+    try { const n = await jnRpc("nx_jornada_iniciar", {p_journey:el.dataset.id, p_app_url:jnAppUrl()}); jnProcessarFila(); toast(n+" convite(s) enviados para a fila"); JN.lista = null; await jnCarregarPainel(el.dataset.id, true); } catch(e){ toast(e.message||String(e)); el.disabled = false; } },
+  "jn-lembrar": async el => { el.disabled = true; try { const n = await jnRpc("nx_jornada_lembrar", {p_journey:el.dataset.id}); jnProcessarFila(); toast(n ? n+" lembrete(s) enviados" : "Ninguém para lembrar agora (o último lembrete foi há menos de 12 h)"); await jnCarregarPainel(el.dataset.id, true); } catch(e){ toast(e.message||String(e)); } el.disabled = false; },
+  "jn-liberar": async el => { el.disabled = true; try { const n = await jnRpc("nx_jornada_liberar", {p_step:el.dataset.id}); jnProcessarFila(); toast(n+" convite(s) desta etapa enviados"); await jnCarregarPainel(el.dataset.j, true); } catch(e){ toast(e.message||String(e)); el.disabled = false; } },
+  "jn-encerrar": async el => { if (!confirm("Encerrar a jornada? Links pendentes deixam de aceitar respostas; resultados e PDIs continuam disponíveis.")) return;
+    const {error} = await SB.client.from("journeys").update({status:"encerrada", updated_at:new Date().toISOString()}).eq("id", el.dataset.id); if (error){ toast(error.message); return; } toast("Jornada encerrada"); JN.lista = null; jnCarregarPainel(el.dataset.id, true); },
+  "jn-pessoa": el => jnPessoaDrawer(el.dataset.j, el.dataset.id),
+  "jn-gerar-pdis": el => jnLotePdis(el.dataset.id, false, el),
+  "jn-publicar-pdis": el => jnLotePdis(el.dataset.id, true, el),
+  "jn-add-pessoas": el => jnAddPessoas(el.dataset.id),
+  "ja-salvar": async el => { const jid = JN.add.jid, r = jnParsePessoas(($("#jaTxt")||{}).value); if (!r.pessoas.length){ toast("Nenhum e-mail válido"); return; } el.disabled = true;
+    try { const tenant = SB.ctx.tenant_id;
+      for (let i = 0; i < r.pessoas.length; i += 500){ const {error} = await SB.client.from("journey_people").upsert(r.pessoas.slice(i,i+500).map(p=>({tenant_id:tenant, journey_id:jid, nome:p.nome, email:p.email, setor:p.setor||null, cargo:p.cargo||null, gestor_nome:p.gestor_nome||null, gestor_email:p.gestor_email||null})), {onConflict:"journey_id,email"}); if (error) throw error; }
+      const n = await jnRpc("nx_jornada_sincronizar", {p_journey:jid}); jnProcessarFila();
+      closeModal(); toast(`${r.pessoas.length} pessoa(s) salvas${n?`, ${n} convite(s) enviados`:""}`); await jnCarregarPainel(jid, true);
+    } catch(e){ toast("Não foi possível salvar: "+(e.message||e)); el.disabled = false; } },
+  "jp-sugerir": () => { const D = JN.painel[JN.edit.jid], p = D.pessoas.find(x=>x.id===JN.edit.pid), s = jnPdiSugerido(p, D.etapas);
+    JN.edit.acoes = s.acoes; $("#jpRes").value = s.resumo; $("#jpAcoes").innerHTML = jnAcoesHtml();
+    if (s.ninebox.desempenho) $("#jpDes").value = s.ninebox.desempenho; if (s.ninebox.potencial) $("#jpPot").value = s.ninebox.potencial; $("#jpDes").dispatchEvent(new Event("change",{bubbles:true})); toast("Sugestão gerada a partir das menores pontuações — revise antes de publicar"); },
+  "jp-add": () => { jnColetarAcoes(); JN.edit.acoes.push({id:"a"+Date.now().toString(36), competencia:"", tipo:"Experiência (70%)", acao:"", prazo:"", status:"a_fazer", progresso:0}); $("#jpAcoes").innerHTML = jnAcoesHtml(); },
+  "jp-rem": el => { jnColetarAcoes(); JN.edit.acoes.splice(+el.dataset.i, 1); $("#jpAcoes").innerHTML = jnAcoesHtml(); },
+  "jp-salvar": el => jnSalvarPdi(el.dataset.v==="1", el),
+  "meu-nota": el => { const i = document.querySelector(`[data-meu-nota="${CSS.escape(el.dataset.id)}"]`); const t = i && i.value.trim(); if (!t){ toast("Escreva algo antes de enviar"); return; } jnMeuAtualizar(el.dataset.id, {nota:t}); }
+});
+
+/* ---------- rotas, menu e orientação ---------- */
+ROUTES.jornadas = vJornadas;
+ROUTES.jornada = () => vJornada(rota().slice(8));
+{ const g = MENU.find(([n,items]) => items.some(it => it.n==="Diagnósticos")); if (g){ const it = g[1].find(x=>x.n==="Diagnósticos"); if (it && it.sub && !it.sub.some(s=>s[0]==="jornadas")) it.sub.unshift(["jornadas","Jornadas"]); } }
+if (typeof UX_PAI!=="undefined") UX_PAI.jornada = "jornadas";
+if (typeof GUIAS!=="undefined") Object.assign(GUIAS, {
+  jornadas:{t:"Jornadas", o:"Programas de diagnóstico por empresa: quem participa, quais diagnósticos em sequência, convites, resultados, 9 Box e PDI.", c:"Clique em “Nova jornada”: escolha o cliente, cole a lista de e-mails, monte a trilha e envie. Convites, próxima etapa, lembretes e confirmações são automáticos.", obj:"Aplicar diagnósticos na empresa inteira com o mínimo de trabalho manual e acompanhar tudo num só lugar."},
+  jornada:{t:"Painel da jornada", o:"O acompanhamento de um programa: adesão por etapa, 9 Box consolidado e a situação de cada pessoa.", c:"Lembre quem não respondeu, libere etapas manuais, gere os PDIs sugeridos e publique as devolutivas — o profissional e o gestor recebem por e-mail.", obj:"Transformar respostas em planos de desenvolvimento com rapidez."}
+});
 /* ---------- inicialização ---------- */
 sbInit();
 authInit();
 if (S.ultProc !== iso(HOJE)){ processarNotificacoes(false); save(); }
-try { if (!EXIGE_LOGIN && !/^pub-/.test(rota()) && !sessionStorage.getItem("nx_alerta")){ const v = alertasValidade(0).length; if (v) setTimeout(()=>toast(`${v} controle(s) de conformidade vencido(s) — veja Conformidade`), 1200); sessionStorage.setItem("nx_alerta","1"); } } catch(e){}
+try { if (!EXIGE_LOGIN && !/^pub-/.test(rota())){ const v = alertasValidade(0).length; if (v) setTimeout(()=>toast(`${v} controle(s) de conformidade vencido(s) — veja Conformidade`), 1200); } } catch(e){}
 render();
 </script>
 </body>

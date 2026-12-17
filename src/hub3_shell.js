@@ -2,9 +2,9 @@
 /* ================= CAMADA TAILADMIN: shell, componentes e gráficos ================= */
 document.documentElement.style.setProperty("--grid-shape", `url("${GRID_SVG}")`);
 const isDark = () => document.documentElement.classList.contains("dark");
-let SYNC = {ok:false, t:"Salvo neste navegador"};
-function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Sincronizado na sua conta":"Salvo neste navegador")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
-const syncHtml = () => `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
+let SYNC = {ok:false, t:"Aguardando conexão com a base de dados"};
+function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
+const syncHtml = () => (typeof SB!=="undefined" && SB.client) ? sbBadge() : `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
 function modal(html, wide){
   const m = $("#modal"); m.className = "modal"+(wide?" wide":"");
   let out = String(html||"");
@@ -297,9 +297,9 @@ function vPainel(){
 function rerenderShell(){ renderNav(rota()); renderTop(); }
 const EXTRA_HANDLERS = {
  "sb-toggle": el => { const v = el.dataset.v; openSub = openSub===v ? "" : v; renderNav(rota()); },
- "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; try { localStorage.setItem("hub_sb", sbCollapsed?"1":"0"); } catch(e){} applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
+ "sb-menu": () => { if (window.innerWidth >= 1280){ sbCollapsed = !sbCollapsed; if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs({sb:sbCollapsed?1:0}); applySidebar(); } else { sbMobile = !sbMobile; applySidebar(); renderTop(); } },
  "app-menu": () => { appMenu = !appMenu; renderTop(); },
- theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d); try { localStorage.setItem("hub_theme", d?"dark":"light"); } catch(e){} if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
+ theme: () => { const d = !isDark(); document.documentElement.classList.toggle("dark", d);  if (typeof DB!=="undefined"&&DB.savePrefs) DB.savePrefs(null, {theme:d?"dark":"light"}); render(true); },
  dd: el => { openDD = openDD===el.dataset.v ? null : el.dataset.v; renderTop(); },
  "dd-close": () => { openDD = null; renderTop(); },
  "search-go": () => { openDD = null; searchQ = ""; renderTop(); },
@@ -309,7 +309,6 @@ const EXTRA_HANDLERS = {
  "go-admin": () => { openDD = null; go("admin"); }, "go-ia": () => { openDD = null; go("ia"); },
  sair: () => { openDD = null; renderTop(); toast("Sessão encerrada (demonstração)"); }
 };
-try { sbCollapsed = localStorage.getItem("hub_sb")==="1"; } catch(e){}
 document.addEventListener("click", e => {
   if (openDD && !e.target.closest("[data-dd]")){ openDD = null; if (e.target.id!=="hubSearch") renderTop(); }
   if (sbMobile && e.target.closest("#backdrop")){ sbMobile = false; applySidebar(); renderTop(); }

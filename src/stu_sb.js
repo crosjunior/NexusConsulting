@@ -6,8 +6,11 @@ const SB_URL = "https://imbpwknjiumqerppztia.supabase.co";
 const SB_KEY = "sb_publishable_ZOY79af5TiJtrieL3OlyMQ_MUW0CaQa";
 const SB = {client:null, session:null, ctx:null, ok:false, status:"Desconectado", last:null, erro:"", pushT:null, pushing:false, tipos:null, counts:null, imports:null};
 function sbBadge(){
-  const cor = SB.ok ? "bg-success-500" : SB.erro ? "bg-error-500" : "bg-gray-400";
-  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${SB.ok?"Supabase · "+esc(SB.ctx?SB.ctx.consultoria:"conectado")+(SB.last?" · "+SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""):"Supabase desconectado"}</span></a>`;
+  const salvando = SB.ok && (SB.pend || SB.pushing);
+  const cor = SB.erro && SB.ok ? "bg-error-500" : salvando ? "bg-warning-500" : SB.ok ? "bg-success-500" : "bg-gray-400";
+  const hora = SB.last ? " · " + SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) : "";
+  const txt = !SB.ok ? "Base de dados desconectada" : SB.erro ? "Erro ao gravar — tentando de novo" : salvando ? "Gravando na base de dados…" : "Gravado na base de dados" + hora;
+  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
 }
 function sbRefreshBadge(){ const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 function sbInit(){
@@ -18,9 +21,6 @@ function sbInit(){
     SB.client.auth.getSession().then(async ({data}) => {
       if (data && data.session) await sbOnLogin(data.session);
       else {
-        if (typeof EXIGE_LOGIN!=="undefined" && EXIGE_LOGIN && !isPubRoute()){
-          try { localStorage.removeItem(LS); } catch(e){}
-        }
         if (typeof AUTH!=="undefined"){ AUTH.pronto = true; render(); }
       }
     }).catch(e => {
@@ -66,33 +66,77 @@ async function sbOnLogin(session){
   } catch(e){ SB.ok = false; SB.erro = "Falha ao conectar: "+(e.message||e); SB.status = SB.erro; }
   sbRefreshBadge();
 }
+/* Fonte única: a base de dados. Nada é guardado no navegador.
+   Dados antigos que tenham ficado no navegador (versões anteriores) sobem para o banco uma única vez. */
+function sbLimparLegado(){ LEGADO = null; try { ["ca_hrhub_v2","nx_tours","hub_theme","hub_sb"].forEach(k=>localStorage.removeItem(k)); } catch(e){} }
 async function sbPull(){
   const {data, error} = await SB.client.rpc("get_workspace_state");
   if (error) throw error;
-  if (data && data.state && data.state.v===2){
-    const remoto = new Date(data.updated_at).getTime();
-    if (!S.updatedAt || remoto >= (S.updatedAt||0) || S.exemplo){
-      const perfil = S.perfil, tenant = S.tenant;
-      S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio(); persistLocal();
-      SB.last = new Date(data.updated_at);
-      return;
-    }
+  const remoto = data && data.state && data.state.v===2 ? data : null;
+  const tRem = remoto ? new Date(remoto.updated_at).getTime() : 0;
+  const uid = SB.session && SB.session.user && SB.session.user.id;
+  const L = LEGADO;
+  const legadoValido = L && L.v===2 && !L.exemplo && L.semDemo && (L.updatedAt||0) > tRem
+    && (L.owner ? L.owner === uid : (!SB.ctx || !L.tenant || L.tenant.nome === SB.ctx.consultoria));
+  const perfil = S.perfil, tenant = S.tenant;
+  if (legadoValido && can("editar")){
+    S = L; S.perfil = perfil; S.tenant = tenant; S.owner = uid; ensureStudio();
+    const ok = await sbPush(true);
+    if (ok){ sbLimparLegado(); toast("Dados que estavam só neste navegador foram gravados na base de dados"); }
+    return;
+  }
+  sbLimparLegado();
+  if (remoto){
+    S = remoto.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
+    return;
   }
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
-  if (!SB.ok || !SB.client) return;
-  if (typeof can==="function" && !can("editar")) return;
-  if (SB.pushing){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1500); return; }
-  SB.pushing = true;
+  if (!SB.ok || !SB.client) return false;
+  if (typeof can==="function" && !can("editar")) return false;
+  if (SB.pushing){ SB.pend = true; return false; }
+  SB.pushing = true; SB.pend = false; sbRefreshBadge();
+  let ok = false;
   try {
     const {data, error} = await SB.client.rpc("save_workspace_state", {p_state:S, p_versao:"nexus-2026.12"});
     if (error) throw error;
-    SB.last = new Date(data || Date.now()); SB.erro = "";
-  } catch(e){ SB.erro = "Falha ao gravar: "+(e.message||e); }
-  SB.pushing = false; sbRefreshBadge();
+    SB.last = new Date(data || Date.now()); SB.versaoRemota = SB.last.getTime(); SB.erro = ""; SB.falhas = 0; ok = true;
+  } catch(e){
+    SB.erro = "Falha ao gravar: "+(e.message||e); SB.pend = true; SB.falhas = (SB.falhas||0) + 1;
+    clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), Math.min(30000, 3000 * SB.falhas));
+    if (SB.falhas === 1 && typeof render==="function") render(true);
+  }
+  SB.pushing = false;
+  if (ok && SB.pend){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 300); }
+  sbRefreshBadge();
+  return ok;
 }
-function save(){ S.updatedAt = Date.now(); persistLocal(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000); if (SB.ok){ clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 1800); } }
+function save(){
+  S.updatedAt = Date.now(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000);
+  if (SB.ok){ SB.pend = true; clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 600); sbRefreshBadge(); }
+}
+/* consulta: ao voltar para a aba (ou a cada 60 s) relê a base se outra pessoa gravou algo */
+async function sbRecarregarSeMudou(){
+  if (!SB.ok || SB.pushing || SB.pend || document.hidden) return;
+  if (document.querySelector("#modalBg.show") || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) return;
+  try {
+    const {data, error} = await SB.client.rpc("get_workspace_state");
+    if (error || !data || !data.state || data.state.v!==2) return;
+    const t = new Date(data.updated_at).getTime();
+    if (SB.versaoRemota && t <= SB.versaoRemota) return;
+    if (SB.pushing || SB.pend) return;
+    const perfil = S.perfil, tenant = S.tenant;
+    S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    SB.last = new Date(data.updated_at); SB.versaoRemota = t;
+    if (typeof clearAlertasCache==="function") clearAlertasCache();
+    render(true);
+  } catch(e){}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sbRecarregarSeMudou(); });
+setInterval(sbRecarregarSeMudou, 60000);
+window.addEventListener("beforeunload", e => { if (SB.ok && (SB.pend || SB.pushing)){ e.preventDefault(); e.returnValue = ""; } });
 async function sbLoadTipos(){
   if (!SB.ok) return;
   const {data, error} = await SB.client.from("diagnostic_types").select("id,nome,metodologia,descricao,escala_padrao,sistema").order("sistema",{ascending:false}).order("nome");

@@ -99,7 +99,7 @@ const TOURS = [
 ];
 
 /* ---------- central de ajuda ---------- */
-const toursFeitos = () => { try { return JSON.parse(localStorage.getItem("nx_tours")||"{}"); } catch(e){ return {}; } };
+const toursFeitos = () => Object.assign({}, typeof DB!=="undefined" && DB.uiPrefs && DB.uiPrefs.tours || {});
 let AJ_Q = "";
 function vAjuda(){
   const F = toursFeitos(), q = AJ_Q.trim().toLowerCase();
@@ -155,7 +155,6 @@ function tourDesenhar(){
 function tourFechar(concluido){
   if (TOUR && concluido){
     const F = toursFeitos(); F[TOUR.t.id] = new Date().toISOString();
-    try { localStorage.setItem("nx_tours", JSON.stringify(F)); } catch(e){}
     if (typeof DB!=="undefined" && DB.savePrefs) DB.savePrefs({tours: F});
     toast("Tour concluído: " + TOUR.t.t);
   }
