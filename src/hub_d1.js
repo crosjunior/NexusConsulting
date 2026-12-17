@@ -5,7 +5,7 @@ const PROB_ETAPA = {"Lead":10,"Qualificação":20,"Diagnóstico inicial":35,"Pro
 const FASES_PROJ = ["Planejamento","Diagnóstico","Execução","Entrega","Encerrado"];
 const TIPOS_CONTRATO = ["Projeto","Recorrente","Banco de horas","Success fee"];
 const STATUS_CONTRATO = ["Rascunho","Em assinatura","Assinado","Encerrado"];
-const PERFIS = ["Dono","Consultor","Analista","RH Cliente","Gestor Cliente","Colaborador"];
+const PERFIS = ["Dono","Consultor","Analista","Professor","RH Cliente","Gestor Cliente","Colaborador"];
 
 /* SINAPSE 180° — 7 dimensões, 4 comportamentos observáveis cada (redação própria) */
 const SINAPSE = [
@@ -128,11 +128,11 @@ const REGRAS = [
  ["RN-13","Exclusão de titular anonimiza dados e preserva agregados."],["RN-14","DISC é apoio ao autoconhecimento e não é critério único de decisão."]
 ];
 const PERMISSOES = [
- ["Carteira de clientes","CRUD","Atribuídos","Leitura","—","—","—"],
- ["Contratos/financeiro","CRUD","Leitura","Leitura","Ver o seu","—","—"],
- ["Config. de avaliações","CRUD","CRUD","Apoio","Solicitar","—","—"],
- ["Resultados individuais 360","Total","Atribuídos","—","Liberados","Seu time liberado","O seu liberado"],
- ["Respostas identificadas","Restrito","Restrito","—","—","—","—"],
- ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do departamento","—"],
- ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","—"]
+ ["Carteira de clientes","CRUD","Atribuídos","Leitura","Atribuídos","—","—","—"],
+ ["Contratos/financeiro","CRUD","Leitura","Leitura","—","Ver o seu","—","—"],
+ ["Config. de avaliações","CRUD","CRUD","Apoio","Treinamentos","Solicitar","—","—"],
+ ["Resultados individuais 360","Total","Atribuídos","—","—","Liberados","Seu time liberado","O seu liberado"],
+ ["Respostas identificadas","Restrito","Restrito","—","—","—","—","—"],
+ ["NR-01","Total","Atribuídos","—","—","Agregado k≥5","Agregado do departamento","—"],
+ ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","Compartilhados","—"]
 ];

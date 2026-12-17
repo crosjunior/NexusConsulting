@@ -106,8 +106,33 @@ const HANDLERS = {
  "sel-cli": el => { S.clienteSel = el.dataset.id; save(); toast("Plataforma filtrada por "+cliNome(el.dataset.id)); render(true); },
  "cli-novo": () => abrirModalCliente("Novo cliente", {status:"Ativo",consultor:S.tenant.consultor||consultoresOpts()[0],porte:"Médio"}, v => { const c = {...v,id:uid("cl"),tags:[],cor:hashCor(v.fantasia)}; S.clientes.push(c); marcarReal(); (v.contatosEmpresa||[]).forEach(ct=>{ const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); }); logA("Cadastrou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); setTimeout(()=>go("cliente-"+c.id),50); }),
  "cli-edit": el => { const c = CLI(el.dataset.id); abrirModalCliente("Editar cliente", c, v => { Object.assign(c, v); (v.contatosEmpresa||[]).forEach(ct=>{ const ex = S.contatos.find(x=>x.cliente===c.id && ((ct.email&&x.email===ct.email)||(ct.nome&&x.nome===ct.nome))); if (ex){ ex.nome=ct.nome; ex.whats=ct.tel||ex.whats; ex.tel=ct.tel||ex.tel; ex.email=ct.email||ex.email; if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ex); } else { const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); } }); logA("Editou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); }); },
- "ct-novo": el => openForm("Novo contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],{},v=>{ const ct = {...v,id:uid("ct"),cliente:el.dataset.c}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }),
- "ct-edit": el => { const x = S.contatos.find(c=>c.id===el.dataset.id); openForm("Editar contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del"}); },
+ "ct-novo": el => {
+   const cid = el.dataset.c || S.clienteSel || "";
+   const cgs = ensureCargosPadrao(cid).map(g=>g.nome);
+   openForm("Novo contato",[
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor","RH"]},
+     {k:"foto",l:"Foto do contato",t:"avatar_photo"},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],{},v=>{ const ct = {...v,id:uid("ct"),cliente:cid}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }, {wide:true});
+ },
+ "ct-edit": el => {
+   const x = S.contatos.find(c=>c.id===el.dataset.id); if (!x) return;
+   const cgs = ensureCargosPadrao(x.cliente).map(g=>g.nome);
+   if (x.cargo && !cgs.includes(x.cargo)) cgs.unshift(x.cargo);
+   openForm("Editar contato",[
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor","RH"]},
+     {k:"foto",l:"Foto do contato",t:"avatar_photo"},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del",wide:true});
+ },
  "ct-del": el => { const id = el.dataset.id; S.contatos = S.contatos.filter(c=>c.id!==id); if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("contacts", id); closeModal(); save(); render(true); },
  "setor-novo": el => abrirModalDepartamento("Novo departamento", {cliente:el.dataset.c, pai:el.dataset.pai||""}, v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c}; S.setores.push(u); logA("Cadastrou departamento", v.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
  "setor-edit": el => { const s = SETOR(el.dataset.id); abrirModalDepartamento("Editar departamento", s, v=>{ Object.assign(s,v); logA("Editou departamento", s.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
@@ -117,14 +142,79 @@ const HANDLERS = {
    const cid = el.dataset.c || S.clienteSel || (S.clientes[0]&&S.clientes[0].id) || "";
    if (!cid){ modal(`<div class="row between"><h2>Novo colaborador</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted">Cadastre um cliente antes de adicionar colaboradores.</p><div class="row"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="cli-novo">Cadastrar cliente</button></div>`); return; }
    const cgs = ensureCargosPadrao(cid).map(g=>g.nome);
-   const flds = [...(!el.dataset.c&&S.clientes.length>1?[{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1}]:[]),{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===cid).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(cid),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}];
-   openForm("Novo colaborador", flds, {cliente:cid,admissao:iso(HOJE),vinculo:"CLT"}, v=>{ const emp = {...v,id:uid("p"),cliente:v.cliente||cid,status:"Ativo"}; S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); });
+   const flds = [
+     ...(!el.dataset.c&&S.clientes.length>1?[{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1}]:[]),
+     {k:"foto",l:"Foto do colaborador",t:"avatar_photo"},
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email",help:"Necessário caso o colaborador tenha acesso à plataforma para receber convite."},
+     {k:"whats",l:"WhatsApp / Telefone",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===cid).map(s=>[s.id,s.nome])},
+     {k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(cid),help:"Lista colaboradores ativos com cargo de gestor/liderança."},
+     {k:"admissao",l:"Admissão",t:"date"},
+     {k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},
+     {k:"temAcesso",l:"Acesso à plataforma",t:"check",cl:"Sim, este colaborador tem acesso à plataforma (enviar convite de ativação)",full:1},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ];
+   openForm("Novo colaborador", flds, {cliente:cid,admissao:iso(HOJE),vinculo:"CLT",temAcesso:false}, v=>{
+     if (v.temAcesso && !v.email){ toast("Informe o e-mail para liberar o acesso à plataforma."); return false; }
+     const emp = {...v,id:uid("p"),cliente:v.cliente||cid,status:"Ativo"};
+     S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome);
+     if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp);
+     if (emp.temAcesso){
+       modal(`<div class="row between"><h2>Colaborador salvo com acesso à plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+       <div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span><b>Próximo passo:</b> Clique no botão abaixo para enviar o convite por e-mail para <b>${esc(emp.nome)}</b> (${esc(emp.email)}) ativar a conta e responder pesquisas/avaliações.</span></div>
+       <div class="row between" style="margin-top:12px"><button class="btn" data-act="close">Enviar depois</button><button class="btn primary" data-act="pes-convidar" data-id="${esc(emp.id)}">${ico("send",15)} Enviar convite por e-mail</button></div>`);
+       return "keep_modal";
+     }
+   }, {wide:true});
  },
  "pes-edit": el => {
-   const p = PES(el.dataset.id);
+   const p = PES(el.dataset.id); if (!p) return;
    const cgs = ensureCargosPadrao(p.cliente).map(g=>g.nome);
    if (p.cargo && !cgs.includes(p.cargo)) cgs.unshift(p.cargo);
-   openForm("Editar colaborador",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(p.cliente,p.id),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}],p,v=>{ Object.assign(p,v); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); });
+   openForm("Editar colaborador",[
+     {k:"foto",l:"Foto do colaborador",t:"avatar_photo"},
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp / Telefone",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},
+     {k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(p.cliente,p.id),help:"Lista colaboradores ativos com cargo de gestor/liderança."},
+     {k:"admissao",l:"Admissão",t:"date"},
+     {k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},
+     {k:"temAcesso",l:"Acesso à plataforma",t:"check",cl:"Sim, este colaborador tem acesso à plataforma",full:1},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],p,v=>{
+     if (v.temAcesso && !v.email){ toast("Informe o e-mail para liberar o acesso à plataforma."); return false; }
+     const ativouAgora = v.temAcesso && !p.convidadoEm;
+     Object.assign(p,v);
+     if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p);
+     if (ativouAgora){
+       modal(`<div class="row between"><h2>Acesso habilitado para ${esc(p.nome)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+       <div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>Envie o convite por e-mail para <b>${esc(p.email)}</b> para que o colaborador ative sua conta.</span></div>
+       <div class="row between" style="margin-top:12px"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="pes-convidar" data-id="${esc(p.id)}">${ico("send",15)} Enviar convite por e-mail</button></div>`);
+       return "keep_modal";
+     }
+   }, {wide:true});
+ },
+ "pes-convidar": async el => {
+   const p = PES(el.dataset.id); if (!p) return;
+   if (!p.email){ toast("Cadastre um e-mail válido para este colaborador antes de enviar o convite."); return; }
+   try {
+     if (typeof SB !== "undefined" && SB.ok && SB.client){
+       await SB.client.rpc("tenant_invite", {p_email:p.email, p_perfil:"respondente"});
+       try { await SB.client.functions.invoke("nx-email", {body:{to:p.email, subject:"Convite de acesso · NexusConsulting", text:`Olá ${p.nome},\n\nVocê foi convidado para acessar a plataforma NexusConsulting e responder suas pesquisas e avaliações.\nAcesse: ${location.origin} e crie/ative sua conta usando o e-mail ${p.email}.`}}); } catch(_){}
+     }
+     if (!S.usuarios.some(u => (u.email||"").toLowerCase() === p.email.toLowerCase())){
+       S.usuarios.push({id:uid("u"), nome:p.nome, email:p.email, perfil:"Respondente", clientes:cliNome(p.cliente), mfa:false, ultimo:"", convite:true});
+     }
+     p.temAcesso = true;
+     p.convidadoEm = iso(HOJE);
+     logA("Enviou convite por e-mail ao colaborador", p.nome + " (" + p.email + ")");
+     save(); closeModal(); render(true);
+     toast("Convite enviado por e-mail para " + p.email);
+   } catch(e){ toast("Erro ao enviar convite: " + (e.message || e)); }
  },
  "pes-toggle": el => { const p = PES(el.dataset.id); p.status = p.status==="Ativo"?"Inativo":"Ativo"; logA((p.status==="Ativo"?"Reativou":"Inativou")+" colaborador", p.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); save(); render(true); toast(p.status==="Inativo"?"Inativo: mantém histórico e sai de novos ciclos (RN-02)":"Colaborador reativado"); },
  "contrato-novo": el => openForm("Novo contrato", CT_FIELDS(), {cliente:el.dataset.c||S.clienteSel,tipo:"Projeto",status:"Rascunho",inicio:iso(HOJE),fim:addM(6),reajuste:"IPCA",numero:"NX-"+HOJE.getFullYear()+"-"+String(S.contratos.length+1).padStart(3,"0")}, v => { const c = {...v,id:uid("ct"),parcelas:[],aditivos:[],signatarios:[{nome:S.tenant.consultor,status:"Pendente"},{nome:(CLI(v.cliente)||{}).respLegal||"Cliente",status:"Pendente"}],hash:"",horasUsadas:v.horasUsadas||0}; S.contratos.unshift(c); marcarReal(); logA("Criou contrato",c.numero); if (typeof DB!=="undefined"&&DB.upsertContract) DB.upsertContract(c); setTimeout(()=>go("contrato-"+c.id),50); }, {wide:true}),
@@ -222,10 +312,136 @@ const HANDLERS = {
  "disc-prev": () => { DRUN.i--; render(true); }, "disc-next": () => { DRUN.i++; render(true); }, "disc-sair": () => { DRUN = null; render(); },
  "disc-fim": () => salvarDISC(),
  "disc-ver": el => discModal(S.disc.find(d=>d.id===el.dataset.id)),
- "mx-set": el => { const g = S.cargos.find(x=>x.id===el.dataset.g); const v = (g.comps[el.dataset.c]||0)+1; if (v>5) delete g.comps[el.dataset.c]; else g.comps[el.dataset.c] = v; save(); render(true); },
- "cargo-novo": () => openForm("Novo cargo",[{k:"nome",l:"Cargo",req:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"nivel",l:"Nível",t:"select",o:["Júnior","Pleno","Sênior","Liderança","Executivo"]},{k:"cbo",l:"CBO"},{k:"faixaMin",l:"Faixa mínima",t:"number"},{k:"faixaMid",l:"Ponto médio",t:"number"},{k:"faixaMax",l:"Faixa máxima",t:"number"},{k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea"}],{cliente:S.clienteSel},v=>{ const g = {...v,id:uid("cg"),comps:{}}; S.cargos.push(g); if (typeof DB!=="undefined"&&DB.upsertJobRole) DB.upsertJobRole(g); }),
- "cargo-edit": el => { const g = S.cargos.find(x=>x.id===el.dataset.id); openForm("Editar cargo",[{k:"nome",l:"Cargo",req:1},{k:"nivel",l:"Nível"},{k:"cbo",l:"CBO"},{k:"faixaMin",l:"Faixa mínima",t:"number"},{k:"faixaMid",l:"Ponto médio",t:"number"},{k:"faixaMax",l:"Faixa máxima",t:"number"},{k:"desc",l:"Descrição",t:"textarea"}],g,v=>{ Object.assign(g,v); if (typeof DB!=="undefined"&&DB.upsertJobRole) DB.upsertJobRole(g); }); },
- "tr-novo": () => openForm("Novo treinamento / turma",[{k:"tema",l:"Tema",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"data",l:"Data",t:"date"},{k:"carga",l:"Carga horária",t:"number"},{k:"instrutor",l:"Instrutor"},{k:"modalidade",l:"Modalidade",t:"select",o:["Presencial","Online","Híbrido"]},{k:"custo",l:"Custo (R$)",t:"number"},{k:"competencia",l:"Competência-alvo",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome])},{k:"inscritos",l:"Inscritos",t:"number"},{k:"obrig",l:"Treinamento obrigatório (NR/compliance)",t:"check"},{k:"validade",l:"Validade do certificado",t:"date"}],{cliente:S.clienteSel,data:addD(14),carga:8,inscritos:20},v=>{ const tr = {...v,id:uid("tr"),presentes:0,reacao:null,aprendizagem:null,comportamento:null,resultado:""}; S.treinamentos.unshift(tr); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(tr); }),
+ "mx-sel": el => { mxSelId = el.dataset.id; render(true); },
+ "mx-nova": () => {
+   const flds = [
+     {k:"nome",l:"Nome da matriz",req:1,help:"Ex.: Matriz Liderança, Matriz Operacional, Matriz Comportamental."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível em todos os clientes; ou vincule a um cliente específico."},
+     {k:"eixoX",l:"Disposição dos eixos",t:"select",o:[["comp","Competências no eixo X · Cargos no eixo Y"],["cargo","Cargos no eixo X · Competências no eixo Y"]],blank:false,req:1,help:"Define o que aparece nas colunas (eixo X) e nas linhas (eixo Y). Você pode inverter depois."}
+   ];
+   openForm("Nova matriz de cargo × competência", flds, {cliente:S.clienteSel||"__global__", eixoX:"comp"}, v=>{
+     const isGlobal = v.cliente==="__global__" || !v.cliente;
+     const m = {id:uid("mx"), nome:v.nome, cliente:isGlobal?"":v.cliente, eixoX:v.eixoX||"comp", cargos:[], comps:[], valores:{}};
+     ensureMatrizes().push(m);
+     mxSelId = m.id;
+     logA("Criou matriz de competências", m.nome);
+   }, {intro:"<b>Orientação:</b> Crie uma nova matriz para cruzar cargos e competências. Depois de salvar, arraste as competências e cargos disponíveis para dentro da matriz."});
+ },
+ "mx-edit": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   const flds = [
+     {k:"nome",l:"Nome da matriz",req:1,help:"Nome identificador desta matriz."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global ou exclusiva de um cliente."},
+     {k:"eixoX",l:"Disposição dos eixos",t:"select",o:[["comp","Competências no eixo X · Cargos no eixo Y"],["cargo","Cargos no eixo X · Competências no eixo Y"]],blank:false,req:1,help:"Define colunas (eixo X) e linhas (eixo Y)."}
+   ];
+   openForm("Editar matriz", flds, {...m, cliente:m.cliente||"__global__"}, v=>{
+     const isGlobal = v.cliente==="__global__" || !v.cliente;
+     m.nome = v.nome; m.cliente = isGlobal?"":v.cliente; m.eixoX = v.eixoX||"comp";
+     logA("Editou matriz de competências", m.nome);
+   }, {del:"mx-del", intro:"<b>Orientação:</b> Altere o nome, a abrangência ou a disposição dos eixos (X/Y) desta matriz."});
+ },
+ "mx-del": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   if (!confirm(`Remover a matriz "${m.nome}"?`)) return;
+   S.matrizes = S.matrizes.filter(x=>x.id!==m.id);
+   if (mxSelId===m.id) mxSelId = null;
+   logA("Removeu matriz de competências", m.nome);
+   closeModal(); save(); render(true); toast("Matriz removida");
+ },
+ "mx-swap": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   m.eixoX = m.eixoX === "cargo" ? "comp" : "cargo";
+   save(); render(true); toast(m.eixoX==="cargo" ? "Eixos invertidos: Cargos (X) × Competências (Y)" : "Eixos invertidos: Competências (X) × Cargos (Y)");
+ },
+ "mx-add-item": el => {
+   const m = ensureMatrizes().find(x=>x.id===mxSelId); if (!m) return;
+   const t = el.dataset.t, id = el.dataset.id;
+   if (t==="comp" && !m.comps.includes(id)) m.comps.push(id);
+   if (t==="cargo" && !m.cargos.includes(id)) m.cargos.push(id);
+   save(); render(true);
+ },
+ "mx-rm-item": el => {
+   const m = ensureMatrizes().find(x=>x.id===mxSelId); if (!m) return;
+   const t = el.dataset.t, id = el.dataset.id;
+   if (t==="comp") m.comps = (m.comps||[]).filter(x=>x!==id);
+   if (t==="cargo") m.cargos = (m.cargos||[]).filter(x=>x!==id);
+   save(); render(true);
+ },
+ "mx-set": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.g); if (!g) return;
+   const m = ensureMatrizes().find(x=>x.id===(el.dataset.m||mxSelId));
+   const cid = el.dataset.c, key = g.id+"::"+cid;
+   const cur = (m && m.valores && m.valores[key] != null) ? m.valores[key] : (g.comps[cid]||0);
+   const v = cur + 1;
+   if (v > 5){ delete g.comps[cid]; if (m && m.valores) delete m.valores[key]; }
+   else { g.comps[cid] = v; if (m){ m.valores = m.valores||{}; m.valores[key] = v; } }
+   save(); render(true);
+ },
+ "cargo-novo": () => {
+   const flds = [
+     {k:"nome",l:"Cargo",req:1,help:"Nome oficial do cargo na estrutura (ex.: CEO, Gerente Comercial, Analista de RH)."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível para todos os clientes; ou vincule apenas ao cliente selecionado."},
+     {k:"nivel",l:"Nível",t:"select",o:NIVEIS_CARGO,blank:false,req:1,help:"Classificação na estrutura: Executivo, Estratégico, Tático ou Operacional."},
+     {k:"cbo",l:"CBO",help:"Código Brasileiro de Ocupações (opcional, ex.: 1231-05) para referência legal."},
+     {k:"faixaMin",l:"Faixa mínima (R$)",t:"number",help:"Piso salarial do cargo (menor valor da tabela)."},
+     {k:"faixaMid",l:"Ponto médio (R$)",t:"number",help:"Salário de referência (100% do compa-ratio)."},
+     {k:"faixaMax",l:"Faixa máxima (R$)",t:"number",help:"Teto salarial previsto para o cargo."},
+     {k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea",help:"Descreva missão, entregas principais, formação e requisitos do cargo."}
+   ];
+   const defCli = S.clienteSel || "__global__";
+   openForm("Novo cargo", flds, {cliente:defCli, nivel:"Operacional"}, v=>{
+     const isGlobal = v.cliente === "__global__" || !v.cliente;
+     const g = {...v, id:uid("cg"), cliente:isGlobal?"":v.cliente, global:isGlobal, comps:{}};
+     S.cargos.push(g);
+     if (typeof DB!=="undefined"&&DB.upsertJobRole && !isGlobal) DB.upsertJobRole(g);
+     logA("Cadastrou cargo", g.nome + (isGlobal?" (Global)":""));
+   }, {wide:true, intro:"<b>Orientação:</b> Cadastre cargos <b>Globais</b> (reutilizáveis em qualquer cliente) ou exclusivos de um cliente. O <b>Nível</b> define a camada organizacional (Executivo, Estratégico, Tático ou Operacional) e as <b>Faixas salariais</b> alimentam o cálculo de compa-ratio."});
+ },
+ "cargo-edit": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.id); if (!g) return;
+   const flds = [
+     {k:"nome",l:"Cargo",req:1,help:"Nome oficial do cargo na estrutura."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível para todos os clientes; ou vincule apenas a um cliente."},
+     {k:"nivel",l:"Nível",t:"select",o:NIVEIS_CARGO,blank:false,req:1,help:"Classificação na estrutura: Executivo, Estratégico, Tático ou Operacional."},
+     {k:"cbo",l:"CBO",help:"Código Brasileiro de Ocupações (opcional)."},
+     {k:"faixaMin",l:"Faixa mínima (R$)",t:"number",help:"Piso salarial do cargo."},
+     {k:"faixaMid",l:"Ponto médio (R$)",t:"number",help:"Salário de referência (100% do compa-ratio)."},
+     {k:"faixaMax",l:"Faixa máxima (R$)",t:"number",help:"Teto salarial previsto para o cargo."},
+     {k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea",help:"Missão, entregas, formação e requisitos do cargo."}
+   ];
+   const vals = {...g, cliente:(!g.cliente || g.global) ? "__global__" : g.cliente, nivel: NIVEIS_CARGO.includes(g.nivel) ? g.nivel : "Operacional"};
+   openForm("Editar cargo", flds, vals, v=>{
+     const isGlobal = v.cliente === "__global__" || !v.cliente;
+     Object.assign(g, v, {cliente:isGlobal?"":v.cliente, global:isGlobal});
+     if (typeof DB!=="undefined"&&DB.upsertJobRole && !isGlobal) DB.upsertJobRole(g);
+     logA("Editou cargo", g.nome);
+   }, {wide:true, del:"cargo-del", intro:"<b>Orientação:</b> Atualize a abrangência (Global ou cliente específico), o nível organizacional (Executivo, Estratégico, Tático ou Operacional), as faixas salariais e a descrição do cargo."});
+ },
+ "cargo-del": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.id); if (!g) return;
+   if (!confirm(`Remover o cargo "${g.nome}"?`)) return;
+   S.cargos = S.cargos.filter(x=>x.id!==g.id);
+   (S.matrizes||[]).forEach(m=>{ m.cargos = (m.cargos||[]).filter(id=>id!==g.id); });
+   if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("job_roles", g.dbId || g.id);
+   logA("Removeu cargo", g.nome);
+   closeModal(); save(); render(true); toast("Cargo removido");
+ },
+ "tr-novo": () => {
+   const profs = (S.usuarios||[]).filter(u => /^professor$/i.test(String(u.perfil||""))).map(u => [u.nome, u.nome + (u.email ? " ("+u.email+")" : "")]);
+   openForm("Novo treinamento / turma",[
+     {k:"tema",l:"Tema",req:1,full:1},
+     {k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},
+     {k:"data",l:"Data",t:"date"},
+     {k:"carga",l:"Carga horária",t:"number"},
+     {k:"instrutor",l:"Instrutor (Professor)",t:"combo",o:profs,ph:"Buscar professor cadastrado...",emptyTxt:"Nenhum usuário com perfil Professor. Cadastre em Administração → Usuários.",help:"Lista usuários com perfil Professor cadastrados em Administração → Usuários."},
+     {k:"modalidade",l:"Modalidade",t:"select",o:["Presencial","Online","Híbrido"]},
+     {k:"custo",l:"Custo (R$)",t:"number"},
+     {k:"competencia",l:"Competência-alvo",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome])},
+     {k:"inscritos",l:"Inscritos",t:"number"},
+     {k:"obrig",l:"Treinamento obrigatório (NR/compliance)",t:"check"},
+     {k:"validade",l:"Validade do certificado",t:"date"}
+   ],{cliente:S.clienteSel,data:addD(14),carga:8,inscritos:20},v=>{ const tr = {...v,id:uid("tr"),presentes:0,reacao:null,aprendizagem:null,comportamento:null,resultado:""}; S.treinamentos.unshift(tr); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(tr); });
+ },
  "tr-edit": el => { const t = S.treinamentos.find(x=>x.id===el.dataset.id); openForm("Turma — "+t.tema,[{k:"presentes",l:"Presentes (lista/QR Code)",t:"number"},{k:"inscritos",l:"Inscritos",t:"number"},{k:"reacao",l:"1 · Reação (0-10)",t:"number"},{k:"aprendizagem",l:"2 · Aprendizagem (% acerto)",t:"number"},{k:"comportamento",l:"3 · Comportamento (% aplicando em 30/90 dias)",t:"number"},{k:"resultado",l:"4 · Resultado (indicador de negócio)",full:1},{k:"validade",l:"Validade do certificado",t:"date"}],t,v=>{ ["reacao","aprendizagem","comportamento"].forEach(k=>{ if (v[k]==="") v[k] = null; }); Object.assign(t,v); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(t); }); },
  "pdi-novo": () => openForm("Novo PDI",[{k:"colab",l:"Pessoa",t:"select",o:PES_OPTS(S.clienteSel),req:1},{k:"competencia",l:"Competência",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome]),req:1},{k:"objetivo",l:"Objetivo",req:1,full:1},{k:"a70",l:"Ação 70 (prática no trabalho)",full:1},{k:"a20",l:"Ação 20 (relações: mentoria, feedback)",full:1},{k:"a10",l:"Ação 10 (curso, leitura)",full:1},{k:"resp",l:"Responsável",req:1},{k:"prazo",l:"Prazo das ações",t:"date",req:1}],{prazo:addD(90),resp:"Gestor imediato"},v=>{ const acoes = [[v.a70,70],[v.a20,20],[v.a10,10]].filter(a=>a[0]).map(([t,tp])=>({txt:t,tipo:tp,prazo:v.prazo,status:"A fazer"})); if (!acoes.length){ toast("Inclua ao menos uma ação (RN-11)"); return false; } const pdi = {id:uid("pdi"),colab:v.colab,cliente:(PES(v.colab)||{}).cliente,competencia:v.competencia,objetivo:v.objetivo,acoes,resp:v.resp,status:"Ativo",revisao:addD(90)}; S.pdis.unshift(pdi); if (typeof DB!=="undefined"&&DB.upsertPdi) DB.upsertPdi(pdi); }),
  "pdi-abrir": el => { const p = S.pdis.find(x=>x.id===el.dataset.id); modal(`<div class="row between"><div><div class="eyebrow">PDI · revisão ${fd(p.revisao)}</div><h2>${esc(pesNome(p.colab))}</h2><div class="small muted">${esc((COMPETENCIAS.find(c=>c.id===p.competencia)||{}).nome||"")} · ${esc(p.objetivo)}</div></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${p.acoes.map((a,i)=>`<div class="row nowrap" style="padding:8px 0;border-top:1px solid var(--line)"><span class="pill ${a.tipo===70?"p-acc":a.tipo===20?"p-v":"p-g"}">${a.tipo}</span><div style="flex:1" class="small b">${esc(a.txt)}<div class="xs muted">prazo ${fd(a.prazo)}</div></div><select class="mini" style="width:auto" data-act="pdi-st" data-id="${p.id}" data-i="${i}" aria-label="Status">${["A fazer","Em andamento","Concluída"].map(s=>`<option ${a.status===s?"selected":""}>${s}</option>`).join("")}</select></div>`).join("")}<div class="row between"><span class="xs muted">Responsável: ${esc(p.resp)}</span><button class="btn sm primary" data-act="pdi-revisar" data-id="${p.id}">Registrar revisão trimestral</button></div>`); },
@@ -237,7 +453,7 @@ const HANDLERS = {
  "copiar-ind": () => copiar($$("#view table.tbl tbody tr").map(tr=>[...tr.children].map(td=>td.textContent.trim()).join(" | ")).join("\n")),
  "nps-proj": el => { const p = S.projetos.find(x=>x.id===el.dataset.id); modal(`<h2>Quanto você recomendaria nossa consultoria?</h2><p class="small muted">${esc(p.nome)}</p><div class="scale10">${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="opt" data-act="nps-ok" data-v="${n}"><b>${n}</b></button>`).join("")}</div>`); },
  "nps-ok": el => { S.npsConsultor.push(+el.dataset.v); logA("Cliente respondeu NPS", el.dataset.v); save(); closeModal(); toast("Obrigado pela avaliação!"); },
- "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1},{k:"clientes",l:"Clientes permitidos",ph:"Todos ou nomes separados por vírgula"},{k:"mfa",l:"Exigir MFA",t:"check"}],{mfa:true,clientes:"Todos"},v=>{ S.usuarios.push({...v,id:uid("u"),ultimo:""}); logA("Convidou usuário", v.email+" ("+v.perfil+")"); toast("Convite registrado"); }),
+ "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1,help:"Nome completo do usuário."},{k:"email",l:"E-mail",t:"email",req:1,help:"E-mail para login e convite."},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1,help:"Selecione Professor para disponibilizar o usuário como instrutor de treinamentos."}],{perfil:"Consultor"},v=>{ S.usuarios.push({...v,id:uid("u"),clientes:"Todos",mfa:true,ultimo:""}); logA("Convidou usuário", v.nome+" · "+v.email+" ("+v.perfil+")"); toast("Usuário cadastrado"); }),
  anonimizar: el => { const c = S.consentimentos[+el.dataset.i]; const nome = c.titular; c.titular = "Titular anonimizado #"+(+el.dataset.i+1); c.ip = "—"; S.colaboradores.filter(p=>p.nome===nome).forEach(p=>{ p.nome = "Anonimizado "+p.id.slice(-4); p.email = ""; p.status = "Inativo"; if (typeof DB!=="undefined"&&DB.anonymizeEmployee) DB.anonymizeEmployee(p.id); }); logA("Anonimizou titular (direito de exclusão)", c.titular); save(); render(true); toast("Dados anonimizados; agregados preservados (RN-13)"); },
  "doc-novo": el => abrirModalNovoDocumento(el.dataset.c||""),
  "doc-ver": el => abrirModalVerDocumento(el.dataset.id),
@@ -303,15 +519,25 @@ document.addEventListener("input", ev => {
   if (t.id==="qCli"){ fCli.q = t.value; _debQCli(); }
   if (t.id==="iaOut") IAst.out = t.value;
 });
-/* drag & drop (kanban + organograma) */
-let dragId = null, deptDragId = null;
+/* drag & drop (kanban + organograma + matriz cargo x competência) */
+let dragId = null, deptDragId = null, mxDrag = null;
 document.addEventListener("dragstart", e => {
+  const mxc = e.target.closest && e.target.closest("[data-mx-drag]");
+  if (mxc){ mxDrag = {t:mxc.dataset.mxDrag, id:mxc.dataset.id}; mxc.classList.add("dragging"); e.dataTransfer.effectAllowed = "copyMove"; try { e.dataTransfer.setData("text/plain", mxDrag.id); } catch(_){} return; }
   const dc = e.target.closest && e.target.closest("[data-dept-drag]");
   if (dc){ deptDragId = dc.dataset.deptDrag; dc.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", deptDragId); } catch(_){} return; }
   const c = e.target.closest && e.target.closest("[data-drag]"); if (!c) return; dragId = c.dataset.drag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragId); } catch(_){}
 });
-document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over")); deptDragId = null; dragId = null; });
+document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over")); deptDragId = null; dragId = null; mxDrag = null; });
 document.addEventListener("dragover", e => {
+  if (mxDrag){
+    const mz = e.target.closest && e.target.closest("[data-mx-drop]");
+    if (!mz) return;
+    e.preventDefault();
+    $$(".dept-drop-over").forEach(x=>x!==mz&&x.classList.remove("dept-drop-over"));
+    mz.classList.add("dept-drop-over");
+    return;
+  }
   if (deptDragId){
     const dt = e.target.closest && e.target.closest("[data-dept-drop]");
     if (!dt) return;
@@ -323,6 +549,20 @@ document.addEventListener("dragover", e => {
   const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); $$(".col.drop").forEach(x=>x!==col&&x.classList.remove("drop")); col.classList.add("drop");
 });
 document.addEventListener("drop", e => {
+  if (mxDrag){
+    const mz = e.target.closest && e.target.closest("[data-mx-drop]");
+    const item = mxDrag; mxDrag = null;
+    $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over"));
+    if (!mz) return;
+    e.preventDefault();
+    const m = ensureMatrizes().find(x=>x.id===mz.dataset.mxDrop);
+    if (m){
+      if (item.t==="comp" && !(m.comps||[]).includes(item.id)){ (m.comps = m.comps||[]).push(item.id); save(); render(true); toast("Competência adicionada à matriz"); }
+      else if (item.t==="cargo" && !(m.cargos||[]).includes(item.id)){ (m.cargos = m.cargos||[]).push(item.id); save(); render(true); toast("Cargo adicionado à matriz"); }
+      else toast("Este item já está na matriz");
+    }
+    return;
+  }
   if (deptDragId){
     const dt = e.target.closest && e.target.closest("[data-dept-drop]");
     const id = deptDragId; deptDragId = null;

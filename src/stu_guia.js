@@ -17,11 +17,14 @@
     const reps = (typeof DB !== "undefined" && DB.reports && DB.reports.length) || (S.relatoriosSalvos || []).length;
     const hasRespCamp = (S.campanhas || []).some(c => (c.respostas || []).length > 0);
     const hasRespPub = links.some(l => (l.n || l.total || 0) > 0) || (S.formularios || []).some(f => f.link && (f.link.n || 0) > 0);
+    const hasRespAval = (S.ciclos || []).some(cy => Object.values(cy.av || {}).some(a => a && (a.gestor || a.auto)));
+    const hasEnvio = (S.formularios || []).some(f => isPub(f) || f.link) || links.length > 0 || (S.ciclos || []).length > 0 || (S.campanhas || []).length > 0;
     return {
       cli: !!m.has_client || (S.clientes || []).length > 0,
-      inst: !!m.has_instrument || (S.formularios || []).length > 0,
-      pub: !!m.has_published || (S.formularios || []).some(f => isPub(f) || f.link) || links.length > 0,
-      resp: !!m.has_response || hasRespCamp || hasRespPub,
+      ct: (S.contratos || []).some(c => (c.servicos || []).length > 0) || (S.contratos || []).length > 0,
+      pes: (S.colaboradores || []).length > 0,
+      env: !!m.has_published || hasEnvio,
+      resp: !!m.has_response || hasRespCamp || hasRespPub || hasRespAval || (S.disc || []).length > 0,
       rep: !!m.has_report || reps > 0
     };
   }
@@ -31,11 +34,12 @@
     const ob = (typeof DB !== "undefined" && DB.onboarding) || {};
     const ms = nxMilestones();
     const steps = [
-      {k:"cli", n:1, t:"Cadastrar 1º cliente", d:"Base para diagnósticos, projetos e relatórios.", ok:ms.cli, act:"cli-novo", r:"clientes", cta:"Novo cliente"},
-      {k:"inst", n:2, t:"Criar 1º diagnóstico", d:"Use um modelo pronto ou monte suas perguntas.", ok:ms.inst, r:"assistente-diag", cta:"Abrir assistente"},
-      {k:"pub", n:3, t:"Publicar e gerar link/QR", d:"Congele a versão e compartilhe por link ou WhatsApp.", ok:ms.pub, r:"assistente-diag", cta:"Publicar agora"},
-      {k:"resp", n:4, t:"Coletar respostas", d:"Acompanhe a adesão em tempo real com k-anonimato.", ok:ms.resp, r:"resultados", cta:"Ver resultados"},
-      {k:"rep", n:5, t:"Gerar relatório executivo", d:"Personalize, salve no histórico do banco e exporte PDF.", ok:ms.rep, r:"relatorios", cta:"Criar relatório"}
+      {k:"cli", n:1, t:"1. Cadastrar Cliente", d:"Cadastre a empresa cliente para iniciar o atendimento.", ok:ms.cli, act:"cli-novo", r:"clientes", cta:"Novo cliente"},
+      {k:"ct", n:2, t:"2. Contrato e Serviços", d:"Crie o contrato e selecione os serviços contratados.", ok:ms.ct, act:"contrato-novo", r:"contratos", cta:"Novo contrato"},
+      {k:"pes", n:3, t:"3. Cadastrar Profissionais", d:"Cadastre os colaboradores do cliente (com acesso/convite).", ok:ms.pes, act:"pes-novo", r:"clientes", cta:"Novo colaborador"},
+      {k:"env", n:4, t:"4. Enviar Pesquisa / Avaliação", d:"Crie um ciclo de desempenho, DISC ou pesquisa com link.", ok:ms.env, r:"assistente-diag", cta:"Criar e enviar"},
+      {k:"resp", n:5, t:"5. Profissional Responde", d:"O profissional responde em Minhas pesquisas ou pelo link.", ok:ms.resp, r:"minhas", cta:"Abrir Minhas pesquisas"},
+      {k:"rep", n:6, t:"6. Visualizar Resultados", d:"Acompanhe gráficos, notas, gaps e gere relatórios PDF.", ok:ms.rep, r:"resultados", cta:"Ver resultados"}
     ];
     const done = steps.filter(s => s.ok).length;
     if (ob.dismissed){
@@ -1102,13 +1106,17 @@
       const cy = S.ciclos.find(x => x.id === el.dataset.id); if (!cy) return;
       const colabs = S.colaboradores.filter(p => p.cliente === cy.cliente);
       if (!colabs.length){ toast("Cadastre colaboradores neste cliente primeiro"); return; }
-      openForm("Registrar avaliação · " + cy.nome, [
+      const defColab = el.dataset.p && colabs.some(p=>p.id===el.dataset.p) ? el.dataset.p : colabs[0].id;
+      const defPapel = el.dataset.papel === "auto" ? "auto" : "gestor";
+      const curAv = (cy.av && cy.av[defColab] && cy.av[defColab][defPapel]) || {};
+      const initVals = Object.assign({colab:defColab, papel:defPapel, potencial:String((cy.av&&cy.av[defColab]&&cy.av[defColab].potencial)||2)}, Object.fromEntries(SINAPSE.map(d => [d.id, curAv[d.id] || 4])));
+      openForm("Responder avaliação · " + cy.nome, [
         {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1},
-        {k:"papel", l:"Perspectiva", t:"select", o:[["gestor","Avaliação do Gestor"],["auto","Autoavaliação"]], blank:false},
-        ...SINAPSE.map(d => ({k:d.id, l:d.nome + " (1 a 5)", t:"number", req:1})),
+        {k:"papel", l:"Perspectiva", t:"select", o:[["auto","Autoavaliação"],["gestor","Avaliação do Gestor"]], blank:false},
+        ...SINAPSE.map(d => ({k:d.id, l:d.nome + " (1 a 5)", t:"number", req:1, help:d.comp.slice(0,2).join(" · ")})),
         {k:"potencial", l:"Potencial (1=Baixo, 2=Médio, 3=Alto)", t:"select", o:[["1","1 · Baixo"],["2","2 · Médio"],["3","3 · Alto"]], blank:false},
         {k:"comentario", l:"Comentário / feedback", t:"textarea", full:1}
-      ], Object.assign({colab:colabs[0].id, papel:"gestor", potencial:"2"}, Object.fromEntries(SINAPSE.map(d => [d.id, 4]))), v => {
+      ], initVals, v => {
         if (!cy.participantes.includes(v.colab)) cy.participantes.push(v.colab);
         cy.av[v.colab] = cy.av[v.colab] || {liberado:false, comentarios:[]};
         const notas = {};
@@ -1118,7 +1126,14 @@
         if (v.comentario) (cy.av[v.colab].comentarios = cy.av[v.colab].comentarios || []).push(v.comentario);
         if (typeof DB !== "undefined" && DB.upsertEvaluation) DB.upsertEvaluation(cy, v.colab, v.papel, notas, v.comentario);
         logA("Registrou avaliação de desempenho", pesNome(v.colab) + " (" + v.papel + ")");
-      }, {wide:true});
+        toast("Avaliação registrada! Visualize os resultados em Avaliações.");
+      }, {wide:true, ok:"Enviar respostas", intro:"<b>Como responder:</b> Atribua notas de <b>1 (Muito abaixo)</b> a <b>5 (Referência)</b> em cada dimensão SINAPSE e clique em <b>Enviar respostas</b>. Depois, acompanhe o resultado consolidado na tela de Avaliações."});
+    },
+    "disc-start-pes": el => {
+      const pid = el.dataset.id;
+      if (!pid){ toast("Selecione um colaborador primeiro"); return; }
+      DRUN = {colab:pid, i:0, ans:[]};
+      go("disc");
     },
     "comp-nova": () => {
       openForm("Nova competência", [
@@ -1134,19 +1149,43 @@
       });
     },
     "sal-novo": () => {
-      const colabs = fc(S.colaboradores), cgs = fc(S.cargos);
+      const colabs = fc(S.colaboradores), cgs = fcCargos(S.cargos);
       if (!colabs.length || !cgs.length){ toast("Cadastre ao menos um colaborador e um cargo primeiro"); return; }
       openForm("Registrar salário", [
-        {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1},
-        {k:"cargo", l:"Cargo", t:"select", o:cgs.map(g=>[g.id, g.nome]), req:1},
-        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1},
-        {k:"vigencia", l:"Vigência", t:"date", req:1}
+        {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1, help:"Colaborador vinculado ao registro salarial."},
+        {k:"cargo", l:"Cargo", t:"select", o:cgs.map(g=>[g.id, g.nome + ((!g.cliente||g.global)?" (Global)":"")]), req:1, help:"Cargo cuja faixa mínima, ponto médio e máxima serão usados no cálculo de compa-ratio."},
+        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1, help:"Remuneração mensal bruta atual."},
+        {k:"vigencia", l:"Vigência", t:"date", req:1, help:"Data de início da vigência deste salário."}
       ], {colab:colabs[0].id, cargo:cgs[0].id, vigencia:iso(HOJE)}, v => {
         const s = {id:uid("sal"), colab:v.colab, cargo:v.cargo, salario:+v.salario, vigencia:v.vigencia};
         S.salarios.push(s);
         if (typeof DB !== "undefined" && DB.upsertSalary) DB.upsertSalary(s);
         logA("Registrou salário", pesNome(v.colab));
-      });
+      }, {intro:"<b>Orientação:</b> Vincule o colaborador a um cargo cadastrado e informe o salário mensal para calcular automaticamente a posição na faixa e o compa-ratio."});
+    },
+    "sal-edit": el => {
+      const s = S.salarios.find(x => x.id === el.dataset.id); if (!s) return;
+      const colabs = fc(S.colaboradores), cgs = fcCargos(S.cargos);
+      const colabOpts = colabs.some(p=>p.id===s.colab) ? colabs : [PES(s.colab), ...colabs].filter(Boolean);
+      const cargoOpts = cgs.some(g=>g.id===s.cargo) ? cgs : [S.cargos.find(g=>g.id===s.cargo), ...cgs].filter(Boolean);
+      openForm("Editar salário", [
+        {k:"colab", l:"Colaborador", t:"select", o:colabOpts.map(p=>[p.id, p.nome]), req:1, help:"Colaborador vinculado ao registro salarial."},
+        {k:"cargo", l:"Cargo", t:"select", o:cargoOpts.map(g=>[g.id, g.nome + ((!g.cliente||g.global)?" (Global)":"")]), req:1, help:"Cargo de referência para faixa salarial e compa-ratio."},
+        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1, help:"Remuneração mensal bruta atual."},
+        {k:"vigencia", l:"Vigência", t:"date", req:1, help:"Data de início da vigência deste salário."}
+      ], s, v => {
+        Object.assign(s, {colab:v.colab, cargo:v.cargo, salario:+v.salario, vigencia:v.vigencia});
+        if (typeof DB !== "undefined" && DB.upsertSalary) DB.upsertSalary(s);
+        logA("Editou salário", pesNome(s.colab));
+      }, {del:"sal-del", intro:"<b>Orientação:</b> Atualize o cargo, valor do salário ou data de vigência. O compa-ratio e o impacto para enquadramento serão recalculados automaticamente."});
+    },
+    "sal-del": el => {
+      const s = S.salarios.find(x => x.id === el.dataset.id); if (!s) return;
+      if (!confirm(`Remover o registro de salário de "${pesNome(s.colab)}"?`)) return;
+      S.salarios = S.salarios.filter(x => x.id !== s.id);
+      if (typeof DB !== "undefined" && DB.delRow) DB.delRow("salaries", s.dbId || s.id);
+      logA("Removeu salário", pesNome(s.colab));
+      closeModal(); save(); render(true); toast("Registro de salário removido");
     },
     "ment-nova": () => {
       openForm("Nova mentoria", [
@@ -1188,6 +1227,7 @@
       save(); render(true);
       return;
     }
+    if (t.id === "minhasPesSel"){ minhasPesId = t.value; render(true); return; }
     if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); }
   });
 

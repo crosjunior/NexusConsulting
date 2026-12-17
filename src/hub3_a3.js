@@ -175,15 +175,120 @@ function discModal(d){
 }
 
 /* ================= COMPETÊNCIAS E CARGOS ================= */
-let tabComp = "bib";
+let tabComp = "bib", mxSelId = null;
+function ensureMatrizes(){
+  if (!Array.isArray(S.matrizes)) S.matrizes = [];
+  if (!S.matrizes.length){
+    const cgsCom = (S.cargos||[]).filter(g => g.comps && Object.keys(g.comps).length);
+    const compIds = [...new Set(cgsCom.flatMap(g => Object.keys(g.comps||{})))];
+    const valores = {};
+    cgsCom.forEach(g => Object.entries(g.comps||{}).forEach(([cid,v])=>{ if(v) valores[g.id+"::"+cid] = v; }));
+    S.matrizes.push({
+      id: "mx_padrao", nome: "Matriz padrão", cliente: "",
+      eixoX: "comp", cargos: cgsCom.map(g=>g.id), comps: compIds, valores
+    });
+  }
+  return S.matrizes;
+}
+function fcMatrizes(){
+  const all = ensureMatrizes();
+  return S.clienteSel ? all.filter(m => !m.cliente || m.cliente === S.clienteSel) : all;
+}
 function vCompetencias(){
-  const cgs = fc(S.cargos); let body = "";
+  const cgs = fcCargos(S.cargos); let body = "";
   if (tabComp==="bib") body = `<div class="grid g3">${COMPETENCIAS.map(c=>`<div class="card"><div class="row between"><h3>${esc(c.nome)}</h3><span class="pill ${c.tipo==="Liderança"?"p-v":c.tipo==="Técnica"?"p-acc":c.tipo==="Resultado"?"p-g":"p-mut"}">${c.tipo}</span></div><p class="small muted" style="margin-top:6px">${esc(c.def)}</p><ul class="xs" style="padding-left:16px;margin:8px 0 0">${c.ind.map(i=>`<li>${esc(i)}</li>`).join("")}</ul><div class="xs muted" style="margin-top:8px">Níveis 1 (iniciante) a 5 (referência)</div></div>`).join("")}</div>`;
-  if (tabComp==="matriz"){ const used = COMPETENCIAS.filter(c=>cgs.some(g=>g.comps[c.id]));
-    body = `<p class="small muted" style="margin-bottom:10px">Nível esperado (1-5) de cada competência por cargo. Clique em uma célula para ajustar.</p>` + tbl(["Cargo",...used.map(c=>c.nome)], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}<div class="xs muted">${esc(cliNome(g.cliente))}</div></td>${used.map(c=>{ const v = g.comps[c.id]; return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:30px" data-act="mx-set" data-g="${g.id}" data-c="${c.id}">${v||"·"}</button></td>`; }).join("")}</tr>`)); }
+  if (tabComp==="matriz"){
+    const mxs = fcMatrizes();
+    const mx = mxs.find(m=>m.id===mxSelId) || mxs[0] || null;
+    if (mx) mxSelId = mx.id;
+    const mxCargos = mx ? (mx.cargos||[]).map(id=>S.cargos.find(g=>g.id===id)).filter(Boolean) : [];
+    const mxComps = mx ? (mx.comps||[]).map(id=>COMPETENCIAS.find(c=>c.id===id)).filter(Boolean) : [];
+    const swapped = mx && mx.eixoX === "cargo";
+    const xLabel = swapped ? "Cargos (eixo X)" : "Competências (eixo X)";
+    const yLabel = swapped ? "Competências (eixo Y)" : "Cargos (eixo Y)";
+
+    const topBar = `<div class="row between" style="margin-bottom:12px;gap:10px;flex-wrap:wrap">
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        ${mxs.map(m=>`<button class="chip ${mx&&m.id===mx.id?"on":""}" data-act="mx-sel" data-id="${esc(m.id)}">${esc(m.nome)}${!m.cliente?' <span class="xs muted">· Global</span>':""}</button>`).join("")}
+        <button class="btn sm primary" data-act="mx-nova">${ico("plus",14)} Nova matriz</button>
+      </div>
+      ${mx?`<div class="row" style="gap:6px">
+        <button class="btn sm" data-act="mx-swap" data-id="${esc(mx.id)}" title="Inverter eixo X e eixo Y">⇄ Trocar eixos (${swapped?"Cargos × Comp.":"Comp. × Cargos"})</button>
+        <button class="btn sm" data-act="mx-edit" data-id="${esc(mx.id)}">${ico("edit",14)} Editar</button>
+        <button class="btn sm danger" data-act="mx-del" data-id="${esc(mx.id)}">${ico("trash",14)} Remover</button>
+      </div>`:""}
+    </div>`;
+
+    const poolPanel = `<div class="stack" style="gap:12px">
+      <div class="card">
+        <div class="row between" style="margin-bottom:8px"><h3>Competências disponíveis</h3><span class="xs muted">Arraste para a matriz</span></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${COMPETENCIAS.map(c=>{
+          const inMx = mx && (mx.comps||[]).includes(c.id);
+          return `<div class="tag" draggable="true" data-mx-drag="comp" data-id="${esc(c.id)}" style="cursor:grab;user-select:none;display:inline-flex;align-items:center;gap:5px;padding:5px 9px;${inMx?"border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)":""}" title="Arraste para adicionar à matriz">
+            <span>⋮⋮</span><span>${esc(c.nome)}</span>
+            ${mx&&!inMx?`<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:12px" data-act="mx-add-item" data-t="comp" data-id="${esc(c.id)}" title="Adicionar">+</button>`:""}
+          </div>`;
+        }).join("")}</div>
+      </div>
+      <div class="card">
+        <div class="row between" style="margin-bottom:8px"><h3>Cargos disponíveis</h3><span class="xs muted">Arraste para a matriz</span></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${cgs.length ? cgs.map(g=>{
+          const inMx = mx && (mx.cargos||[]).includes(g.id);
+          return `<div class="tag" draggable="true" data-mx-drag="cargo" data-id="${esc(g.id)}" style="cursor:grab;user-select:none;display:inline-flex;align-items:center;gap:5px;padding:5px 9px;${inMx?"border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)":""}" title="Arraste para adicionar à matriz">
+            <span>⋮⋮</span><span>${esc(g.nome)}</span>
+            ${mx&&!inMx?`<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:12px" data-act="mx-add-item" data-t="cargo" data-id="${esc(g.id)}" title="Adicionar">+</button>`:""}
+          </div>`;
+        }).join("") : '<span class="xs muted">Nenhum cargo cadastrado.</span>'}</div>
+      </div>
+    </div>`;
+
+    let matrixHtml = "";
+    if (!mx){
+      matrixHtml = `<div class="card"><div class="empty">Crie uma nova matriz para começar.</div></div>`;
+    } else {
+      const cellVal = (gid, cid) => {
+        const k = gid+"::"+cid;
+        if (mx.valores && mx.valores[k] != null) return mx.valores[k];
+        const g = S.cargos.find(x=>x.id===gid);
+        return (g && g.comps && g.comps[cid]) || 0;
+      };
+      let tableHtml = "";
+      if (!mxCargos.length || !mxComps.length){
+        tableHtml = `<div class="empty" style="padding:36px 16px;border:2px dashed var(--line);border-radius:12px">
+          <b>Solte competências e cargos aqui</b>
+          <div class="xs muted" style="margin-top:6px">Arraste itens dos painéis ao lado para montar esta matriz (${xLabel} × ${yLabel}).</div>
+        </div>`;
+      } else if (!swapped){
+        tableHtml = tbl(
+          ["Cargo \\ Competência", ...mxComps.map(c=>`<span class="row nowrap" style="gap:4px;justify-content:center">${esc(c.nome)}<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="comp" data-id="${esc(c.id)}" title="Remover da matriz">✕</button></span>`)],
+          mxCargos.map(g=>`<tr>
+            <td class="b"><div class="row between nowrap" style="gap:6px"><span>${esc(g.nome)}<div class="xs muted">${g.cliente&&!g.global?esc(cliNome(g.cliente)):"Global"}</div></span><button type="button" class="btn icon ghost" style="padding:0 3px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="cargo" data-id="${esc(g.id)}" title="Remover cargo">✕</button></div></td>
+            ${mxComps.map(c=>{ const v = cellVal(g.id, c.id); return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:32px" data-act="mx-set" data-m="${esc(mx.id)}" data-g="${esc(g.id)}" data-c="${esc(c.id)}">${v||"·"}</button></td>`; }).join("")}
+          </tr>`)
+        );
+      } else {
+        tableHtml = tbl(
+          ["Competência \\ Cargo", ...mxCargos.map(g=>`<span class="row nowrap" style="gap:4px;justify-content:center">${esc(g.nome)}<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="cargo" data-id="${esc(g.id)}" title="Remover da matriz">✕</button></span>`)],
+          mxComps.map(c=>`<tr>
+            <td class="b"><div class="row between nowrap" style="gap:6px"><span>${esc(c.nome)}<div class="xs muted">${esc(c.tipo)}</div></span><button type="button" class="btn icon ghost" style="padding:0 3px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="comp" data-id="${esc(c.id)}" title="Remover competência">✕</button></div></td>
+            ${mxCargos.map(g=>{ const v = cellVal(g.id, c.id); return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:32px" data-act="mx-set" data-m="${esc(mx.id)}" data-g="${esc(g.id)}" data-c="${esc(c.id)}">${v||"·"}</button></td>`; }).join("")}
+          </tr>`)
+        );
+      }
+      matrixHtml = `<div class="card" data-mx-drop="${esc(mx.id)}" style="min-height:260px;transition:background .15s,outline .15s">
+        <div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">
+          <div><h3>${esc(mx.nome)}</h3><div class="xs muted">${xLabel} · ${yLabel} · Clique em uma célula para ajustar o nível esperado (1 a 5).</div></div>
+          <span class="tag">${mxCargos.length} cargos × ${mxComps.length} competências</span>
+        </div>
+        ${tableHtml}
+      </div>`;
+    }
+
+    body = topBar + `<div class="grid" style="grid-template-columns:minmax(240px,1fr) minmax(0,2.3fr);gap:14px;align-items:start">${poolPanel}${matrixHtml}</div>`;
+  }
   if (tabComp==="gap"){
     const realAv = (g) => {
-      const cys = S.ciclos.filter(cy => cy.cliente === g.cliente);
+      const cys = S.ciclos.filter(cy => (!g.cliente || g.global || cy.cliente === g.cliente) && (!S.clienteSel || cy.cliente === S.clienteSel));
       const ids = cys.flatMap(cy => cy.participantes.map(pid => idsPessoa(cy, pid)).filter(Boolean));
       return ids.length ? avg(ids.map(r => r.final)) : null;
     };
@@ -191,14 +296,15 @@ function vCompetencias(){
       const comps = Object.entries(g.comps||{});
       const medReal = realAv(g);
       const atual = comps.map(([cid,esp])=>({c:COMPETENCIAS.find(c=>c.id===cid), esp:+esp, at:medReal!=null?Math.round(medReal*10)/10:null})).filter(x=>x.c);
-      return `<div class="card" style="margin-bottom:12px"><div class="card-h"><h3>${esc(g.nome)} · ${esc(cliNome(g.cliente))}</h3><span class="xs muted">${medReal!=null?"média real das avaliações × esperado":"sem avaliações registradas ainda"}</span></div>${atual.length ? atual.map(x=>{ const gap = x.at!=null ? Math.round((x.esp-x.at)*10)/10 : null; return `<div class="row nowrap small" style="padding:5px 0"><span style="width:180px" class="b">${esc(x.c.nome)}</span><div class="bar" style="flex:1;position:relative"><i style="width:${x.at!=null?x.at/5*100:0}%;background:${gap==null?"var(--muted)":gap>0?"var(--warn)":"var(--ok)"}"></i></div><span class="num" style="width:90px;text-align:right">${x.at!=null?x.at:"—"} / ${x.esp}</span>${gap==null?'<span class="pill p-mut">aguardando</span>':gap>0?`<span class="pill p-warn">gap ${gap}</span>`:'<span class="pill p-ok">ok</span>'}</div>`; }).join("") : '<p class="xs muted">Defina os níveis esperados na aba Matriz cargo × competência.</p>'}</div>`;
+      return `<div class="card" style="margin-bottom:12px"><div class="card-h"><h3>${esc(g.nome)} · ${g.cliente&&!g.global?esc(cliNome(g.cliente)):"Global (todos os clientes)"}</h3><span class="xs muted">${medReal!=null?"média real das avaliações × esperado":"sem avaliações registradas ainda"}</span></div>${atual.length ? atual.map(x=>{ const gap = x.at!=null ? Math.round((x.esp-x.at)*10)/10 : null; return `<div class="row nowrap small" style="padding:5px 0"><span style="width:180px" class="b">${esc(x.c.nome)}</span><div class="bar" style="flex:1;position:relative"><i style="width:${x.at!=null?x.at/5*100:0}%;background:${gap==null?"var(--muted)":gap>0?"var(--warn)":"var(--ok)"}"></i></div><span class="num" style="width:90px;text-align:right">${x.at!=null?x.at:"—"} / ${x.esp}</span>${gap==null?'<span class="pill p-mut">aguardando</span>':gap>0?`<span class="pill p-warn">gap ${gap}</span>`:'<span class="pill p-ok">ok</span>'}</div>`; }).join("") : '<p class="xs muted">Defina os níveis esperados na aba Matriz cargo × competência.</p>'}</div>`;
     }).join("") : '<div class="empty">Cadastre cargos na aba Cargos e registre avaliações de desempenho para calcular gaps reais.</div>';
   }
-  if (tabComp==="cargos") body = `<div class="row" style="margin-bottom:10px"><button class="btn sm primary" data-act="cargo-novo">${ico("plus")} Cargo</button></div>` + tbl(["Cargo","Cliente","Nível","CBO",">Mín",">Médio",">Máx",""], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}</td><td>${esc(cliNome(g.cliente))}</td><td>${esc(g.nivel)}</td><td>${esc(g.cbo)}</td><td class="r num">${brl(g.faixaMin)}</td><td class="r num b">${brl(g.faixaMid)}</td><td class="r num">${brl(g.faixaMax)}</td><td><button class="btn sm ghost" data-act="cargo-edit" data-id="${g.id}">${ico("edit")}</button></td></tr>`));
+  if (tabComp==="cargos") body = `<div class="row" style="margin-bottom:10px"><button class="btn sm primary" data-act="cargo-novo">${ico("plus")} Cargo</button></div>` + tbl(["Cargo","Abrangência / Cliente","Nível","CBO",">Mín",">Médio",">Máx",""], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}</td><td>${g.cliente&&!g.global?esc(cliNome(g.cliente)):'<span class="pill p-acc">Global (todos)</span>'}</td><td>${esc(g.nivel)}</td><td>${esc(g.cbo)}</td><td class="r num">${brl(g.faixaMin)}</td><td class="r num b">${brl(g.faixaMid)}</td><td class="r num">${brl(g.faixaMax)}</td><td><div class="row nowrap" style="gap:4px"><button class="btn sm ghost" data-act="cargo-edit" data-id="${g.id}" title="Editar cargo">${ico("edit")}</button><button class="btn sm ghost" data-act="cargo-del" data-id="${g.id}" title="Remover cargo">${ico("trash")}</button></div></td></tr>`));
   if (tabComp==="sal"){ const rows = S.salarios.filter(s=>!S.clienteSel||(PES(s.colab)||{}).cliente===S.clienteSel).map(s=>({...s,g:S.cargos.find(c=>c.id===s.cargo),p:PES(s.colab)})).filter(x=>x.g&&x.p);
     const abaixo = rows.filter(x=>x.salario<x.g.faixaMin), impacto = sum(abaixo,x=>x.g.faixaMin-x.salario);
-    body = `<div class="grid g3" style="margin-bottom:14px">${kpi("Compa-ratio médio",f1(avg(rows.map(x=>x.salario/x.g.faixaMid))*100)+"%","salário ÷ ponto médio","target")}${kpi("Abaixo da faixa",abaixo.length,"pessoas abaixo do mínimo","alert",abaixo.length?"warn":"ok")}${kpi("Impacto para enquadrar",brl(impacto)+"/mês",brl(impacto*13.33)+"/ano com encargos simplificados","money")}</div>`
-    + tbl(["Pessoa","Cargo",">Salário",">Faixa","Posição na faixa",">Compa-ratio"], rows.map(x=>{ const pos = (x.salario-x.g.faixaMin)/(x.g.faixaMax-x.g.faixaMin)*100, cr = x.salario/x.g.faixaMid*100; return `<tr><td class="b">${esc(x.p.nome)}</td><td>${esc(x.g.nome)}</td><td class="r num">${brl(x.salario)}</td><td class="r small num">${brlK(x.g.faixaMin)}–${brlK(x.g.faixaMax)}</td><td style="min-width:140px"><div class="bar" style="position:relative;overflow:visible"><i style="width:${Math.max(2,Math.min(100,pos))}%;background:${pos<0?"var(--crit)":pos>100?"var(--warn)":"var(--accent)"}"></i></div></td><td class="r num b" style="color:${cr<90?"var(--crit)":cr>110?"var(--warn)":"inherit"}">${Math.round(cr)}%</td></tr>`; })); }
+    const crs = rows.map(x=>x.g.faixaMid>0?x.salario/x.g.faixaMid:0).filter(v=>v>0);
+    body = `<div class="grid g3" style="margin-bottom:14px">${kpi("Compa-ratio médio",crs.length?f1(avg(crs)*100)+"%":"—","salário ÷ ponto médio","target")}${kpi("Abaixo da faixa",abaixo.length,"pessoas abaixo do mínimo","alert",abaixo.length?"warn":"ok")}${kpi("Impacto para enquadrar",brl(impacto)+"/mês",brl(impacto*13.33)+"/ano com encargos simplificados","money")}</div>`
+    + tbl(["Pessoa","Cargo",">Salário",">Faixa","Posição na faixa",">Compa-ratio",""], rows.map(x=>{ const span = x.g.faixaMax-x.g.faixaMin; const pos = span>0 ? (x.salario-x.g.faixaMin)/span*100 : (x.salario>=x.g.faixaMin?100:0); const cr = x.g.faixaMid>0 ? x.salario/x.g.faixaMid*100 : 0; return `<tr><td class="b">${esc(x.p.nome)}</td><td>${esc(x.g.nome)}</td><td class="r num">${brl(x.salario)}</td><td class="r small num">${brlK(x.g.faixaMin)}–${brlK(x.g.faixaMax)}</td><td style="min-width:140px"><div class="bar" style="position:relative;overflow:visible"><i style="width:${Math.max(2,Math.min(100,pos))}%;background:${pos<0?"var(--crit)":pos>100?"var(--warn)":"var(--accent)"}"></i></div></td><td class="r num b" style="color:${cr&&cr<90?"var(--crit)":cr>110?"var(--warn)":"inherit"}">${cr?Math.round(cr)+"%":"—"}</td><td><div class="row nowrap" style="gap:4px"><button class="btn sm ghost" data-act="sal-edit" data-id="${esc(x.id)}" title="Editar salário">${ico("edit")}</button><button class="btn sm ghost" data-act="sal-del" data-id="${esc(x.id)}" title="Remover salário">${ico("trash")}</button></div></td></tr>`; })); }
   return head("Competências e cargos","Competências, cargos e salários","Biblioteca, matriz cargo × competência, gaps, descrição de cargos e faixas salariais (compa-ratio).","")
   + tabsBar(tabComp,[["bib","Biblioteca"],["matriz","Matriz cargo × competência"],["gap","Gaps"],["cargos","Cargos"],["sal","Cargos e salários"]],"tabcomp") + body;
 }

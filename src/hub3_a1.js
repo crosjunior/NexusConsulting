@@ -102,6 +102,8 @@ const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
 const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
+const fcCargos = arr => S.clienteSel ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === S.clienteSel) : (arr||[]);
+const NIVEIS_CARGO = ["Executivo", "Estratégico", "Tático", "Operacional"];
 const SEGMENTOS_15 = [
   "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
   "Educação","Energia e Saneamento","Financeiro e Seguros","Indústria e Manufatura",
@@ -127,7 +129,10 @@ function ensureCargosPadrao(cid){
   let added = false;
   CARGOS_20_PADRAO.forEach(nome => {
     if (!names.has(nome.toLowerCase())){
-      const nivel = /diretor/i.test(nome) ? "Executivo" : isCargoGestor(nome) ? "Liderança" : /estagiário/i.test(nome) ? "Júnior" : "Pleno";
+      const nivel = /diretor|ceo|presidente|cfo|cto|coo/i.test(nome) ? "Executivo"
+        : /gerente|gestor|head/i.test(nome) ? "Estratégico"
+        : /coordenador|supervisor|líder|especialista/i.test(nome) ? "Tático"
+        : "Operacional";
       S.cargos.push({id:uid("cg"), cliente:targetCid, nome, nivel, cbo:"", faixaMin:0, faixaMid:0, faixaMax:0, desc:"", comps:{}});
       added = true;
     }
@@ -220,6 +225,55 @@ async function copiar(txt){ try { await navigator.clipboard.writeText(txt); toas
 async function sha256(txt){ try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); } catch(e){ let h=0; for(const c of txt) h=(h*31+c.charCodeAt(0))|0; return "fallback-"+Math.abs(h).toString(16); } }
 
 /* formulário genérico em modal */
+const MODAL_GUIDES = [
+  [/^novo cargo|^editar cargo/i, "<b>Orientação:</b> Defina o nome, a abrangência (<b>Global</b> para todos os clientes ou exclusiva de um cliente), o nível (<b>Executivo, Estratégico, Tático ou Operacional</b>) e as faixas salariais usadas no compa-ratio."],
+  [/^nova matriz|^editar matriz/i, "<b>Orientação:</b> Nomeie a matriz, escolha a abrangência (Global ou cliente) e a disposição dos eixos (X/Y). Depois arraste competências e cargos para dentro dela."],
+  [/^registrar sal[aá]rio|^editar sal[aá]rio/i, "<b>Orientação:</b> Vincule o colaborador ao cargo e informe o salário mensal bruto e a vigência. O sistema calcula o compa-ratio e a posição na faixa automaticamente."],
+  [/^nova compet[eê]ncia/i, "<b>Orientação:</b> Cadastre uma competência na biblioteca com tipo, definição clara e indicadores observáveis (um por linha) para uso na matriz e nos PDIs."],
+  [/^novo cliente|^editar cliente/i, "<b>Orientação:</b> Preencha os dados cadastrais da empresa (CNPJ e CEP preenchem automaticamente), segmento, porte e contatos principais."],
+  [/^novo contato|^editar contato/i, "<b>Orientação:</b> Registre os dados da pessoa de contato no cliente para facilitar acompanhamentos comerciais e operacionais."],
+  [/^novo colaborador|^editar colaborador/i, "<b>Orientação:</b> Cadastre ou atualize os dados do colaborador, departamento, cargo, gestor direto e vínculo para incluí-lo em ciclos, trilhas e salários."],
+  [/^novo departamento|^editar departamento/i, "<b>Orientação:</b> Estruture departamentos e subdepartamentos do organograma, definindo responsável, objetivo e atividades principais."],
+  [/^novo contrato|^editar contrato/i, "<b>Orientação:</b> Defina cliente, serviços contratados, valor, vigência e condições comerciais que liberam projetos e ciclos."],
+  [/^novo aditivo/i, "<b>Orientação:</b> Registre alterações de escopo, prazo ou valor vinculadas a este contrato."],
+  [/^nova parcela/i, "<b>Orientação:</b> Informe valor e vencimento da parcela financeira vinculada ao contrato."],
+  [/^nova oportunidade|^editar oportunidade/i, "<b>Orientação:</b> Registre o negócio no funil comercial com etapa, valor estimado, probabilidade e serviços de interesse."],
+  [/^motivo de perda/i, "<b>Orientação:</b> Registre o motivo pelo qual a oportunidade não avançou para gerar histórico e aprendizado comercial."],
+  [/^novo servi[çc]o|^editar servi[çc]o/i, "<b>Orientação:</b> Configure o serviço do catálogo, modelo de precificação, valor base e escopo padrão para propostas."],
+  [/^novo passo/i, "<b>Orientação:</b> Adicione uma etapa padrão ao fluxo de entrega deste serviço."],
+  [/^novo projeto|^editar projeto/i, "<b>Orientação:</b> Vincule o projeto ao cliente e contrato, defina responsável, fase e datas de entrega."],
+  [/^nova tarefa/i, "<b>Orientação:</b> Crie uma tarefa com responsável e prazo dentro do projeto selecionado."],
+  [/^registrar ata/i, "<b>Orientação:</b> Documente decisões, participantes e próximos passos da reunião vinculada ao projeto."],
+  [/^novo entreg[aá]vel|^solicitar ajuste/i, "<b>Orientação:</b> Registre o entregável do projeto ou solicite ajustes com descrição clara para o responsável."],
+  [/^lan[çc]ar horas/i, "<b>Orientação:</b> Aponte as horas trabalhadas (HH:mm:ss) no projeto para controle de esforço e rentabilidade."],
+  [/^novo compromisso/i, "<b>Orientação:</b> Agende reuniões, entregas ou marcos na agenda da consultoria."],
+  [/^novo ciclo/i, "<b>Orientação:</b> Configure o ciclo de avaliação com cliente, modelo (90°/180°/360°), prazo e pesos das perspectivas somando 100%."],
+  [/^calibrar/i, "<b>Orientação:</b> Ajuste a nota final em comitê com justificativa obrigatória. As notas originais permanecem preservadas."],
+  [/^comit[êe] de talentos/i, "<b>Orientação:</b> Mova o colaborador no 9 Box registrando a justificativa em ata do comitê."],
+  [/^aplicar disc/i, "<b>Orientação:</b> Selecione o colaborador para iniciar o questionário comportamental DISC (uso complementar, não decisório único)."],
+  [/^registrar avalia[çc][aã]o/i, "<b>Orientação:</b> Lance as notas de 1 a 5 por dimensão SINAPSE (perspectiva do Gestor ou Autoavaliação) e o potencial."],
+  [/^novo treinamento|^turma/i, "<b>Orientação:</b> Cadastre a turma de T&D com carga horária, modalidade, custo e indicadores de eficácia Kirkpatrick (níveis 1 a 4)."],
+  [/^novo pdi|^pdi/i, "<b>Orientação:</b> Estruture o Plano de Desenvolvimento Individual no modelo 70/20/10 com objetivo, ações, responsável e prazo."],
+  [/^registro de 1:1/i, "<b>Orientação:</b> Registre tópicos, combinados e percepção de humor da conversa individual (1:1)."],
+  [/^nova mentoria/i, "<b>Orientação:</b> Cadastre o processo de mentoria com mentor, mentorado, objetivo e carga de sessões."],
+  [/^novo invent[aá]rio nr-01|^registrar risco|^a[çc][aã]o para o risco/i, "<b>Orientação:</b> Documente o levantamento de riscos psicossociais (NR-01 / PGR), nível de risco e plano de prevenção."],
+  [/^convidar usu[aá]rio|^novo usu[aá]rio|^editar usu[aá]rio/i, "<b>Orientação:</b> Defina o perfil de acesso, clientes permitidos e requisitos de segurança do usuário."],
+  [/^novo documento|^editar documento/i, "<b>Orientação:</b> Envie arquivos (até 10 MB) ou vincule links externos (Google Drive/OneDrive) organizados por cliente e categoria."],
+  [/^nova trilha|^editar trilha|^adicionar etapa|^inscrever profissionais|^concluir etapa/i, "<b>Orientação:</b> Organize a trilha de desenvolvimento, suas etapas, participantes inscritos e evidências de conclusão."],
+  [/^nova campanha|^editar campanha/i, "<b>Orientação:</b> Configure a campanha de diagnóstico/pesquisa com público-alvo, período e instrumento."],
+  [/^nova a[çc][aã]o|^evid[êe]ncia para concluir/i, "<b>Orientação:</b> Defina ou conclua a ação do plano de melhoria informando responsável, prazo e evidência."],
+  [/^novo controle|^editar controle|^anexar evid[êe]ncia/i, "<b>Orientação:</b> Gerencie controles de conformidade e suas respectivas evidências documentais."],
+  [/^meta de receita/i, "<b>Orientação:</b> Defina a meta financeira do trimestre para acompanhamento no painel executivo."],
+  [/^perfil da consultoria/i, "<b>Orientação:</b> Atualize os dados da sua consultoria exibidos em relatórios e cabeçalhos."],
+  [/^importar colaboradores/i, "<b>Orientação:</b> Carregue uma planilha CSV seguindo o modelo indicado para cadastrar colaboradores em lote."],
+  [/^compartilhar diagn[óo]stico/i, "<b>Orientação:</b> Copie o link público ou QR Code para coletar respostas externas no diagnóstico."],
+  [/^entrar no nexusconsulting|^criar conta/i, "<b>Orientação:</b> Informe suas credenciais para acessar sua conta ou criar um novo workspace."]
+];
+function modalGuideText(title){
+  const t = String(title||"").replace(/<[^>]*>/g,"").trim();
+  const hit = MODAL_GUIDES.find(([re]) => re.test(t));
+  return hit ? hit[1] : "<b>Orientação:</b> Preencha os campos abaixo com as informações solicitadas e confirme para salvar.";
+}
 let FORM_CB = null;
 function openForm(title, fields, vals, onSave, opts={}){
   vals = vals || {};
@@ -229,18 +283,72 @@ function openForm(title, fields, vals, onSave, opts={}){
     if (x.t==="select") inp = `<select id="${id}" ${x.req?"required":""}>${x.blank===false?"":'<option value="">Selecione</option>'}${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<option value="${esc(ov)}" ${String(ov)===String(v)?"selected":""}>${esc(ol)}</option>`; }).join("")}</select>`;
     else if (x.t==="textarea") inp = `<textarea id="${id}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}">${esc(v)}</textarea>`;
     else if (x.t==="multi") inp = `<div class="checks" id="${id}">${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" value="${esc(ov)}" ${(v||[]).includes(ov)?"checked":""}><span>${esc(ol)}</span></label>`; }).join("")}</div>`;
+    else if (x.t==="multi_combo"){
+      const selArr = Array.isArray(v) ? v.slice() : [];
+      inp = `<div class="mcombo" id="${id}" data-mc-k="${esc(x.k)}">
+        <div style="position:relative">
+          <input type="text" class="mc-q" placeholder="${esc(x.ph||"Buscar e selecionar...")}" autocomplete="off">
+          <div class="mc-dd" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:40;max-height:210px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--line,#d0d5dd);border-radius:10px;box-shadow:0 12px 24px rgba(16,24,40,.14);margin-top:4px"></div>
+        </div>
+        <div class="mc-list stack" style="gap:6px;margin-top:8px"></div>
+        <input type="hidden" class="mc-val" value="${esc(JSON.stringify(selArr))}">
+      </div>`;
+    }
+    else if (x.t==="combo"){
+      inp = `<div class="scombo" id="${id}" data-sc-k="${esc(x.k)}" style="position:relative">
+        <input type="text" class="sc-q" value="${esc(v)}" placeholder="${esc(x.ph||"Buscar ou selecionar...")}" autocomplete="off" ${x.req?"required":""}>
+        <div class="sc-dd" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:40;max-height:200px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--line,#d0d5dd);border-radius:10px;box-shadow:0 12px 24px rgba(16,24,40,.14);margin-top:4px"></div>
+      </div>`;
+    }
+    else if (x.t==="avatar_photo"){
+      const pv = safeLogoUrl(v||"");
+      inp = `<div class="avp-box" id="${id}">
+        <div class="row nowrap" style="gap:14px;align-items:center;flex-wrap:wrap">
+          <div class="avp-prev" style="width:72px;height:72px;border-radius:50%;overflow:hidden;border:2px solid var(--line,#e4e7ec);background:var(--surface-2,#f2f4f7);display:grid;place-items:center;flex:none">
+            ${pv?`<img src="${esc(pv)}" alt="Foto" style="width:100%;height:100%;object-fit:cover">`:`<span class="xs muted">1:1</span>`}
+          </div>
+          <div class="stack" style="gap:6px;flex:1;min-width:220px">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <label class="btn sm" style="cursor:pointer;margin:0">Enviar foto (upload)<input type="file" class="avp-file" accept="image/*" style="display:none"></label>
+              <button type="button" class="btn sm ghost avp-rm" style="${pv?"":"display:none"}">Remover foto</button>
+            </div>
+            <input type="url" class="avp-url" value="${esc(/^https?:\/\//i.test(String(v||""))?v:"")}" placeholder="Ou cole o link (URL) da foto...">
+            <span class="xs muted avp-info">Foto redonda 1:1 · máx. 1080×1080px · máx. 5 MB (ajusta e recorta automaticamente).</span>
+          </div>
+        </div>
+        <div class="avp-crop-wrap card flat" style="display:none;margin-top:10px;padding:12px">
+          <div class="row between" style="margin-bottom:8px"><b class="small">Ajustar corte redondo (1:1)</b><span class="xs muted">Arraste a foto e ajuste o zoom</span></div>
+          <div class="row" style="gap:14px;align-items:center;flex-wrap:wrap">
+            <div style="position:relative;width:200px;height:200px;border-radius:50%;overflow:hidden;border:2px solid var(--accent,#465fff);cursor:grab;background:#101828;flex:none">
+              <canvas class="avp-cv" width="200" height="200" style="display:block;width:200px;height:200px"></canvas>
+            </div>
+            <div class="stack" style="gap:8px;flex:1;min-width:180px">
+              <label class="xs muted">Zoom: <input type="range" class="avp-zoom" min="1" max="3" step="0.05" value="1" style="width:100%"></label>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn sm primary avp-apply">Aplicar corte redondo</button>
+                <button type="button" class="btn sm ghost avp-cancel">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <input type="hidden" class="avp-val" value="${esc(v||"")}">
+      </div>`;
+    }
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
     else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
     else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
     else if (x.t==="telbr") inp = `<input type="text" inputmode="numeric" data-mask="telbr" id="${id}" value="${esc(fmtTelBR(v||""))}" ${x.req?"required":""} placeholder="${esc(x.ph||"(00) 00000-0000")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
-    return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
+    return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"||x.t==="multi_combo"||x.t==="avatar_photo"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
   FORM_CB = () => {
     const out = {};
     for (const x of fields){
       const el = $("#ff_"+x.k);
       if (x.t==="multi") out[x.k] = [...el.querySelectorAll("input:checked")].map(i=>i.value);
+      else if (x.t==="multi_combo"){ try { out[x.k] = JSON.parse(el.querySelector(".mc-val").value||"[]"); } catch(e){ out[x.k] = []; } }
+      else if (x.t==="combo") out[x.k] = (el.querySelector(".sc-q").value||"").trim();
+      else if (x.t==="avatar_photo") out[x.k] = (el.querySelector(".avp-val").value||"").trim();
       else if (x.t==="check") out[x.k] = el.checked;
       else if (x.t==="number") out[x.k] = el.value===""?"":Number(el.value);
       else if (x.t==="brl") out[x.k] = el.value.trim()===""?"":parseBRLMask(el.value);
@@ -254,16 +362,150 @@ function openForm(title, fields, vals, onSave, opts={}){
       }
       else out[x.k] = el.value.trim();
       if (x.t==="email" && out[x.k] && !isValidEmail(out[x.k])){ toast("E-mail inválido em "+x.l); el.focus && el.focus(); return; }
-      if (x.req && (out[x.k]===""||out[x.k]==null)){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
+      if (x.req && (out[x.k]===""||out[x.k]==null||(Array.isArray(out[x.k])&&!out[x.k].length))){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
     }
     const r = onSave(out); if (r === false) return;
-    closeModal(); save(); render(true);
+    if (r !== "keep_modal") closeModal();
+    save(); render(true);
   };
-  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
+  const guide = opts.intro || modalGuideText(title);
+  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>${guide}</span></div>
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
   document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
   document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
   document.querySelectorAll("#genForm [data-mask='telbr']").forEach(el=>el.addEventListener("input",()=>{ el.value = fmtTelBR(el.value); }));
+
+  /* Wire multi_combo (combobox com busca + lista abaixo com remoção) */
+  fields.filter(x=>x.t==="multi_combo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const optsList = (x.o||[]).map(o => Array.isArray(o) ? [String(o[0]), String(o[1])] : [String(o), String(o)]);
+    const qIn = box.querySelector(".mc-q"), dd = box.querySelector(".mc-dd"), listEl = box.querySelector(".mc-list"), valEl = box.querySelector(".mc-val");
+    let sel = []; try { sel = JSON.parse(valEl.value||"[]"); } catch(e){ sel = []; }
+    const labelOf = id => (optsList.find(o=>o[0]===id)||[id,id])[1];
+    const renderSel = () => {
+      valEl.value = JSON.stringify(sel);
+      listEl.innerHTML = sel.length ? sel.map(id => `<div class="row between card flat" style="padding:7px 10px"><span class="small b">${esc(labelOf(id))}</span><button type="button" class="btn sm ghost mc-rm" data-v="${esc(id)}" title="Remover">✕ Remover</button></div>`).join("") : `<div class="xs muted">Nenhum item selecionado ainda. Busque acima e clique para adicionar.</div>`;
+      listEl.querySelectorAll(".mc-rm").forEach(btn => btn.addEventListener("click", () => { sel = sel.filter(s=>s!==btn.dataset.v); renderSel(); renderDD(); }));
+    };
+    const renderDD = () => {
+      const q = qIn.value.trim().toLowerCase();
+      const avail = optsList.filter(([ov,ol]) => !sel.includes(ov) && (!q || ol.toLowerCase().includes(q)));
+      dd.innerHTML = avail.length ? avail.map(([ov,ol]) => `<button type="button" class="mc-opt" data-v="${esc(ov)}" style="display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--ink,#101828)">${esc(ol)}</button>`).join("") : `<div class="xs muted" style="padding:10px 12px">Nenhum serviço encontrado.</div>`;
+      dd.querySelectorAll(".mc-opt").forEach(btn => btn.addEventListener("mousedown", ev => { ev.preventDefault(); const v = btn.dataset.v; if (!sel.includes(v)){ sel.push(v); renderSel(); } qIn.value = ""; renderDD(); }));
+    };
+    qIn.addEventListener("focus", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("input", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("blur", () => setTimeout(()=>{ dd.style.display = "none"; }, 160));
+    renderSel();
+  });
+
+  /* Wire combo (combobox simples com busca) */
+  fields.filter(x=>x.t==="combo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const optsList = (x.o||[]).map(o => Array.isArray(o) ? [String(o[0]), String(o[1])] : [String(o), String(o)]);
+    const qIn = box.querySelector(".sc-q"), dd = box.querySelector(".sc-dd");
+    const renderDD = () => {
+      const q = qIn.value.trim().toLowerCase();
+      const avail = optsList.filter(([ov,ol]) => !q || ol.toLowerCase().includes(q));
+      dd.innerHTML = avail.length ? avail.map(([ov,ol]) => `<button type="button" class="sc-opt" data-v="${esc(ov)}" style="display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--ink,#101828)">${esc(ol)}</button>`).join("") : `<div class="xs muted" style="padding:10px 12px">${esc(x.emptyTxt||"Nenhuma opção encontrada.")}</div>`;
+      dd.querySelectorAll(".sc-opt").forEach(btn => btn.addEventListener("mousedown", ev => { ev.preventDefault(); qIn.value = btn.dataset.v; dd.style.display = "none"; }));
+    };
+    qIn.addEventListener("focus", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("input", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("blur", () => setTimeout(()=>{ dd.style.display = "none"; }, 160));
+  });
+
+  /* Wire avatar_photo (upload/link, 1:1 redondo, máx 1080x1080, máx 5MB, corte redondo e compressão) */
+  fields.filter(x=>x.t==="avatar_photo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const prev = box.querySelector(".avp-prev"), fileIn = box.querySelector(".avp-file"), urlIn = box.querySelector(".avp-url"),
+          rmBtn = box.querySelector(".avp-rm"), valEl = box.querySelector(".avp-val"), infoEl = box.querySelector(".avp-info"),
+          cropWrap = box.querySelector(".avp-crop-wrap"), cv = box.querySelector(".avp-cv"), zoomIn = box.querySelector(".avp-zoom"),
+          applyBtn = box.querySelector(".avp-apply"), cancelBtn = box.querySelector(".avp-cancel");
+    const MAX_DIM = 1080, MAX_BYTES = 5 * 1024 * 1024;
+    let cropImg = null, cropZoom = 1, cropX = 0, cropY = 0, dragging = false, lx = 0, ly = 0;
+
+    const setPhoto = (src, msg) => {
+      valEl.value = src || "";
+      prev.innerHTML = src ? `<img src="${esc(src)}" alt="Foto" style="width:100%;height:100%;object-fit:cover">` : `<span class="xs muted">1:1</span>`;
+      rmBtn.style.display = src ? "" : "none";
+      if (msg) infoEl.textContent = msg;
+    };
+    const exportCanvas = (img, sx, sy, sSize, outDim) => {
+      const dim = Math.min(MAX_DIM, Math.max(200, Math.round(outDim)));
+      const c = document.createElement("canvas"); c.width = dim; c.height = dim;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, dim, dim);
+      ctx.drawImage(img, sx, sy, sSize, sSize, 0, 0, dim, dim);
+      let q = 0.9, dataUrl = c.toDataURL("image/jpeg", q);
+      while (dataUrl.length * 0.75 > MAX_BYTES && q > 0.35){ q -= 0.1; dataUrl = c.toDataURL("image/jpeg", q); }
+      return dataUrl;
+    };
+    const drawCrop = () => {
+      if (!cropImg) return;
+      const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+      ctx.clearRect(0, 0, W, H);
+      const baseScale = Math.max(W / cropImg.width, H / cropImg.height);
+      const sc = baseScale * cropZoom;
+      const dw = cropImg.width * sc, dh = cropImg.height * sc;
+      const maxOx = Math.max(0, (dw - W) / 2), maxOy = Math.max(0, (dh - H) / 2);
+      cropX = Math.max(-maxOx, Math.min(maxOx, cropX));
+      cropY = Math.max(-maxOy, Math.min(maxOy, cropY));
+      ctx.drawImage(cropImg, (W - dw) / 2 + cropX, (H - dh) / 2 + cropY, dw, dh);
+    };
+    cv.addEventListener("mousedown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener("mousemove", e => { if (!dragging) return; cropX += e.clientX - lx; cropY += e.clientY - ly; lx = e.clientX; ly = e.clientY; drawCrop(); });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    zoomIn.addEventListener("input", () => { cropZoom = parseFloat(zoomIn.value)||1; drawCrop(); });
+    cancelBtn.addEventListener("click", () => { cropWrap.style.display = "none"; cropImg = null; });
+    applyBtn.addEventListener("click", () => {
+      if (!cropImg) return;
+      const W = cv.width, H = cv.height;
+      const baseScale = Math.max(W / cropImg.width, H / cropImg.height);
+      const sc = baseScale * cropZoom;
+      const dw = cropImg.width * sc, dh = cropImg.height * sc;
+      const imgLeft = (W - dw) / 2 + cropX, imgTop = (H - dh) / 2 + cropY;
+      const sx = Math.max(0, -imgLeft / sc), sy = Math.max(0, -imgTop / sc), sSize = Math.min(cropImg.width - sx, cropImg.height - sy, W / sc);
+      const dataUrl = exportCanvas(cropImg, sx, sy, sSize, Math.min(MAX_DIM, sSize));
+      setPhoto(dataUrl, "Foto recortada (1:1, máx. 1080×1080px).");
+      urlIn.value = "";
+      cropWrap.style.display = "none"; cropImg = null;
+      toast("Corte redondo aplicado");
+    });
+    fileIn.addEventListener("change", () => {
+      const f = fileIn.files && fileIn.files[0]; if (!f) return;
+      const oversized = f.size > MAX_BYTES;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const needsCrop = img.width > MAX_DIM || img.height > MAX_DIM || img.width !== img.height;
+          if (needsCrop){
+            cropImg = img; cropZoom = 1; cropX = 0; cropY = 0; zoomIn.value = "1";
+            cropWrap.style.display = "block";
+            drawCrop();
+            if (oversized) toast("Imagem maior que 5 MB: será reduzida automaticamente ao aplicar o corte.");
+          } else if (oversized){
+            const dataUrl = exportCanvas(img, 0, 0, img.width, Math.min(MAX_DIM, img.width));
+            setPhoto(dataUrl, "Imagem maior que 5 MB reduzida automaticamente (1:1).");
+            urlIn.value = "";
+            toast("Imagem reduzida automaticamente para menos de 5 MB");
+          } else {
+            setPhoto(String(rd.result||""), `Foto carregada (${img.width}×${img.height}px).`);
+            urlIn.value = "";
+          }
+        };
+        img.src = String(rd.result||"");
+      };
+      rd.readAsDataURL(f);
+    });
+    urlIn.addEventListener("change", () => {
+      const u = safeLogoUrl(urlIn.value.trim());
+      if (urlIn.value.trim() && !u){ toast("Link de imagem inválido (use https://...)"); return; }
+      setPhoto(u, u ? "Foto vinculada via link (exibida em formato redondo 1:1)." : "Foto redonda 1:1 · máx. 1080×1080px · máx. 5 MB.");
+    });
+    rmBtn.addEventListener("click", () => { urlIn.value = ""; fileIn.value = ""; cropWrap.style.display = "none"; setPhoto("", "Foto removida."); });
+  });
 }
 
 /* ================= GRÁFICOS ================= */

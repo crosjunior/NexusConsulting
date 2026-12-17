@@ -6,7 +6,7 @@
 const FORMS_DEMO = ["f_clima26","f_nr0126","f_36026","f_td26"];
 const CHAVES_DADOS = ["clientes","contatos","setores","colaboradores","servicos","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","npsConsultor"];
 const CHAVES_STUDIO = ["campanhas","controles","planos","histProg","notifs","simEvid","auditoria"];
-const PERFIL_LABEL = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+const PERFIL_LABEL = {dono:"Dono",consultor:"Consultor",analista:"Analista",professor:"Professor",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 
 function limparDemo(s){
   CHAVES_DADOS.forEach(k => s[k] = []);
@@ -54,12 +54,28 @@ Object.assign(HANDLERS, {
   "reset-demo": () => EXIGE_LOGIN ? toast("No ambiente conectado não há dados de demonstração.") : HANDLERS_RESET(),
   "user-novo": () => {
     if (!(EXIGE_LOGIN && SB.ok)) return HANDLERS_LOCAL_USER();
-    openForm("Convidar usuário", [{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:Object.values(PERFIL_LABEL),req:1}], {perfil:"Consultor"}, async v => {
+    openForm("Convidar usuário", [
+      {k:"nome",l:"Nome",req:1,help:"Nome completo do usuário."},
+      {k:"email",l:"E-mail",t:"email",req:1,help:"E-mail usado para criar a conta e entrar na plataforma."},
+      {k:"perfil",l:"Perfil",t:"select",o:Object.values(PERFIL_LABEL),req:1,help:"Defina como Professor para que o usuário apareça como instrutor em Novo treinamento."}
+    ], {perfil:"Consultor"}, async v => {
       const k = Object.keys(PERFIL_LABEL).find(x => PERFIL_LABEL[x]===v.perfil) || "consultor";
       const {error} = await SB.client.rpc("tenant_invite", {p_email:v.email, p_perfil:k});
-      if (error){ toast(error.message); return; }
-      await carregarEquipe(); save(); render(true);
-      toast("Convite registrado. A pessoa cria a conta em " + location.host + " com o e-mail " + v.email + ".");
+      if (error){
+        // Fallback se o enum/check do banco ainda não aceitar 'professor'
+        if (k === "professor"){
+          S.usuarios.push({id:uid("u"), nome:v.nome, email:v.email, perfil:"Professor", clientes:"Todos", mfa:false, ultimo:"", convite:true});
+          save(); render(true);
+          toast("Usuário Professor cadastrado localmente (" + v.nome + ").");
+          return;
+        }
+        toast(error.message); return;
+      }
+      await carregarEquipe();
+      const inv = S.usuarios.find(u => u.email === v.email);
+      if (inv && v.nome) inv.nome = v.nome;
+      save(); render(true);
+      toast("Convite registrado para " + v.nome + " (" + v.email + ").");
     });
   },
 });

@@ -92,7 +92,7 @@ function vGovernanca(){
 /* ---------------- TEL-11 PERMISSÕES ---------------- */
 function vPermissoes(){
   const ed = can("acessos"), M = S.permissoes;
-  const telas = {Dono:"Todas",Consultor:"Todas",Analista:"Todas, exceto financeiro e administração",Gestor:"Painel de diagnósticos, resultados, relatórios, planos, PDI",Respondente:"Minhas pesquisas",["RH Cliente"]:"Portal do Cliente"};
+  const telas = {Dono:"Todas",Consultor:"Todas",Analista:"Todas, exceto financeiro e administração",Professor:"Treinamentos, turmas, trilhas e T&D",Gestor:"Painel de diagnósticos, resultados, relatórios, planos, PDI",Respondente:"Minhas pesquisas",["RH Cliente"]:"Portal do Cliente"};
   return head("Admin","Perfis e permissões","Matriz aplicada na navegação e em cada operação sensível (editar, publicar, exportar, gerenciar acessos). Mudanças são auditadas e recalculam o menu na hora.", ed?"":'<span class="pill p-mut">Somente o perfil com "Gerenciar acessos" altera a matriz</span>')
   + `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Perfil</th>${CAPS.map(c=>`<th style="text-align:center">${c[1]}</th>`).join("")}<th>Telas</th></tr></thead><tbody>
    ${PERFIS_UI.map(p=>`<tr><td><b>${esc(p)}</b>${S.perfil===p?' <span class="pill p-acc">atual</span>':""}</td>${CAPS.map(([k])=>`<td style="text-align:center"><label class="sw"><input type="checkbox" data-perm="${esc(p)}" data-cap="${k}" ${M[p]&&M[p][k]?"checked":""} ${ed&&!(p==="Dono"&&k==="acessos")?"":"disabled"}><span></span></label></td>`).join("")}<td class="xs muted">${telas[p]}</td></tr>`).join("")}</tbody></table></div>

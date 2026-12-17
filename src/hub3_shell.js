@@ -5,11 +5,31 @@ const isDark = () => document.documentElement.classList.contains("dark");
 let SYNC = {ok:false, t:"Salvo neste navegador"};
 function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Sincronizado na sua conta":"Salvo neste navegador")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 const syncHtml = () => `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
-function modal(html, wide){ const m = $("#modal"); m.className = "modal"+(wide?" wide":""); m.innerHTML = html; $("#modalBg").classList.add("show"); mountCharts(); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 60); }
+function modal(html, wide){
+  const m = $("#modal"); m.className = "modal"+(wide?" wide":"");
+  let out = String(html||"");
+  if (!/data-modal-guide|class="banner\s/i.test(out) && typeof modalGuideText === "function"){
+    const h2m = out.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+    if (h2m){
+      const guide = modalGuideText(h2m[1]);
+      const box = `<div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>${guide}</span></div>`;
+      if (/<div class="row between"[^>]*>[\s\S]*?<h2[\s\S]*?<button[^>]*data-act="close"[^>]*>[\s\S]*?<\/button><\/div>/i.test(out)){
+        out = out.replace(/(<div class="row between"[^>]*>[\s\S]*?<button[^>]*data-act="close"[^>]*>[\s\S]*?<\/button><\/div>)/i, `$1${box}`);
+      } else {
+        out = out.replace(/(<\/h2>)/i, `$1${box}`);
+      }
+    }
+  }
+  m.innerHTML = out; $("#modalBg").classList.add("show"); mountCharts(); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 60);
+}
 
 /* avatares com fotos do template */
 const imgFor = n => { if (!n) return null; if (/Carlos Silva/.test(n)) return IMG_OWNER; let h = 0; for (const c of String(n)) h = (h*31 + c.charCodeAt(0))|0; h = Math.abs(h); return h % 10 < 7 ? IMG_USERS[h % IMG_USERS.length] : null; };
-avatar = (n, cls="") => { const im = imgFor(n); return im ? `<span class="av ${cls}" style="background-image:url('${im}')" role="img" aria-label="${esc(n)}"></span>` : `<span class="av ${cls}" style="background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`; };
+avatar = (n, cls="", foto="") => {
+  const custom = safeLogoUrl(foto || ((S&&S.colaboradores||[]).find(p=>p.nome===n&&p.foto)||{}).foto || ((S&&S.contatos||[]).find(c=>c.nome===n&&c.foto)||{}).foto || "");
+  if (custom) return `<span class="av ${cls}" style="background-image:url('${esc(custom)}');background-size:cover;background-position:center;border-radius:50%" role="img" aria-label="${esc(n)}"></span>`;
+  const im = imgFor(n); return im ? `<span class="av ${cls}" style="background-image:url('${im}')" role="img" aria-label="${esc(n)}"></span>` : `<span class="av ${cls}" style="background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`;
+};
 avatarSm = n => { const im = imgFor(n); return im ? `<span class="av" style="width:22px;height:22px;background-image:url('${im}')" aria-hidden="true"></span>` : `<span class="av" style="width:22px;height:22px;font-size:9px;background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`; };
 
 /* KPI = EcommerceMetrics · Head = PageBreadCrumb */

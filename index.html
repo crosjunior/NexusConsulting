@@ -504,7 +504,7 @@ const PROB_ETAPA = {"Lead":10,"Qualificação":20,"Diagnóstico inicial":35,"Pro
 const FASES_PROJ = ["Planejamento","Diagnóstico","Execução","Entrega","Encerrado"];
 const TIPOS_CONTRATO = ["Projeto","Recorrente","Banco de horas","Success fee"];
 const STATUS_CONTRATO = ["Rascunho","Em assinatura","Assinado","Encerrado"];
-const PERFIS = ["Dono","Consultor","Analista","RH Cliente","Gestor Cliente","Colaborador"];
+const PERFIS = ["Dono","Consultor","Analista","Professor","RH Cliente","Gestor Cliente","Colaborador"];
 
 /* SINAPSE 180° — 7 dimensões, 4 comportamentos observáveis cada (redação própria) */
 const SINAPSE = [
@@ -627,13 +627,13 @@ const REGRAS = [
  ["RN-13","Exclusão de titular anonimiza dados e preserva agregados."],["RN-14","DISC é apoio ao autoconhecimento e não é critério único de decisão."]
 ];
 const PERMISSOES = [
- ["Carteira de clientes","CRUD","Atribuídos","Leitura","—","—","—"],
- ["Contratos/financeiro","CRUD","Leitura","Leitura","Ver o seu","—","—"],
- ["Config. de avaliações","CRUD","CRUD","Apoio","Solicitar","—","—"],
- ["Resultados individuais 360","Total","Atribuídos","—","Liberados","Seu time liberado","O seu liberado"],
- ["Respostas identificadas","Restrito","Restrito","—","—","—","—"],
- ["NR-01","Total","Atribuídos","—","Agregado k≥5","Agregado do departamento","—"],
- ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","—"]
+ ["Carteira de clientes","CRUD","Atribuídos","Leitura","Atribuídos","—","—","—"],
+ ["Contratos/financeiro","CRUD","Leitura","Leitura","—","Ver o seu","—","—"],
+ ["Config. de avaliações","CRUD","CRUD","Apoio","Treinamentos","Solicitar","—","—"],
+ ["Resultados individuais 360","Total","Atribuídos","—","—","Liberados","Seu time liberado","O seu liberado"],
+ ["Respostas identificadas","Restrito","Restrito","—","—","—","—","—"],
+ ["NR-01","Total","Atribuídos","—","—","Agregado k≥5","Agregado do departamento","—"],
+ ["Documentos","CRUD","CRUD","CRUD","Compartilhados","Compartilhados","Compartilhados","—"]
 ];
 /* ================= DADOS DE EXEMPLO (fictícios) ================= */
 const HOJE = new Date(); HOJE.setHours(0,0,0,0);
@@ -937,6 +937,8 @@ const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
 const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
+const fcCargos = arr => S.clienteSel ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === S.clienteSel) : (arr||[]);
+const NIVEIS_CARGO = ["Executivo", "Estratégico", "Tático", "Operacional"];
 const SEGMENTOS_15 = [
   "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
   "Educação","Energia e Saneamento","Financeiro e Seguros","Indústria e Manufatura",
@@ -962,7 +964,10 @@ function ensureCargosPadrao(cid){
   let added = false;
   CARGOS_20_PADRAO.forEach(nome => {
     if (!names.has(nome.toLowerCase())){
-      const nivel = /diretor/i.test(nome) ? "Executivo" : isCargoGestor(nome) ? "Liderança" : /estagiário/i.test(nome) ? "Júnior" : "Pleno";
+      const nivel = /diretor|ceo|presidente|cfo|cto|coo/i.test(nome) ? "Executivo"
+        : /gerente|gestor|head/i.test(nome) ? "Estratégico"
+        : /coordenador|supervisor|líder|especialista/i.test(nome) ? "Tático"
+        : "Operacional";
       S.cargos.push({id:uid("cg"), cliente:targetCid, nome, nivel, cbo:"", faixaMin:0, faixaMid:0, faixaMax:0, desc:"", comps:{}});
       added = true;
     }
@@ -1055,6 +1060,55 @@ async function copiar(txt){ try { await navigator.clipboard.writeText(txt); toas
 async function sha256(txt){ try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); } catch(e){ let h=0; for(const c of txt) h=(h*31+c.charCodeAt(0))|0; return "fallback-"+Math.abs(h).toString(16); } }
 
 /* formulário genérico em modal */
+const MODAL_GUIDES = [
+  [/^novo cargo|^editar cargo/i, "<b>Orientação:</b> Defina o nome, a abrangência (<b>Global</b> para todos os clientes ou exclusiva de um cliente), o nível (<b>Executivo, Estratégico, Tático ou Operacional</b>) e as faixas salariais usadas no compa-ratio."],
+  [/^nova matriz|^editar matriz/i, "<b>Orientação:</b> Nomeie a matriz, escolha a abrangência (Global ou cliente) e a disposição dos eixos (X/Y). Depois arraste competências e cargos para dentro dela."],
+  [/^registrar sal[aá]rio|^editar sal[aá]rio/i, "<b>Orientação:</b> Vincule o colaborador ao cargo e informe o salário mensal bruto e a vigência. O sistema calcula o compa-ratio e a posição na faixa automaticamente."],
+  [/^nova compet[eê]ncia/i, "<b>Orientação:</b> Cadastre uma competência na biblioteca com tipo, definição clara e indicadores observáveis (um por linha) para uso na matriz e nos PDIs."],
+  [/^novo cliente|^editar cliente/i, "<b>Orientação:</b> Preencha os dados cadastrais da empresa (CNPJ e CEP preenchem automaticamente), segmento, porte e contatos principais."],
+  [/^novo contato|^editar contato/i, "<b>Orientação:</b> Registre os dados da pessoa de contato no cliente para facilitar acompanhamentos comerciais e operacionais."],
+  [/^novo colaborador|^editar colaborador/i, "<b>Orientação:</b> Cadastre ou atualize os dados do colaborador, departamento, cargo, gestor direto e vínculo para incluí-lo em ciclos, trilhas e salários."],
+  [/^novo departamento|^editar departamento/i, "<b>Orientação:</b> Estruture departamentos e subdepartamentos do organograma, definindo responsável, objetivo e atividades principais."],
+  [/^novo contrato|^editar contrato/i, "<b>Orientação:</b> Defina cliente, serviços contratados, valor, vigência e condições comerciais que liberam projetos e ciclos."],
+  [/^novo aditivo/i, "<b>Orientação:</b> Registre alterações de escopo, prazo ou valor vinculadas a este contrato."],
+  [/^nova parcela/i, "<b>Orientação:</b> Informe valor e vencimento da parcela financeira vinculada ao contrato."],
+  [/^nova oportunidade|^editar oportunidade/i, "<b>Orientação:</b> Registre o negócio no funil comercial com etapa, valor estimado, probabilidade e serviços de interesse."],
+  [/^motivo de perda/i, "<b>Orientação:</b> Registre o motivo pelo qual a oportunidade não avançou para gerar histórico e aprendizado comercial."],
+  [/^novo servi[çc]o|^editar servi[çc]o/i, "<b>Orientação:</b> Configure o serviço do catálogo, modelo de precificação, valor base e escopo padrão para propostas."],
+  [/^novo passo/i, "<b>Orientação:</b> Adicione uma etapa padrão ao fluxo de entrega deste serviço."],
+  [/^novo projeto|^editar projeto/i, "<b>Orientação:</b> Vincule o projeto ao cliente e contrato, defina responsável, fase e datas de entrega."],
+  [/^nova tarefa/i, "<b>Orientação:</b> Crie uma tarefa com responsável e prazo dentro do projeto selecionado."],
+  [/^registrar ata/i, "<b>Orientação:</b> Documente decisões, participantes e próximos passos da reunião vinculada ao projeto."],
+  [/^novo entreg[aá]vel|^solicitar ajuste/i, "<b>Orientação:</b> Registre o entregável do projeto ou solicite ajustes com descrição clara para o responsável."],
+  [/^lan[çc]ar horas/i, "<b>Orientação:</b> Aponte as horas trabalhadas (HH:mm:ss) no projeto para controle de esforço e rentabilidade."],
+  [/^novo compromisso/i, "<b>Orientação:</b> Agende reuniões, entregas ou marcos na agenda da consultoria."],
+  [/^novo ciclo/i, "<b>Orientação:</b> Configure o ciclo de avaliação com cliente, modelo (90°/180°/360°), prazo e pesos das perspectivas somando 100%."],
+  [/^calibrar/i, "<b>Orientação:</b> Ajuste a nota final em comitê com justificativa obrigatória. As notas originais permanecem preservadas."],
+  [/^comit[êe] de talentos/i, "<b>Orientação:</b> Mova o colaborador no 9 Box registrando a justificativa em ata do comitê."],
+  [/^aplicar disc/i, "<b>Orientação:</b> Selecione o colaborador para iniciar o questionário comportamental DISC (uso complementar, não decisório único)."],
+  [/^registrar avalia[çc][aã]o/i, "<b>Orientação:</b> Lance as notas de 1 a 5 por dimensão SINAPSE (perspectiva do Gestor ou Autoavaliação) e o potencial."],
+  [/^novo treinamento|^turma/i, "<b>Orientação:</b> Cadastre a turma de T&D com carga horária, modalidade, custo e indicadores de eficácia Kirkpatrick (níveis 1 a 4)."],
+  [/^novo pdi|^pdi/i, "<b>Orientação:</b> Estruture o Plano de Desenvolvimento Individual no modelo 70/20/10 com objetivo, ações, responsável e prazo."],
+  [/^registro de 1:1/i, "<b>Orientação:</b> Registre tópicos, combinados e percepção de humor da conversa individual (1:1)."],
+  [/^nova mentoria/i, "<b>Orientação:</b> Cadastre o processo de mentoria com mentor, mentorado, objetivo e carga de sessões."],
+  [/^novo invent[aá]rio nr-01|^registrar risco|^a[çc][aã]o para o risco/i, "<b>Orientação:</b> Documente o levantamento de riscos psicossociais (NR-01 / PGR), nível de risco e plano de prevenção."],
+  [/^convidar usu[aá]rio|^novo usu[aá]rio|^editar usu[aá]rio/i, "<b>Orientação:</b> Defina o perfil de acesso, clientes permitidos e requisitos de segurança do usuário."],
+  [/^novo documento|^editar documento/i, "<b>Orientação:</b> Envie arquivos (até 10 MB) ou vincule links externos (Google Drive/OneDrive) organizados por cliente e categoria."],
+  [/^nova trilha|^editar trilha|^adicionar etapa|^inscrever profissionais|^concluir etapa/i, "<b>Orientação:</b> Organize a trilha de desenvolvimento, suas etapas, participantes inscritos e evidências de conclusão."],
+  [/^nova campanha|^editar campanha/i, "<b>Orientação:</b> Configure a campanha de diagnóstico/pesquisa com público-alvo, período e instrumento."],
+  [/^nova a[çc][aã]o|^evid[êe]ncia para concluir/i, "<b>Orientação:</b> Defina ou conclua a ação do plano de melhoria informando responsável, prazo e evidência."],
+  [/^novo controle|^editar controle|^anexar evid[êe]ncia/i, "<b>Orientação:</b> Gerencie controles de conformidade e suas respectivas evidências documentais."],
+  [/^meta de receita/i, "<b>Orientação:</b> Defina a meta financeira do trimestre para acompanhamento no painel executivo."],
+  [/^perfil da consultoria/i, "<b>Orientação:</b> Atualize os dados da sua consultoria exibidos em relatórios e cabeçalhos."],
+  [/^importar colaboradores/i, "<b>Orientação:</b> Carregue uma planilha CSV seguindo o modelo indicado para cadastrar colaboradores em lote."],
+  [/^compartilhar diagn[óo]stico/i, "<b>Orientação:</b> Copie o link público ou QR Code para coletar respostas externas no diagnóstico."],
+  [/^entrar no nexusconsulting|^criar conta/i, "<b>Orientação:</b> Informe suas credenciais para acessar sua conta ou criar um novo workspace."]
+];
+function modalGuideText(title){
+  const t = String(title||"").replace(/<[^>]*>/g,"").trim();
+  const hit = MODAL_GUIDES.find(([re]) => re.test(t));
+  return hit ? hit[1] : "<b>Orientação:</b> Preencha os campos abaixo com as informações solicitadas e confirme para salvar.";
+}
 let FORM_CB = null;
 function openForm(title, fields, vals, onSave, opts={}){
   vals = vals || {};
@@ -1064,18 +1118,72 @@ function openForm(title, fields, vals, onSave, opts={}){
     if (x.t==="select") inp = `<select id="${id}" ${x.req?"required":""}>${x.blank===false?"":'<option value="">Selecione</option>'}${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<option value="${esc(ov)}" ${String(ov)===String(v)?"selected":""}>${esc(ol)}</option>`; }).join("")}</select>`;
     else if (x.t==="textarea") inp = `<textarea id="${id}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}">${esc(v)}</textarea>`;
     else if (x.t==="multi") inp = `<div class="checks" id="${id}">${x.o.map(o=>{ const [ov,ol] = Array.isArray(o)?o:[o,o]; return `<label><input type="checkbox" value="${esc(ov)}" ${(v||[]).includes(ov)?"checked":""}><span>${esc(ol)}</span></label>`; }).join("")}</div>`;
+    else if (x.t==="multi_combo"){
+      const selArr = Array.isArray(v) ? v.slice() : [];
+      inp = `<div class="mcombo" id="${id}" data-mc-k="${esc(x.k)}">
+        <div style="position:relative">
+          <input type="text" class="mc-q" placeholder="${esc(x.ph||"Buscar e selecionar...")}" autocomplete="off">
+          <div class="mc-dd" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:40;max-height:210px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--line,#d0d5dd);border-radius:10px;box-shadow:0 12px 24px rgba(16,24,40,.14);margin-top:4px"></div>
+        </div>
+        <div class="mc-list stack" style="gap:6px;margin-top:8px"></div>
+        <input type="hidden" class="mc-val" value="${esc(JSON.stringify(selArr))}">
+      </div>`;
+    }
+    else if (x.t==="combo"){
+      inp = `<div class="scombo" id="${id}" data-sc-k="${esc(x.k)}" style="position:relative">
+        <input type="text" class="sc-q" value="${esc(v)}" placeholder="${esc(x.ph||"Buscar ou selecionar...")}" autocomplete="off" ${x.req?"required":""}>
+        <div class="sc-dd" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:40;max-height:200px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--line,#d0d5dd);border-radius:10px;box-shadow:0 12px 24px rgba(16,24,40,.14);margin-top:4px"></div>
+      </div>`;
+    }
+    else if (x.t==="avatar_photo"){
+      const pv = safeLogoUrl(v||"");
+      inp = `<div class="avp-box" id="${id}">
+        <div class="row nowrap" style="gap:14px;align-items:center;flex-wrap:wrap">
+          <div class="avp-prev" style="width:72px;height:72px;border-radius:50%;overflow:hidden;border:2px solid var(--line,#e4e7ec);background:var(--surface-2,#f2f4f7);display:grid;place-items:center;flex:none">
+            ${pv?`<img src="${esc(pv)}" alt="Foto" style="width:100%;height:100%;object-fit:cover">`:`<span class="xs muted">1:1</span>`}
+          </div>
+          <div class="stack" style="gap:6px;flex:1;min-width:220px">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <label class="btn sm" style="cursor:pointer;margin:0">Enviar foto (upload)<input type="file" class="avp-file" accept="image/*" style="display:none"></label>
+              <button type="button" class="btn sm ghost avp-rm" style="${pv?"":"display:none"}">Remover foto</button>
+            </div>
+            <input type="url" class="avp-url" value="${esc(/^https?:\/\//i.test(String(v||""))?v:"")}" placeholder="Ou cole o link (URL) da foto...">
+            <span class="xs muted avp-info">Foto redonda 1:1 · máx. 1080×1080px · máx. 5 MB (ajusta e recorta automaticamente).</span>
+          </div>
+        </div>
+        <div class="avp-crop-wrap card flat" style="display:none;margin-top:10px;padding:12px">
+          <div class="row between" style="margin-bottom:8px"><b class="small">Ajustar corte redondo (1:1)</b><span class="xs muted">Arraste a foto e ajuste o zoom</span></div>
+          <div class="row" style="gap:14px;align-items:center;flex-wrap:wrap">
+            <div style="position:relative;width:200px;height:200px;border-radius:50%;overflow:hidden;border:2px solid var(--accent,#465fff);cursor:grab;background:#101828;flex:none">
+              <canvas class="avp-cv" width="200" height="200" style="display:block;width:200px;height:200px"></canvas>
+            </div>
+            <div class="stack" style="gap:8px;flex:1;min-width:180px">
+              <label class="xs muted">Zoom: <input type="range" class="avp-zoom" min="1" max="3" step="0.05" value="1" style="width:100%"></label>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn sm primary avp-apply">Aplicar corte redondo</button>
+                <button type="button" class="btn sm ghost avp-cancel">Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <input type="hidden" class="avp-val" value="${esc(v||"")}">
+      </div>`;
+    }
     else if (x.t==="check") inp = `<label class="row small b"><input type="checkbox" id="${id}" ${v?"checked":""}> ${esc(x.cl||"Sim")}</label>`;
     else if (x.t==="brl") inp = `<input type="text" inputmode="numeric" data-mask="brl" id="${id}" value="${esc(v!==""&&v!=null?numToBRLMask(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"0,00")}">`;
     else if (x.t==="hms") inp = `<input type="text" inputmode="numeric" data-mask="hms" id="${id}" value="${esc(v!==""&&v!=null?hoursToHMS(v):"")}" ${x.req?"required":""} placeholder="${esc(x.ph||"00:00:00")}">`;
     else if (x.t==="telbr") inp = `<input type="text" inputmode="numeric" data-mask="telbr" id="${id}" value="${esc(fmtTelBR(v||""))}" ${x.req?"required":""} placeholder="${esc(x.ph||"(00) 00000-0000")}">`;
     else inp = `<input type="${x.t||"text"}" id="${id}" value="${esc(v)}" ${x.req?"required":""} placeholder="${esc(x.ph||"")}" ${x.t==="number"?'step="any"':""}>`;
-    return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
+    return `<div class="field ${x.full||x.t==="textarea"||x.t==="multi"||x.t==="multi_combo"||x.t==="avatar_photo"?"full":""}"><label for="${id}">${esc(x.l)}${x.req?" *":""}</label>${inp}${x.help?`<span class="xs muted">${esc(x.help)}</span>`:""}</div>`;
   }).join("");
   FORM_CB = () => {
     const out = {};
     for (const x of fields){
       const el = $("#ff_"+x.k);
       if (x.t==="multi") out[x.k] = [...el.querySelectorAll("input:checked")].map(i=>i.value);
+      else if (x.t==="multi_combo"){ try { out[x.k] = JSON.parse(el.querySelector(".mc-val").value||"[]"); } catch(e){ out[x.k] = []; } }
+      else if (x.t==="combo") out[x.k] = (el.querySelector(".sc-q").value||"").trim();
+      else if (x.t==="avatar_photo") out[x.k] = (el.querySelector(".avp-val").value||"").trim();
       else if (x.t==="check") out[x.k] = el.checked;
       else if (x.t==="number") out[x.k] = el.value===""?"":Number(el.value);
       else if (x.t==="brl") out[x.k] = el.value.trim()===""?"":parseBRLMask(el.value);
@@ -1089,16 +1197,150 @@ function openForm(title, fields, vals, onSave, opts={}){
       }
       else out[x.k] = el.value.trim();
       if (x.t==="email" && out[x.k] && !isValidEmail(out[x.k])){ toast("E-mail inválido em "+x.l); el.focus && el.focus(); return; }
-      if (x.req && (out[x.k]===""||out[x.k]==null)){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
+      if (x.req && (out[x.k]===""||out[x.k]==null||(Array.isArray(out[x.k])&&!out[x.k].length))){ toast("Preencha: "+x.l); el.focus && el.focus(); return; }
     }
     const r = onSave(out); if (r === false) return;
-    closeModal(); save(); render(true);
+    if (r !== "keep_modal") closeModal();
+    save(); render(true);
   };
-  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${opts.intro?`<p class="small muted">${opts.intro}</p>`:""}
+  const guide = opts.intro || modalGuideText(title);
+  modal(`<div class="row between"><h2>${esc(title)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>${guide}</span></div>
   <form id="genForm" class="stack"><div class="fgrid">${f}</div><div class="row between">${opts.del?`<button type="button" class="btn danger sm" data-act="${opts.del}" data-id="${esc(vals.id||"")}">${ico("trash")} Excluir</button>`:"<span></span>"}<div class="row"><button type="button" class="btn" data-act="close">Cancelar</button><button class="btn primary" type="submit">${esc(opts.ok||"Salvar")}</button></div></div></form>`, opts.wide);
   document.querySelectorAll("#genForm [data-mask='brl']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskBRL(el.value); }));
   document.querySelectorAll("#genForm [data-mask='hms']").forEach(el=>el.addEventListener("input",()=>{ el.value = maskHMS(el.value); }));
   document.querySelectorAll("#genForm [data-mask='telbr']").forEach(el=>el.addEventListener("input",()=>{ el.value = fmtTelBR(el.value); }));
+
+  /* Wire multi_combo (combobox com busca + lista abaixo com remoção) */
+  fields.filter(x=>x.t==="multi_combo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const optsList = (x.o||[]).map(o => Array.isArray(o) ? [String(o[0]), String(o[1])] : [String(o), String(o)]);
+    const qIn = box.querySelector(".mc-q"), dd = box.querySelector(".mc-dd"), listEl = box.querySelector(".mc-list"), valEl = box.querySelector(".mc-val");
+    let sel = []; try { sel = JSON.parse(valEl.value||"[]"); } catch(e){ sel = []; }
+    const labelOf = id => (optsList.find(o=>o[0]===id)||[id,id])[1];
+    const renderSel = () => {
+      valEl.value = JSON.stringify(sel);
+      listEl.innerHTML = sel.length ? sel.map(id => `<div class="row between card flat" style="padding:7px 10px"><span class="small b">${esc(labelOf(id))}</span><button type="button" class="btn sm ghost mc-rm" data-v="${esc(id)}" title="Remover">✕ Remover</button></div>`).join("") : `<div class="xs muted">Nenhum item selecionado ainda. Busque acima e clique para adicionar.</div>`;
+      listEl.querySelectorAll(".mc-rm").forEach(btn => btn.addEventListener("click", () => { sel = sel.filter(s=>s!==btn.dataset.v); renderSel(); renderDD(); }));
+    };
+    const renderDD = () => {
+      const q = qIn.value.trim().toLowerCase();
+      const avail = optsList.filter(([ov,ol]) => !sel.includes(ov) && (!q || ol.toLowerCase().includes(q)));
+      dd.innerHTML = avail.length ? avail.map(([ov,ol]) => `<button type="button" class="mc-opt" data-v="${esc(ov)}" style="display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--ink,#101828)">${esc(ol)}</button>`).join("") : `<div class="xs muted" style="padding:10px 12px">Nenhum serviço encontrado.</div>`;
+      dd.querySelectorAll(".mc-opt").forEach(btn => btn.addEventListener("mousedown", ev => { ev.preventDefault(); const v = btn.dataset.v; if (!sel.includes(v)){ sel.push(v); renderSel(); } qIn.value = ""; renderDD(); }));
+    };
+    qIn.addEventListener("focus", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("input", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("blur", () => setTimeout(()=>{ dd.style.display = "none"; }, 160));
+    renderSel();
+  });
+
+  /* Wire combo (combobox simples com busca) */
+  fields.filter(x=>x.t==="combo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const optsList = (x.o||[]).map(o => Array.isArray(o) ? [String(o[0]), String(o[1])] : [String(o), String(o)]);
+    const qIn = box.querySelector(".sc-q"), dd = box.querySelector(".sc-dd");
+    const renderDD = () => {
+      const q = qIn.value.trim().toLowerCase();
+      const avail = optsList.filter(([ov,ol]) => !q || ol.toLowerCase().includes(q));
+      dd.innerHTML = avail.length ? avail.map(([ov,ol]) => `<button type="button" class="sc-opt" data-v="${esc(ov)}" style="display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--ink,#101828)">${esc(ol)}</button>`).join("") : `<div class="xs muted" style="padding:10px 12px">${esc(x.emptyTxt||"Nenhuma opção encontrada.")}</div>`;
+      dd.querySelectorAll(".sc-opt").forEach(btn => btn.addEventListener("mousedown", ev => { ev.preventDefault(); qIn.value = btn.dataset.v; dd.style.display = "none"; }));
+    };
+    qIn.addEventListener("focus", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("input", () => { renderDD(); dd.style.display = "block"; });
+    qIn.addEventListener("blur", () => setTimeout(()=>{ dd.style.display = "none"; }, 160));
+  });
+
+  /* Wire avatar_photo (upload/link, 1:1 redondo, máx 1080x1080, máx 5MB, corte redondo e compressão) */
+  fields.filter(x=>x.t==="avatar_photo").forEach(x => {
+    const box = $("#ff_"+x.k); if (!box) return;
+    const prev = box.querySelector(".avp-prev"), fileIn = box.querySelector(".avp-file"), urlIn = box.querySelector(".avp-url"),
+          rmBtn = box.querySelector(".avp-rm"), valEl = box.querySelector(".avp-val"), infoEl = box.querySelector(".avp-info"),
+          cropWrap = box.querySelector(".avp-crop-wrap"), cv = box.querySelector(".avp-cv"), zoomIn = box.querySelector(".avp-zoom"),
+          applyBtn = box.querySelector(".avp-apply"), cancelBtn = box.querySelector(".avp-cancel");
+    const MAX_DIM = 1080, MAX_BYTES = 5 * 1024 * 1024;
+    let cropImg = null, cropZoom = 1, cropX = 0, cropY = 0, dragging = false, lx = 0, ly = 0;
+
+    const setPhoto = (src, msg) => {
+      valEl.value = src || "";
+      prev.innerHTML = src ? `<img src="${esc(src)}" alt="Foto" style="width:100%;height:100%;object-fit:cover">` : `<span class="xs muted">1:1</span>`;
+      rmBtn.style.display = src ? "" : "none";
+      if (msg) infoEl.textContent = msg;
+    };
+    const exportCanvas = (img, sx, sy, sSize, outDim) => {
+      const dim = Math.min(MAX_DIM, Math.max(200, Math.round(outDim)));
+      const c = document.createElement("canvas"); c.width = dim; c.height = dim;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, dim, dim);
+      ctx.drawImage(img, sx, sy, sSize, sSize, 0, 0, dim, dim);
+      let q = 0.9, dataUrl = c.toDataURL("image/jpeg", q);
+      while (dataUrl.length * 0.75 > MAX_BYTES && q > 0.35){ q -= 0.1; dataUrl = c.toDataURL("image/jpeg", q); }
+      return dataUrl;
+    };
+    const drawCrop = () => {
+      if (!cropImg) return;
+      const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+      ctx.clearRect(0, 0, W, H);
+      const baseScale = Math.max(W / cropImg.width, H / cropImg.height);
+      const sc = baseScale * cropZoom;
+      const dw = cropImg.width * sc, dh = cropImg.height * sc;
+      const maxOx = Math.max(0, (dw - W) / 2), maxOy = Math.max(0, (dh - H) / 2);
+      cropX = Math.max(-maxOx, Math.min(maxOx, cropX));
+      cropY = Math.max(-maxOy, Math.min(maxOy, cropY));
+      ctx.drawImage(cropImg, (W - dw) / 2 + cropX, (H - dh) / 2 + cropY, dw, dh);
+    };
+    cv.addEventListener("mousedown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener("mousemove", e => { if (!dragging) return; cropX += e.clientX - lx; cropY += e.clientY - ly; lx = e.clientX; ly = e.clientY; drawCrop(); });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    zoomIn.addEventListener("input", () => { cropZoom = parseFloat(zoomIn.value)||1; drawCrop(); });
+    cancelBtn.addEventListener("click", () => { cropWrap.style.display = "none"; cropImg = null; });
+    applyBtn.addEventListener("click", () => {
+      if (!cropImg) return;
+      const W = cv.width, H = cv.height;
+      const baseScale = Math.max(W / cropImg.width, H / cropImg.height);
+      const sc = baseScale * cropZoom;
+      const dw = cropImg.width * sc, dh = cropImg.height * sc;
+      const imgLeft = (W - dw) / 2 + cropX, imgTop = (H - dh) / 2 + cropY;
+      const sx = Math.max(0, -imgLeft / sc), sy = Math.max(0, -imgTop / sc), sSize = Math.min(cropImg.width - sx, cropImg.height - sy, W / sc);
+      const dataUrl = exportCanvas(cropImg, sx, sy, sSize, Math.min(MAX_DIM, sSize));
+      setPhoto(dataUrl, "Foto recortada (1:1, máx. 1080×1080px).");
+      urlIn.value = "";
+      cropWrap.style.display = "none"; cropImg = null;
+      toast("Corte redondo aplicado");
+    });
+    fileIn.addEventListener("change", () => {
+      const f = fileIn.files && fileIn.files[0]; if (!f) return;
+      const oversized = f.size > MAX_BYTES;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const needsCrop = img.width > MAX_DIM || img.height > MAX_DIM || img.width !== img.height;
+          if (needsCrop){
+            cropImg = img; cropZoom = 1; cropX = 0; cropY = 0; zoomIn.value = "1";
+            cropWrap.style.display = "block";
+            drawCrop();
+            if (oversized) toast("Imagem maior que 5 MB: será reduzida automaticamente ao aplicar o corte.");
+          } else if (oversized){
+            const dataUrl = exportCanvas(img, 0, 0, img.width, Math.min(MAX_DIM, img.width));
+            setPhoto(dataUrl, "Imagem maior que 5 MB reduzida automaticamente (1:1).");
+            urlIn.value = "";
+            toast("Imagem reduzida automaticamente para menos de 5 MB");
+          } else {
+            setPhoto(String(rd.result||""), `Foto carregada (${img.width}×${img.height}px).`);
+            urlIn.value = "";
+          }
+        };
+        img.src = String(rd.result||"");
+      };
+      rd.readAsDataURL(f);
+    });
+    urlIn.addEventListener("change", () => {
+      const u = safeLogoUrl(urlIn.value.trim());
+      if (urlIn.value.trim() && !u){ toast("Link de imagem inválido (use https://...)"); return; }
+      setPhoto(u, u ? "Foto vinculada via link (exibida em formato redondo 1:1)." : "Foto redonda 1:1 · máx. 1080×1080px · máx. 5 MB.");
+    });
+    rmBtn.addEventListener("click", () => { urlIn.value = ""; fileIn.value = ""; cropWrap.style.display = "none"; setPhoto("", "Foto removida."); });
+  });
 }
 
 /* ================= GRÁFICOS ================= */
@@ -1667,7 +1909,7 @@ function vCliente(id){
     <div class="stack"><div class="card"><h3>Dores declaradas</h3><p class="small" style="margin-top:6px">${esc(c.dores||"—")}</p>${c.obs?`<p class="small muted" style="margin-top:8px">${esc(c.obs)}</p>`:""}<div class="row" style="margin-top:12px"><a class="btn sm primary" href="#assistente-diag">${ico("pulse")} Criar diagnóstico guiado</a><button class="btn sm" data-act="aplicar-form" data-f="f_org" data-c="${id}">${ico("form")} Aplicar SINAPSE</button></div></div>
     <div class="card"><div class="card-h"><h3>Saúde da conta</h3><span class="pill" style="background:color-mix(in srgb,${h.cor} 15%,transparent);color:${h.cor}">${h.txt}</span></div>${gauge(h.s,{sub:"índice de saúde",c:h.cor})}</div></div></div>`;
   }
-  if (tab360==="contatos") body = `<div class="row between" style="margin-bottom:10px"><h3>Contatos</h3><button class="btn sm primary" data-act="ct-novo" data-c="${id}">${ico("plus")} Contato</button></div>` + tbl(["Nome","Cargo","Papel","E-mail","WhatsApp",""], S.contatos.filter(x=>x.cliente===id).map(x=>`<tr><td><span class="row nowrap">${avatar(x.nome)}<b>${esc(x.nome)}</b></span></td><td>${esc(x.cargo)}</td><td><span class="tag">${esc(x.papel)}</span></td><td>${esc(x.email)}</td><td>${x.whats?`<a href="https://wa.me/55${esc(x.whats.replace(/\D/g,""))}" target="_blank" rel="noopener">${esc(x.whats)}</a>`:"—"}</td><td><button class="btn sm ghost" data-act="ct-edit" data-id="${x.id}">${ico("edit")}</button></td></tr>`));
+  if (tab360==="contatos") body = `<div class="row between" style="margin-bottom:10px"><h3>Contatos</h3><button class="btn sm primary" data-act="ct-novo" data-c="${id}">${ico("plus")} Contato</button></div>` + tbl(["Nome","Cargo","Papel","E-mail","WhatsApp",""], S.contatos.filter(x=>x.cliente===id).map(x=>`<tr><td><span class="row nowrap">${avatar(x.nome,"",x.foto)}<div><b>${esc(x.nome)}</b>${x.obs?`<div class="xs muted">${esc(x.obs)}</div>`:""}</div></span></td><td>${esc(x.cargo)}</td><td><span class="tag">${esc(x.papel)}</span></td><td>${esc(x.email)}</td><td>${x.whats?`<a href="https://wa.me/55${esc(x.whats.replace(/\D/g,""))}" target="_blank" rel="noopener">${esc(x.whats)}</a>`:"—"}</td><td><button class="btn sm ghost" data-act="ct-edit" data-id="${x.id}">${ico("edit")}</button></td></tr>`));
   if (tab360==="estrutura"){
     const ss = S.setores.filter(s=>s.cliente===id);
     const hasParent = s => s.pai && ss.some(x=>x.id===s.pai);
@@ -1697,7 +1939,7 @@ function vCliente(id){
     <div class="card flat" style="text-align:center"><div data-dept-drop="" style="display:inline-flex;flex-direction:column;align-items:center;gap:6px;padding:10px 18px;border-radius:12px" title="Solte um departamento aqui para movê-lo para o nível raiz">${monoCli(c)}<b>${esc(c.fantasia)}</b><span class="xs muted">Diretoria · ${esc(c.respLegal||"Raiz")}</span></div><div style="width:2px;height:18px;background:var(--line);margin:8px auto"></div>
     ${roots.length?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;text-align:left;align-items:start">${roots.map(r=>renderNode(r,0)).join("")}</div>`:'<p class="small muted" style="padding:12px">Nenhum departamento cadastrado. Clique em <b>+ Departamento</b> para começar.</p>'}</div>`;
   }
-  if (tab360==="pessoas") body = `<div class="row between" style="margin-bottom:10px"><h3>Colaboradores (${pes.length})</h3><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="pes-novo" data-c="${id}">${ico("plus")} Colaborador</button></div></div>` + tbl(["Nome","Cargo","Departamento","Gestor","Admissão","Vínculo","Status",""], pes.map(p=>`<tr><td><span class="row nowrap">${avatar(p.nome)}<b>${esc(p.nome)}</b></span></td><td>${esc(p.cargo)}</td><td>${esc((SETOR(p.setor)||{}).nome||"—")}</td><td>${esc(p.gestor?pesNome(p.gestor):"—")}</td><td>${fd(p.admissao)}</td><td>${esc(p.vinculo)}</td><td><button class="pill ${p.status==="Ativo"?"p-ok":"p-mut"}" style="border:0;cursor:pointer" data-act="pes-toggle" data-id="${p.id}" title="Ativar/inativar (RN-02)">${esc(p.status)}</button></td><td><button class="btn sm ghost" data-act="pes-edit" data-id="${p.id}" aria-label="Editar">${ico("edit")}</button></td></tr>`));
+  if (tab360==="pessoas") body = `<div class="row between" style="margin-bottom:10px"><h3>Colaboradores (${pes.length})</h3><div class="row"><button class="btn sm" data-act="csv-import" data-c="${id}">Importar CSV</button><button class="btn sm primary" data-act="pes-novo" data-c="${id}">${ico("plus")} Colaborador</button></div></div>` + tbl(["Nome","Cargo","Departamento","Gestor","Acesso","Status",""], pes.map(p=>`<tr><td><span class="row nowrap">${avatar(p.nome,"",p.foto)}<div><b>${esc(p.nome)}</b>${p.email?`<div class="xs muted">${esc(p.email)}</div>`:""}</div></span></td><td>${esc(p.cargo)}</td><td>${esc((SETOR(p.setor)||{}).nome||"—")}</td><td>${esc(p.gestor?pesNome(p.gestor):"—")}</td><td>${p.temAcesso?(p.convidadoEm?`<span class="pill p-ok" title="Convite enviado em ${fd(p.convidadoEm)}">Convidado</span>`:`<button class="btn sm primary" data-act="pes-convidar" data-id="${p.id}">${ico("send",13)} Enviar convite</button>`):'<span class="xs muted">Sem acesso</span>'}</td><td><button class="pill ${p.status==="Ativo"?"p-ok":"p-mut"}" style="border:0;cursor:pointer" data-act="pes-toggle" data-id="${p.id}" title="Ativar/inativar (RN-02)">${esc(p.status)}</button></td><td><button class="btn sm ghost" data-act="pes-edit" data-id="${p.id}" aria-label="Editar">${ico("edit")}</button></td></tr>`));
   if (tab360==="contratos") body = contratosTbl(cts) + `<div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="contrato-novo" data-c="${id}">${ico("plus")} Contrato</button></div>`;
   if (tab360==="projetos") body = `<div class="grid g3">${pjs.map(projCard).join("") || '<div class="empty">Sem projetos.</div>'}</div>`;
   if (tab360==="diag") body = `<div class="row" style="margin-bottom:12px">${FORMS_NATIVOS.concat(S.formularios.filter(f=>f.status==="Publicado")).map(f=>`<button class="btn sm" data-act="aplicar-form" data-f="${f.id}" data-c="${id}">${ico("pulse")} ${esc(f.nome)}</button>`).join("")}</div>` + diagTbl(S.aplicacoes.filter(a=>a.cliente===id));
@@ -1769,7 +2011,11 @@ function vContratos(){
   + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file")}${kpi("MRR",brlK(mrr()),"contratos recorrentes","money","g")}${kpi("A vencer em 90 dias",vig.filter(c=>dias(c.fim)<=90).length,"gere a proposta de renovação","bell","warn")}${kpi("Aguardando assinatura",S.contratos.filter(c=>c.status==="Em assinatura").length,"projetos só ativam após assinatura (R-C1)","lock")}</div>
   <div class="chips" style="margin-bottom:12px">${[["","Todos"],["vencer","A vencer"],...STATUS_CONTRATO.map(s=>[s,s])].map(([k,l])=>`<button class="chip ${fCt===k?"on":""}" data-act="fct" data-v="${k}">${l}</button>`).join("")}</div>` + contratosTbl(L);
 }
-const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"brl",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"brl"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas (HH:mm:ss)",t:"hms"},{k:"horasUsadas",l:"Horas consumidas (HH:mm:ss)",t:"hms"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços",t:"multi",o:S.servicos.map(s=>[s.id,s.nome])}];
+const SERV_OPTS_UNIQ = () => {
+  const seen = new Set();
+  return (S.servicos||[]).filter(s => { const k = String(s.nome||"").trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).map(s => [s.id, s.nome]);
+};
+const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"brl",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"brl"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas (HH:mm:ss)",t:"hms"},{k:"horasUsadas",l:"Horas consumidas (HH:mm:ss)",t:"hms"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços contratados",t:"multi_combo",o:SERV_OPTS_UNIQ(),ph:"Buscar serviço por nome e clicar para adicionar...",help:"Digite para buscar ou selecione um ou mais serviços. Cada clique adiciona à lista abaixo."}];
 function parcelasTbl(cts){ const P = cts.flatMap(c=>c.parcelas.map(p=>({...p,ct:c}))).sort((a,b)=>a.data.localeCompare(b.data));
   return tbl(["Vencimento","Contrato","Marco",">Valor","NF","Status",""], P.map(p=>`<tr><td>${fd(p.data)}</td><td>${esc(p.ct.numero)}</td><td>${esc(p.marco)}</td><td class="r num b">${brl(p.valor)}</td><td>${esc(p.nf||"—")}</td><td><span class="pill ${p.status==="Pago"?"p-ok":p.status==="Atrasado"?"p-crit":"p-mut"}">${p.status}</span></td><td>${p.status!=="Pago"?`<button class="btn sm" data-act="parc-pagar" data-ct="${p.ct.id}" data-id="${p.id}">Marcar pago</button>`:""}</td></tr>`)); }
 function vContrato(id){
@@ -2010,15 +2256,120 @@ function discModal(d){
 }
 
 /* ================= COMPETÊNCIAS E CARGOS ================= */
-let tabComp = "bib";
+let tabComp = "bib", mxSelId = null;
+function ensureMatrizes(){
+  if (!Array.isArray(S.matrizes)) S.matrizes = [];
+  if (!S.matrizes.length){
+    const cgsCom = (S.cargos||[]).filter(g => g.comps && Object.keys(g.comps).length);
+    const compIds = [...new Set(cgsCom.flatMap(g => Object.keys(g.comps||{})))];
+    const valores = {};
+    cgsCom.forEach(g => Object.entries(g.comps||{}).forEach(([cid,v])=>{ if(v) valores[g.id+"::"+cid] = v; }));
+    S.matrizes.push({
+      id: "mx_padrao", nome: "Matriz padrão", cliente: "",
+      eixoX: "comp", cargos: cgsCom.map(g=>g.id), comps: compIds, valores
+    });
+  }
+  return S.matrizes;
+}
+function fcMatrizes(){
+  const all = ensureMatrizes();
+  return S.clienteSel ? all.filter(m => !m.cliente || m.cliente === S.clienteSel) : all;
+}
 function vCompetencias(){
-  const cgs = fc(S.cargos); let body = "";
+  const cgs = fcCargos(S.cargos); let body = "";
   if (tabComp==="bib") body = `<div class="grid g3">${COMPETENCIAS.map(c=>`<div class="card"><div class="row between"><h3>${esc(c.nome)}</h3><span class="pill ${c.tipo==="Liderança"?"p-v":c.tipo==="Técnica"?"p-acc":c.tipo==="Resultado"?"p-g":"p-mut"}">${c.tipo}</span></div><p class="small muted" style="margin-top:6px">${esc(c.def)}</p><ul class="xs" style="padding-left:16px;margin:8px 0 0">${c.ind.map(i=>`<li>${esc(i)}</li>`).join("")}</ul><div class="xs muted" style="margin-top:8px">Níveis 1 (iniciante) a 5 (referência)</div></div>`).join("")}</div>`;
-  if (tabComp==="matriz"){ const used = COMPETENCIAS.filter(c=>cgs.some(g=>g.comps[c.id]));
-    body = `<p class="small muted" style="margin-bottom:10px">Nível esperado (1-5) de cada competência por cargo. Clique em uma célula para ajustar.</p>` + tbl(["Cargo",...used.map(c=>c.nome)], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}<div class="xs muted">${esc(cliNome(g.cliente))}</div></td>${used.map(c=>{ const v = g.comps[c.id]; return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:30px" data-act="mx-set" data-g="${g.id}" data-c="${c.id}">${v||"·"}</button></td>`; }).join("")}</tr>`)); }
+  if (tabComp==="matriz"){
+    const mxs = fcMatrizes();
+    const mx = mxs.find(m=>m.id===mxSelId) || mxs[0] || null;
+    if (mx) mxSelId = mx.id;
+    const mxCargos = mx ? (mx.cargos||[]).map(id=>S.cargos.find(g=>g.id===id)).filter(Boolean) : [];
+    const mxComps = mx ? (mx.comps||[]).map(id=>COMPETENCIAS.find(c=>c.id===id)).filter(Boolean) : [];
+    const swapped = mx && mx.eixoX === "cargo";
+    const xLabel = swapped ? "Cargos (eixo X)" : "Competências (eixo X)";
+    const yLabel = swapped ? "Competências (eixo Y)" : "Cargos (eixo Y)";
+
+    const topBar = `<div class="row between" style="margin-bottom:12px;gap:10px;flex-wrap:wrap">
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        ${mxs.map(m=>`<button class="chip ${mx&&m.id===mx.id?"on":""}" data-act="mx-sel" data-id="${esc(m.id)}">${esc(m.nome)}${!m.cliente?' <span class="xs muted">· Global</span>':""}</button>`).join("")}
+        <button class="btn sm primary" data-act="mx-nova">${ico("plus",14)} Nova matriz</button>
+      </div>
+      ${mx?`<div class="row" style="gap:6px">
+        <button class="btn sm" data-act="mx-swap" data-id="${esc(mx.id)}" title="Inverter eixo X e eixo Y">⇄ Trocar eixos (${swapped?"Cargos × Comp.":"Comp. × Cargos"})</button>
+        <button class="btn sm" data-act="mx-edit" data-id="${esc(mx.id)}">${ico("edit",14)} Editar</button>
+        <button class="btn sm danger" data-act="mx-del" data-id="${esc(mx.id)}">${ico("trash",14)} Remover</button>
+      </div>`:""}
+    </div>`;
+
+    const poolPanel = `<div class="stack" style="gap:12px">
+      <div class="card">
+        <div class="row between" style="margin-bottom:8px"><h3>Competências disponíveis</h3><span class="xs muted">Arraste para a matriz</span></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${COMPETENCIAS.map(c=>{
+          const inMx = mx && (mx.comps||[]).includes(c.id);
+          return `<div class="tag" draggable="true" data-mx-drag="comp" data-id="${esc(c.id)}" style="cursor:grab;user-select:none;display:inline-flex;align-items:center;gap:5px;padding:5px 9px;${inMx?"border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)":""}" title="Arraste para adicionar à matriz">
+            <span>⋮⋮</span><span>${esc(c.nome)}</span>
+            ${mx&&!inMx?`<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:12px" data-act="mx-add-item" data-t="comp" data-id="${esc(c.id)}" title="Adicionar">+</button>`:""}
+          </div>`;
+        }).join("")}</div>
+      </div>
+      <div class="card">
+        <div class="row between" style="margin-bottom:8px"><h3>Cargos disponíveis</h3><span class="xs muted">Arraste para a matriz</span></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${cgs.length ? cgs.map(g=>{
+          const inMx = mx && (mx.cargos||[]).includes(g.id);
+          return `<div class="tag" draggable="true" data-mx-drag="cargo" data-id="${esc(g.id)}" style="cursor:grab;user-select:none;display:inline-flex;align-items:center;gap:5px;padding:5px 9px;${inMx?"border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)":""}" title="Arraste para adicionar à matriz">
+            <span>⋮⋮</span><span>${esc(g.nome)}</span>
+            ${mx&&!inMx?`<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:12px" data-act="mx-add-item" data-t="cargo" data-id="${esc(g.id)}" title="Adicionar">+</button>`:""}
+          </div>`;
+        }).join("") : '<span class="xs muted">Nenhum cargo cadastrado.</span>'}</div>
+      </div>
+    </div>`;
+
+    let matrixHtml = "";
+    if (!mx){
+      matrixHtml = `<div class="card"><div class="empty">Crie uma nova matriz para começar.</div></div>`;
+    } else {
+      const cellVal = (gid, cid) => {
+        const k = gid+"::"+cid;
+        if (mx.valores && mx.valores[k] != null) return mx.valores[k];
+        const g = S.cargos.find(x=>x.id===gid);
+        return (g && g.comps && g.comps[cid]) || 0;
+      };
+      let tableHtml = "";
+      if (!mxCargos.length || !mxComps.length){
+        tableHtml = `<div class="empty" style="padding:36px 16px;border:2px dashed var(--line);border-radius:12px">
+          <b>Solte competências e cargos aqui</b>
+          <div class="xs muted" style="margin-top:6px">Arraste itens dos painéis ao lado para montar esta matriz (${xLabel} × ${yLabel}).</div>
+        </div>`;
+      } else if (!swapped){
+        tableHtml = tbl(
+          ["Cargo \\ Competência", ...mxComps.map(c=>`<span class="row nowrap" style="gap:4px;justify-content:center">${esc(c.nome)}<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="comp" data-id="${esc(c.id)}" title="Remover da matriz">✕</button></span>`)],
+          mxCargos.map(g=>`<tr>
+            <td class="b"><div class="row between nowrap" style="gap:6px"><span>${esc(g.nome)}<div class="xs muted">${g.cliente&&!g.global?esc(cliNome(g.cliente)):"Global"}</div></span><button type="button" class="btn icon ghost" style="padding:0 3px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="cargo" data-id="${esc(g.id)}" title="Remover cargo">✕</button></div></td>
+            ${mxComps.map(c=>{ const v = cellVal(g.id, c.id); return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:32px" data-act="mx-set" data-m="${esc(mx.id)}" data-g="${esc(g.id)}" data-c="${esc(c.id)}">${v||"·"}</button></td>`; }).join("")}
+          </tr>`)
+        );
+      } else {
+        tableHtml = tbl(
+          ["Competência \\ Cargo", ...mxCargos.map(g=>`<span class="row nowrap" style="gap:4px;justify-content:center">${esc(g.nome)}<button type="button" class="btn icon ghost" style="padding:0 2px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="cargo" data-id="${esc(g.id)}" title="Remover da matriz">✕</button></span>`)],
+          mxComps.map(c=>`<tr>
+            <td class="b"><div class="row between nowrap" style="gap:6px"><span>${esc(c.nome)}<div class="xs muted">${esc(c.tipo)}</div></span><button type="button" class="btn icon ghost" style="padding:0 3px;height:auto;font-size:11px" data-act="mx-rm-item" data-t="comp" data-id="${esc(c.id)}" title="Remover competência">✕</button></div></td>
+            ${mxCargos.map(g=>{ const v = cellVal(g.id, c.id); return `<td style="text-align:center"><button class="pill ${v>=4?"p-acc":v?"p-mut":""}" style="border:0;cursor:pointer;min-width:32px" data-act="mx-set" data-m="${esc(mx.id)}" data-g="${esc(g.id)}" data-c="${esc(c.id)}">${v||"·"}</button></td>`; }).join("")}
+          </tr>`)
+        );
+      }
+      matrixHtml = `<div class="card" data-mx-drop="${esc(mx.id)}" style="min-height:260px;transition:background .15s,outline .15s">
+        <div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">
+          <div><h3>${esc(mx.nome)}</h3><div class="xs muted">${xLabel} · ${yLabel} · Clique em uma célula para ajustar o nível esperado (1 a 5).</div></div>
+          <span class="tag">${mxCargos.length} cargos × ${mxComps.length} competências</span>
+        </div>
+        ${tableHtml}
+      </div>`;
+    }
+
+    body = topBar + `<div class="grid" style="grid-template-columns:minmax(240px,1fr) minmax(0,2.3fr);gap:14px;align-items:start">${poolPanel}${matrixHtml}</div>`;
+  }
   if (tabComp==="gap"){
     const realAv = (g) => {
-      const cys = S.ciclos.filter(cy => cy.cliente === g.cliente);
+      const cys = S.ciclos.filter(cy => (!g.cliente || g.global || cy.cliente === g.cliente) && (!S.clienteSel || cy.cliente === S.clienteSel));
       const ids = cys.flatMap(cy => cy.participantes.map(pid => idsPessoa(cy, pid)).filter(Boolean));
       return ids.length ? avg(ids.map(r => r.final)) : null;
     };
@@ -2026,14 +2377,15 @@ function vCompetencias(){
       const comps = Object.entries(g.comps||{});
       const medReal = realAv(g);
       const atual = comps.map(([cid,esp])=>({c:COMPETENCIAS.find(c=>c.id===cid), esp:+esp, at:medReal!=null?Math.round(medReal*10)/10:null})).filter(x=>x.c);
-      return `<div class="card" style="margin-bottom:12px"><div class="card-h"><h3>${esc(g.nome)} · ${esc(cliNome(g.cliente))}</h3><span class="xs muted">${medReal!=null?"média real das avaliações × esperado":"sem avaliações registradas ainda"}</span></div>${atual.length ? atual.map(x=>{ const gap = x.at!=null ? Math.round((x.esp-x.at)*10)/10 : null; return `<div class="row nowrap small" style="padding:5px 0"><span style="width:180px" class="b">${esc(x.c.nome)}</span><div class="bar" style="flex:1;position:relative"><i style="width:${x.at!=null?x.at/5*100:0}%;background:${gap==null?"var(--muted)":gap>0?"var(--warn)":"var(--ok)"}"></i></div><span class="num" style="width:90px;text-align:right">${x.at!=null?x.at:"—"} / ${x.esp}</span>${gap==null?'<span class="pill p-mut">aguardando</span>':gap>0?`<span class="pill p-warn">gap ${gap}</span>`:'<span class="pill p-ok">ok</span>'}</div>`; }).join("") : '<p class="xs muted">Defina os níveis esperados na aba Matriz cargo × competência.</p>'}</div>`;
+      return `<div class="card" style="margin-bottom:12px"><div class="card-h"><h3>${esc(g.nome)} · ${g.cliente&&!g.global?esc(cliNome(g.cliente)):"Global (todos os clientes)"}</h3><span class="xs muted">${medReal!=null?"média real das avaliações × esperado":"sem avaliações registradas ainda"}</span></div>${atual.length ? atual.map(x=>{ const gap = x.at!=null ? Math.round((x.esp-x.at)*10)/10 : null; return `<div class="row nowrap small" style="padding:5px 0"><span style="width:180px" class="b">${esc(x.c.nome)}</span><div class="bar" style="flex:1;position:relative"><i style="width:${x.at!=null?x.at/5*100:0}%;background:${gap==null?"var(--muted)":gap>0?"var(--warn)":"var(--ok)"}"></i></div><span class="num" style="width:90px;text-align:right">${x.at!=null?x.at:"—"} / ${x.esp}</span>${gap==null?'<span class="pill p-mut">aguardando</span>':gap>0?`<span class="pill p-warn">gap ${gap}</span>`:'<span class="pill p-ok">ok</span>'}</div>`; }).join("") : '<p class="xs muted">Defina os níveis esperados na aba Matriz cargo × competência.</p>'}</div>`;
     }).join("") : '<div class="empty">Cadastre cargos na aba Cargos e registre avaliações de desempenho para calcular gaps reais.</div>';
   }
-  if (tabComp==="cargos") body = `<div class="row" style="margin-bottom:10px"><button class="btn sm primary" data-act="cargo-novo">${ico("plus")} Cargo</button></div>` + tbl(["Cargo","Cliente","Nível","CBO",">Mín",">Médio",">Máx",""], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}</td><td>${esc(cliNome(g.cliente))}</td><td>${esc(g.nivel)}</td><td>${esc(g.cbo)}</td><td class="r num">${brl(g.faixaMin)}</td><td class="r num b">${brl(g.faixaMid)}</td><td class="r num">${brl(g.faixaMax)}</td><td><button class="btn sm ghost" data-act="cargo-edit" data-id="${g.id}">${ico("edit")}</button></td></tr>`));
+  if (tabComp==="cargos") body = `<div class="row" style="margin-bottom:10px"><button class="btn sm primary" data-act="cargo-novo">${ico("plus")} Cargo</button></div>` + tbl(["Cargo","Abrangência / Cliente","Nível","CBO",">Mín",">Médio",">Máx",""], cgs.map(g=>`<tr><td class="b">${esc(g.nome)}</td><td>${g.cliente&&!g.global?esc(cliNome(g.cliente)):'<span class="pill p-acc">Global (todos)</span>'}</td><td>${esc(g.nivel)}</td><td>${esc(g.cbo)}</td><td class="r num">${brl(g.faixaMin)}</td><td class="r num b">${brl(g.faixaMid)}</td><td class="r num">${brl(g.faixaMax)}</td><td><div class="row nowrap" style="gap:4px"><button class="btn sm ghost" data-act="cargo-edit" data-id="${g.id}" title="Editar cargo">${ico("edit")}</button><button class="btn sm ghost" data-act="cargo-del" data-id="${g.id}" title="Remover cargo">${ico("trash")}</button></div></td></tr>`));
   if (tabComp==="sal"){ const rows = S.salarios.filter(s=>!S.clienteSel||(PES(s.colab)||{}).cliente===S.clienteSel).map(s=>({...s,g:S.cargos.find(c=>c.id===s.cargo),p:PES(s.colab)})).filter(x=>x.g&&x.p);
     const abaixo = rows.filter(x=>x.salario<x.g.faixaMin), impacto = sum(abaixo,x=>x.g.faixaMin-x.salario);
-    body = `<div class="grid g3" style="margin-bottom:14px">${kpi("Compa-ratio médio",f1(avg(rows.map(x=>x.salario/x.g.faixaMid))*100)+"%","salário ÷ ponto médio","target")}${kpi("Abaixo da faixa",abaixo.length,"pessoas abaixo do mínimo","alert",abaixo.length?"warn":"ok")}${kpi("Impacto para enquadrar",brl(impacto)+"/mês",brl(impacto*13.33)+"/ano com encargos simplificados","money")}</div>`
-    + tbl(["Pessoa","Cargo",">Salário",">Faixa","Posição na faixa",">Compa-ratio"], rows.map(x=>{ const pos = (x.salario-x.g.faixaMin)/(x.g.faixaMax-x.g.faixaMin)*100, cr = x.salario/x.g.faixaMid*100; return `<tr><td class="b">${esc(x.p.nome)}</td><td>${esc(x.g.nome)}</td><td class="r num">${brl(x.salario)}</td><td class="r small num">${brlK(x.g.faixaMin)}–${brlK(x.g.faixaMax)}</td><td style="min-width:140px"><div class="bar" style="position:relative;overflow:visible"><i style="width:${Math.max(2,Math.min(100,pos))}%;background:${pos<0?"var(--crit)":pos>100?"var(--warn)":"var(--accent)"}"></i></div></td><td class="r num b" style="color:${cr<90?"var(--crit)":cr>110?"var(--warn)":"inherit"}">${Math.round(cr)}%</td></tr>`; })); }
+    const crs = rows.map(x=>x.g.faixaMid>0?x.salario/x.g.faixaMid:0).filter(v=>v>0);
+    body = `<div class="grid g3" style="margin-bottom:14px">${kpi("Compa-ratio médio",crs.length?f1(avg(crs)*100)+"%":"—","salário ÷ ponto médio","target")}${kpi("Abaixo da faixa",abaixo.length,"pessoas abaixo do mínimo","alert",abaixo.length?"warn":"ok")}${kpi("Impacto para enquadrar",brl(impacto)+"/mês",brl(impacto*13.33)+"/ano com encargos simplificados","money")}</div>`
+    + tbl(["Pessoa","Cargo",">Salário",">Faixa","Posição na faixa",">Compa-ratio",""], rows.map(x=>{ const span = x.g.faixaMax-x.g.faixaMin; const pos = span>0 ? (x.salario-x.g.faixaMin)/span*100 : (x.salario>=x.g.faixaMin?100:0); const cr = x.g.faixaMid>0 ? x.salario/x.g.faixaMid*100 : 0; return `<tr><td class="b">${esc(x.p.nome)}</td><td>${esc(x.g.nome)}</td><td class="r num">${brl(x.salario)}</td><td class="r small num">${brlK(x.g.faixaMin)}–${brlK(x.g.faixaMax)}</td><td style="min-width:140px"><div class="bar" style="position:relative;overflow:visible"><i style="width:${Math.max(2,Math.min(100,pos))}%;background:${pos<0?"var(--crit)":pos>100?"var(--warn)":"var(--accent)"}"></i></div></td><td class="r num b" style="color:${cr&&cr<90?"var(--crit)":cr>110?"var(--warn)":"inherit"}">${cr?Math.round(cr)+"%":"—"}</td><td><div class="row nowrap" style="gap:4px"><button class="btn sm ghost" data-act="sal-edit" data-id="${esc(x.id)}" title="Editar salário">${ico("edit")}</button><button class="btn sm ghost" data-act="sal-del" data-id="${esc(x.id)}" title="Remover salário">${ico("trash")}</button></div></td></tr>`; })); }
   return head("Competências e cargos","Competências, cargos e salários","Biblioteca, matriz cargo × competência, gaps, descrição de cargos e faixas salariais (compa-ratio).","")
   + tabsBar(tabComp,[["bib","Biblioteca"],["matriz","Matriz cargo × competência"],["gap","Gaps"],["cargos","Cargos"],["sal","Cargos e salários"]],"tabcomp") + body;
 }
@@ -2532,11 +2884,31 @@ const isDark = () => document.documentElement.classList.contains("dark");
 let SYNC = {ok:false, t:"Salvo neste navegador"};
 function setSync(ok, t){ SYNC = {ok, t: t || (ok?"Sincronizado na sua conta":"Salvo neste navegador")}; const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 const syncHtml = () => `<span class="flex items-center gap-2"><span class="inline-block h-2 w-2 rounded-full ${SYNC.ok?"bg-success-500":"bg-gray-400"}"></span><span>${esc(SYNC.t)}</span></span>` + (typeof sbBadge==="function" ? sbBadge() : "");
-function modal(html, wide){ const m = $("#modal"); m.className = "modal"+(wide?" wide":""); m.innerHTML = html; $("#modalBg").classList.add("show"); mountCharts(); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 60); }
+function modal(html, wide){
+  const m = $("#modal"); m.className = "modal"+(wide?" wide":"");
+  let out = String(html||"");
+  if (!/data-modal-guide|class="banner\s/i.test(out) && typeof modalGuideText === "function"){
+    const h2m = out.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+    if (h2m){
+      const guide = modalGuideText(h2m[1]);
+      const box = `<div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>${guide}</span></div>`;
+      if (/<div class="row between"[^>]*>[\s\S]*?<h2[\s\S]*?<button[^>]*data-act="close"[^>]*>[\s\S]*?<\/button><\/div>/i.test(out)){
+        out = out.replace(/(<div class="row between"[^>]*>[\s\S]*?<button[^>]*data-act="close"[^>]*>[\s\S]*?<\/button><\/div>)/i, `$1${box}`);
+      } else {
+        out = out.replace(/(<\/h2>)/i, `$1${box}`);
+      }
+    }
+  }
+  m.innerHTML = out; $("#modalBg").classList.add("show"); mountCharts(); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 60);
+}
 
 /* avatares com fotos do template */
 const imgFor = n => { if (!n) return null; if (/Carlos Silva/.test(n)) return IMG_OWNER; let h = 0; for (const c of String(n)) h = (h*31 + c.charCodeAt(0))|0; h = Math.abs(h); return h % 10 < 7 ? IMG_USERS[h % IMG_USERS.length] : null; };
-avatar = (n, cls="") => { const im = imgFor(n); return im ? `<span class="av ${cls}" style="background-image:url('${im}')" role="img" aria-label="${esc(n)}"></span>` : `<span class="av ${cls}" style="background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`; };
+avatar = (n, cls="", foto="") => {
+  const custom = safeLogoUrl(foto || ((S&&S.colaboradores||[]).find(p=>p.nome===n&&p.foto)||{}).foto || ((S&&S.contatos||[]).find(c=>c.nome===n&&c.foto)||{}).foto || "");
+  if (custom) return `<span class="av ${cls}" style="background-image:url('${esc(custom)}');background-size:cover;background-position:center;border-radius:50%" role="img" aria-label="${esc(n)}"></span>`;
+  const im = imgFor(n); return im ? `<span class="av ${cls}" style="background-image:url('${im}')" role="img" aria-label="${esc(n)}"></span>` : `<span class="av ${cls}" style="background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`;
+};
 avatarSm = n => { const im = imgFor(n); return im ? `<span class="av" style="width:22px;height:22px;background-image:url('${im}')" aria-hidden="true"></span>` : `<span class="av" style="width:22px;height:22px;font-size:9px;background:${hashCor(n)}" aria-hidden="true">${esc(ini(n))}</span>`; };
 
 /* KPI = EcommerceMetrics · Head = PageBreadCrumb */
@@ -2934,8 +3306,33 @@ const HANDLERS = {
  "sel-cli": el => { S.clienteSel = el.dataset.id; save(); toast("Plataforma filtrada por "+cliNome(el.dataset.id)); render(true); },
  "cli-novo": () => abrirModalCliente("Novo cliente", {status:"Ativo",consultor:S.tenant.consultor||consultoresOpts()[0],porte:"Médio"}, v => { const c = {...v,id:uid("cl"),tags:[],cor:hashCor(v.fantasia)}; S.clientes.push(c); marcarReal(); (v.contatosEmpresa||[]).forEach(ct=>{ const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); }); logA("Cadastrou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); setTimeout(()=>go("cliente-"+c.id),50); }),
  "cli-edit": el => { const c = CLI(el.dataset.id); abrirModalCliente("Editar cliente", c, v => { Object.assign(c, v); (v.contatosEmpresa||[]).forEach(ct=>{ const ex = S.contatos.find(x=>x.cliente===c.id && ((ct.email&&x.email===ct.email)||(ct.nome&&x.nome===ct.nome))); if (ex){ ex.nome=ct.nome; ex.whats=ct.tel||ex.whats; ex.tel=ct.tel||ex.tel; ex.email=ct.email||ex.email; if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ex); } else { const nct = {id:uid("ct"),cliente:c.id,nome:ct.nome,cargo:"",papel:"Contato da Empresa",email:ct.email||"",whats:ct.tel||"",tel:ct.tel||""}; S.contatos.push(nct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(nct); } }); logA("Editou cliente", c.fantasia); if (typeof DB!=="undefined"&&DB.upsertClient) DB.upsertClient(c); }); },
- "ct-novo": el => openForm("Novo contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],{},v=>{ const ct = {...v,id:uid("ct"),cliente:el.dataset.c}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }),
- "ct-edit": el => { const x = S.contatos.find(c=>c.id===el.dataset.id); openForm("Editar contato",[{k:"nome",l:"Nome",req:1},{k:"cargo",l:"Cargo"},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp"},{k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor"]}],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del"}); },
+ "ct-novo": el => {
+   const cid = el.dataset.c || S.clienteSel || "";
+   const cgs = ensureCargosPadrao(cid).map(g=>g.nome);
+   openForm("Novo contato",[
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor","RH"]},
+     {k:"foto",l:"Foto do contato",t:"avatar_photo"},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],{},v=>{ const ct = {...v,id:uid("ct"),cliente:cid}; S.contatos.push(ct); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(ct); }, {wide:true});
+ },
+ "ct-edit": el => {
+   const x = S.contatos.find(c=>c.id===el.dataset.id); if (!x) return;
+   const cgs = ensureCargosPadrao(x.cliente).map(g=>g.nome);
+   if (x.cargo && !cgs.includes(x.cargo)) cgs.unshift(x.cargo);
+   openForm("Editar contato",[
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"papel",l:"Papel",t:"select",o:["Ponto de contato","Responsável legal / Sponsor","Financeiro","Gestor","RH"]},
+     {k:"foto",l:"Foto do contato",t:"avatar_photo"},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],x,v=>{ Object.assign(x,v); if (typeof DB!=="undefined"&&DB.upsertContact) DB.upsertContact(x); },{del:"ct-del",wide:true});
+ },
  "ct-del": el => { const id = el.dataset.id; S.contatos = S.contatos.filter(c=>c.id!==id); if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("contacts", id); closeModal(); save(); render(true); },
  "setor-novo": el => abrirModalDepartamento("Novo departamento", {cliente:el.dataset.c, pai:el.dataset.pai||""}, v=>{ const u = {...v,id:uid("s"),cliente:el.dataset.c}; S.setores.push(u); logA("Cadastrou departamento", v.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(u); }),
  "setor-edit": el => { const s = SETOR(el.dataset.id); abrirModalDepartamento("Editar departamento", s, v=>{ Object.assign(s,v); logA("Editou departamento", s.nome); if (typeof DB!=="undefined"&&DB.upsertUnit) DB.upsertUnit(s); }); },
@@ -2945,14 +3342,79 @@ const HANDLERS = {
    const cid = el.dataset.c || S.clienteSel || (S.clientes[0]&&S.clientes[0].id) || "";
    if (!cid){ modal(`<div class="row between"><h2>Novo colaborador</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted">Cadastre um cliente antes de adicionar colaboradores.</p><div class="row"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="cli-novo">Cadastrar cliente</button></div>`); return; }
    const cgs = ensureCargosPadrao(cid).map(g=>g.nome);
-   const flds = [...(!el.dataset.c&&S.clientes.length>1?[{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1}]:[]),{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===cid).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(cid),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}];
-   openForm("Novo colaborador", flds, {cliente:cid,admissao:iso(HOJE),vinculo:"CLT"}, v=>{ const emp = {...v,id:uid("p"),cliente:v.cliente||cid,status:"Ativo"}; S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp); });
+   const flds = [
+     ...(!el.dataset.c&&S.clientes.length>1?[{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1}]:[]),
+     {k:"foto",l:"Foto do colaborador",t:"avatar_photo"},
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email",help:"Necessário caso o colaborador tenha acesso à plataforma para receber convite."},
+     {k:"whats",l:"WhatsApp / Telefone",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===cid).map(s=>[s.id,s.nome])},
+     {k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(cid),help:"Lista colaboradores ativos com cargo de gestor/liderança."},
+     {k:"admissao",l:"Admissão",t:"date"},
+     {k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},
+     {k:"temAcesso",l:"Acesso à plataforma",t:"check",cl:"Sim, este colaborador tem acesso à plataforma (enviar convite de ativação)",full:1},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ];
+   openForm("Novo colaborador", flds, {cliente:cid,admissao:iso(HOJE),vinculo:"CLT",temAcesso:false}, v=>{
+     if (v.temAcesso && !v.email){ toast("Informe o e-mail para liberar o acesso à plataforma."); return false; }
+     const emp = {...v,id:uid("p"),cliente:v.cliente||cid,status:"Ativo"};
+     S.colaboradores.push(emp); logA("Cadastrou colaborador", v.nome);
+     if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(emp);
+     if (emp.temAcesso){
+       modal(`<div class="row between"><h2>Colaborador salvo com acesso à plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+       <div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span><b>Próximo passo:</b> Clique no botão abaixo para enviar o convite por e-mail para <b>${esc(emp.nome)}</b> (${esc(emp.email)}) ativar a conta e responder pesquisas/avaliações.</span></div>
+       <div class="row between" style="margin-top:12px"><button class="btn" data-act="close">Enviar depois</button><button class="btn primary" data-act="pes-convidar" data-id="${esc(emp.id)}">${ico("send",15)} Enviar convite por e-mail</button></div>`);
+       return "keep_modal";
+     }
+   }, {wide:true});
  },
  "pes-edit": el => {
-   const p = PES(el.dataset.id);
+   const p = PES(el.dataset.id); if (!p) return;
    const cgs = ensureCargosPadrao(p.cliente).map(g=>g.nome);
    if (p.cargo && !cgs.includes(p.cargo)) cgs.unshift(p.cargo);
-   openForm("Editar colaborador",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email"},{k:"whats",l:"WhatsApp / Telefone",t:"telbr"},{k:"cargo",l:"Cargo",t:"select",o:cgs},{k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},{k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(p.cliente,p.id),help:"Lista colaboradores ativos com cargo de gestor/liderança."},{k:"admissao",l:"Admissão",t:"date"},{k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},{k:"obs",l:"Observações",t:"textarea"}],p,v=>{ Object.assign(p,v); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); });
+   openForm("Editar colaborador",[
+     {k:"foto",l:"Foto do colaborador",t:"avatar_photo"},
+     {k:"nome",l:"Nome",req:1},
+     {k:"email",l:"E-mail",t:"email"},
+     {k:"whats",l:"WhatsApp / Telefone",t:"telbr"},
+     {k:"cargo",l:"Cargo",t:"select",o:cgs},
+     {k:"setor",l:"Departamento",t:"select",o:S.setores.filter(s=>s.cliente===p.cliente).map(s=>[s.id,s.nome])},
+     {k:"gestor",l:"Gestor",t:"select",o:GESTOR_OPTS(p.cliente,p.id),help:"Lista colaboradores ativos com cargo de gestor/liderança."},
+     {k:"admissao",l:"Admissão",t:"date"},
+     {k:"vinculo",l:"Vínculo",t:"select",o:["CLT","PJ","Estágio","Temporário"]},
+     {k:"temAcesso",l:"Acesso à plataforma",t:"check",cl:"Sim, este colaborador tem acesso à plataforma",full:1},
+     {k:"obs",l:"Observações",t:"textarea"}
+   ],p,v=>{
+     if (v.temAcesso && !v.email){ toast("Informe o e-mail para liberar o acesso à plataforma."); return false; }
+     const ativouAgora = v.temAcesso && !p.convidadoEm;
+     Object.assign(p,v);
+     if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p);
+     if (ativouAgora){
+       modal(`<div class="row between"><h2>Acesso habilitado para ${esc(p.nome)}</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
+       <div class="banner info" data-modal-guide="1" style="margin:10px 0 14px;padding:10px 12px;font-size:12.5px"><span>Envie o convite por e-mail para <b>${esc(p.email)}</b> para que o colaborador ative sua conta.</span></div>
+       <div class="row between" style="margin-top:12px"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="pes-convidar" data-id="${esc(p.id)}">${ico("send",15)} Enviar convite por e-mail</button></div>`);
+       return "keep_modal";
+     }
+   }, {wide:true});
+ },
+ "pes-convidar": async el => {
+   const p = PES(el.dataset.id); if (!p) return;
+   if (!p.email){ toast("Cadastre um e-mail válido para este colaborador antes de enviar o convite."); return; }
+   try {
+     if (typeof SB !== "undefined" && SB.ok && SB.client){
+       await SB.client.rpc("tenant_invite", {p_email:p.email, p_perfil:"respondente"});
+       try { await SB.client.functions.invoke("nx-email", {body:{to:p.email, subject:"Convite de acesso · NexusConsulting", text:`Olá ${p.nome},\n\nVocê foi convidado para acessar a plataforma NexusConsulting e responder suas pesquisas e avaliações.\nAcesse: ${location.origin} e crie/ative sua conta usando o e-mail ${p.email}.`}}); } catch(_){}
+     }
+     if (!S.usuarios.some(u => (u.email||"").toLowerCase() === p.email.toLowerCase())){
+       S.usuarios.push({id:uid("u"), nome:p.nome, email:p.email, perfil:"Respondente", clientes:cliNome(p.cliente), mfa:false, ultimo:"", convite:true});
+     }
+     p.temAcesso = true;
+     p.convidadoEm = iso(HOJE);
+     logA("Enviou convite por e-mail ao colaborador", p.nome + " (" + p.email + ")");
+     save(); closeModal(); render(true);
+     toast("Convite enviado por e-mail para " + p.email);
+   } catch(e){ toast("Erro ao enviar convite: " + (e.message || e)); }
  },
  "pes-toggle": el => { const p = PES(el.dataset.id); p.status = p.status==="Ativo"?"Inativo":"Ativo"; logA((p.status==="Ativo"?"Reativou":"Inativou")+" colaborador", p.nome); if (typeof DB!=="undefined"&&DB.upsertEmployee) DB.upsertEmployee(p); save(); render(true); toast(p.status==="Inativo"?"Inativo: mantém histórico e sai de novos ciclos (RN-02)":"Colaborador reativado"); },
  "contrato-novo": el => openForm("Novo contrato", CT_FIELDS(), {cliente:el.dataset.c||S.clienteSel,tipo:"Projeto",status:"Rascunho",inicio:iso(HOJE),fim:addM(6),reajuste:"IPCA",numero:"NX-"+HOJE.getFullYear()+"-"+String(S.contratos.length+1).padStart(3,"0")}, v => { const c = {...v,id:uid("ct"),parcelas:[],aditivos:[],signatarios:[{nome:S.tenant.consultor,status:"Pendente"},{nome:(CLI(v.cliente)||{}).respLegal||"Cliente",status:"Pendente"}],hash:"",horasUsadas:v.horasUsadas||0}; S.contratos.unshift(c); marcarReal(); logA("Criou contrato",c.numero); if (typeof DB!=="undefined"&&DB.upsertContract) DB.upsertContract(c); setTimeout(()=>go("contrato-"+c.id),50); }, {wide:true}),
@@ -3050,10 +3512,136 @@ const HANDLERS = {
  "disc-prev": () => { DRUN.i--; render(true); }, "disc-next": () => { DRUN.i++; render(true); }, "disc-sair": () => { DRUN = null; render(); },
  "disc-fim": () => salvarDISC(),
  "disc-ver": el => discModal(S.disc.find(d=>d.id===el.dataset.id)),
- "mx-set": el => { const g = S.cargos.find(x=>x.id===el.dataset.g); const v = (g.comps[el.dataset.c]||0)+1; if (v>5) delete g.comps[el.dataset.c]; else g.comps[el.dataset.c] = v; save(); render(true); },
- "cargo-novo": () => openForm("Novo cargo",[{k:"nome",l:"Cargo",req:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"nivel",l:"Nível",t:"select",o:["Júnior","Pleno","Sênior","Liderança","Executivo"]},{k:"cbo",l:"CBO"},{k:"faixaMin",l:"Faixa mínima",t:"number"},{k:"faixaMid",l:"Ponto médio",t:"number"},{k:"faixaMax",l:"Faixa máxima",t:"number"},{k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea"}],{cliente:S.clienteSel},v=>{ const g = {...v,id:uid("cg"),comps:{}}; S.cargos.push(g); if (typeof DB!=="undefined"&&DB.upsertJobRole) DB.upsertJobRole(g); }),
- "cargo-edit": el => { const g = S.cargos.find(x=>x.id===el.dataset.id); openForm("Editar cargo",[{k:"nome",l:"Cargo",req:1},{k:"nivel",l:"Nível"},{k:"cbo",l:"CBO"},{k:"faixaMin",l:"Faixa mínima",t:"number"},{k:"faixaMid",l:"Ponto médio",t:"number"},{k:"faixaMax",l:"Faixa máxima",t:"number"},{k:"desc",l:"Descrição",t:"textarea"}],g,v=>{ Object.assign(g,v); if (typeof DB!=="undefined"&&DB.upsertJobRole) DB.upsertJobRole(g); }); },
- "tr-novo": () => openForm("Novo treinamento / turma",[{k:"tema",l:"Tema",req:1,full:1},{k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},{k:"data",l:"Data",t:"date"},{k:"carga",l:"Carga horária",t:"number"},{k:"instrutor",l:"Instrutor"},{k:"modalidade",l:"Modalidade",t:"select",o:["Presencial","Online","Híbrido"]},{k:"custo",l:"Custo (R$)",t:"number"},{k:"competencia",l:"Competência-alvo",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome])},{k:"inscritos",l:"Inscritos",t:"number"},{k:"obrig",l:"Treinamento obrigatório (NR/compliance)",t:"check"},{k:"validade",l:"Validade do certificado",t:"date"}],{cliente:S.clienteSel,data:addD(14),carga:8,inscritos:20},v=>{ const tr = {...v,id:uid("tr"),presentes:0,reacao:null,aprendizagem:null,comportamento:null,resultado:""}; S.treinamentos.unshift(tr); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(tr); }),
+ "mx-sel": el => { mxSelId = el.dataset.id; render(true); },
+ "mx-nova": () => {
+   const flds = [
+     {k:"nome",l:"Nome da matriz",req:1,help:"Ex.: Matriz Liderança, Matriz Operacional, Matriz Comportamental."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível em todos os clientes; ou vincule a um cliente específico."},
+     {k:"eixoX",l:"Disposição dos eixos",t:"select",o:[["comp","Competências no eixo X · Cargos no eixo Y"],["cargo","Cargos no eixo X · Competências no eixo Y"]],blank:false,req:1,help:"Define o que aparece nas colunas (eixo X) e nas linhas (eixo Y). Você pode inverter depois."}
+   ];
+   openForm("Nova matriz de cargo × competência", flds, {cliente:S.clienteSel||"__global__", eixoX:"comp"}, v=>{
+     const isGlobal = v.cliente==="__global__" || !v.cliente;
+     const m = {id:uid("mx"), nome:v.nome, cliente:isGlobal?"":v.cliente, eixoX:v.eixoX||"comp", cargos:[], comps:[], valores:{}};
+     ensureMatrizes().push(m);
+     mxSelId = m.id;
+     logA("Criou matriz de competências", m.nome);
+   }, {intro:"<b>Orientação:</b> Crie uma nova matriz para cruzar cargos e competências. Depois de salvar, arraste as competências e cargos disponíveis para dentro da matriz."});
+ },
+ "mx-edit": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   const flds = [
+     {k:"nome",l:"Nome da matriz",req:1,help:"Nome identificador desta matriz."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global ou exclusiva de um cliente."},
+     {k:"eixoX",l:"Disposição dos eixos",t:"select",o:[["comp","Competências no eixo X · Cargos no eixo Y"],["cargo","Cargos no eixo X · Competências no eixo Y"]],blank:false,req:1,help:"Define colunas (eixo X) e linhas (eixo Y)."}
+   ];
+   openForm("Editar matriz", flds, {...m, cliente:m.cliente||"__global__"}, v=>{
+     const isGlobal = v.cliente==="__global__" || !v.cliente;
+     m.nome = v.nome; m.cliente = isGlobal?"":v.cliente; m.eixoX = v.eixoX||"comp";
+     logA("Editou matriz de competências", m.nome);
+   }, {del:"mx-del", intro:"<b>Orientação:</b> Altere o nome, a abrangência ou a disposição dos eixos (X/Y) desta matriz."});
+ },
+ "mx-del": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   if (!confirm(`Remover a matriz "${m.nome}"?`)) return;
+   S.matrizes = S.matrizes.filter(x=>x.id!==m.id);
+   if (mxSelId===m.id) mxSelId = null;
+   logA("Removeu matriz de competências", m.nome);
+   closeModal(); save(); render(true); toast("Matriz removida");
+ },
+ "mx-swap": el => {
+   const m = ensureMatrizes().find(x=>x.id===el.dataset.id); if (!m) return;
+   m.eixoX = m.eixoX === "cargo" ? "comp" : "cargo";
+   save(); render(true); toast(m.eixoX==="cargo" ? "Eixos invertidos: Cargos (X) × Competências (Y)" : "Eixos invertidos: Competências (X) × Cargos (Y)");
+ },
+ "mx-add-item": el => {
+   const m = ensureMatrizes().find(x=>x.id===mxSelId); if (!m) return;
+   const t = el.dataset.t, id = el.dataset.id;
+   if (t==="comp" && !m.comps.includes(id)) m.comps.push(id);
+   if (t==="cargo" && !m.cargos.includes(id)) m.cargos.push(id);
+   save(); render(true);
+ },
+ "mx-rm-item": el => {
+   const m = ensureMatrizes().find(x=>x.id===mxSelId); if (!m) return;
+   const t = el.dataset.t, id = el.dataset.id;
+   if (t==="comp") m.comps = (m.comps||[]).filter(x=>x!==id);
+   if (t==="cargo") m.cargos = (m.cargos||[]).filter(x=>x!==id);
+   save(); render(true);
+ },
+ "mx-set": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.g); if (!g) return;
+   const m = ensureMatrizes().find(x=>x.id===(el.dataset.m||mxSelId));
+   const cid = el.dataset.c, key = g.id+"::"+cid;
+   const cur = (m && m.valores && m.valores[key] != null) ? m.valores[key] : (g.comps[cid]||0);
+   const v = cur + 1;
+   if (v > 5){ delete g.comps[cid]; if (m && m.valores) delete m.valores[key]; }
+   else { g.comps[cid] = v; if (m){ m.valores = m.valores||{}; m.valores[key] = v; } }
+   save(); render(true);
+ },
+ "cargo-novo": () => {
+   const flds = [
+     {k:"nome",l:"Cargo",req:1,help:"Nome oficial do cargo na estrutura (ex.: CEO, Gerente Comercial, Analista de RH)."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível para todos os clientes; ou vincule apenas ao cliente selecionado."},
+     {k:"nivel",l:"Nível",t:"select",o:NIVEIS_CARGO,blank:false,req:1,help:"Classificação na estrutura: Executivo, Estratégico, Tático ou Operacional."},
+     {k:"cbo",l:"CBO",help:"Código Brasileiro de Ocupações (opcional, ex.: 1231-05) para referência legal."},
+     {k:"faixaMin",l:"Faixa mínima (R$)",t:"number",help:"Piso salarial do cargo (menor valor da tabela)."},
+     {k:"faixaMid",l:"Ponto médio (R$)",t:"number",help:"Salário de referência (100% do compa-ratio)."},
+     {k:"faixaMax",l:"Faixa máxima (R$)",t:"number",help:"Teto salarial previsto para o cargo."},
+     {k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea",help:"Descreva missão, entregas principais, formação e requisitos do cargo."}
+   ];
+   const defCli = S.clienteSel || "__global__";
+   openForm("Novo cargo", flds, {cliente:defCli, nivel:"Operacional"}, v=>{
+     const isGlobal = v.cliente === "__global__" || !v.cliente;
+     const g = {...v, id:uid("cg"), cliente:isGlobal?"":v.cliente, global:isGlobal, comps:{}};
+     S.cargos.push(g);
+     if (typeof DB!=="undefined"&&DB.upsertJobRole && !isGlobal) DB.upsertJobRole(g);
+     logA("Cadastrou cargo", g.nome + (isGlobal?" (Global)":""));
+   }, {wide:true, intro:"<b>Orientação:</b> Cadastre cargos <b>Globais</b> (reutilizáveis em qualquer cliente) ou exclusivos de um cliente. O <b>Nível</b> define a camada organizacional (Executivo, Estratégico, Tático ou Operacional) e as <b>Faixas salariais</b> alimentam o cálculo de compa-ratio."});
+ },
+ "cargo-edit": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.id); if (!g) return;
+   const flds = [
+     {k:"nome",l:"Cargo",req:1,help:"Nome oficial do cargo na estrutura."},
+     {k:"cliente",l:"Abrangência / Cliente",t:"select",o:[["__global__","Global (todos os clientes)"],...CLI_OPTS()],blank:false,req:1,help:"Global fica disponível para todos os clientes; ou vincule apenas a um cliente."},
+     {k:"nivel",l:"Nível",t:"select",o:NIVEIS_CARGO,blank:false,req:1,help:"Classificação na estrutura: Executivo, Estratégico, Tático ou Operacional."},
+     {k:"cbo",l:"CBO",help:"Código Brasileiro de Ocupações (opcional)."},
+     {k:"faixaMin",l:"Faixa mínima (R$)",t:"number",help:"Piso salarial do cargo."},
+     {k:"faixaMid",l:"Ponto médio (R$)",t:"number",help:"Salário de referência (100% do compa-ratio)."},
+     {k:"faixaMax",l:"Faixa máxima (R$)",t:"number",help:"Teto salarial previsto para o cargo."},
+     {k:"desc",l:"Descrição, requisitos e responsabilidades",t:"textarea",help:"Missão, entregas, formação e requisitos do cargo."}
+   ];
+   const vals = {...g, cliente:(!g.cliente || g.global) ? "__global__" : g.cliente, nivel: NIVEIS_CARGO.includes(g.nivel) ? g.nivel : "Operacional"};
+   openForm("Editar cargo", flds, vals, v=>{
+     const isGlobal = v.cliente === "__global__" || !v.cliente;
+     Object.assign(g, v, {cliente:isGlobal?"":v.cliente, global:isGlobal});
+     if (typeof DB!=="undefined"&&DB.upsertJobRole && !isGlobal) DB.upsertJobRole(g);
+     logA("Editou cargo", g.nome);
+   }, {wide:true, del:"cargo-del", intro:"<b>Orientação:</b> Atualize a abrangência (Global ou cliente específico), o nível organizacional (Executivo, Estratégico, Tático ou Operacional), as faixas salariais e a descrição do cargo."});
+ },
+ "cargo-del": el => {
+   const g = S.cargos.find(x=>x.id===el.dataset.id); if (!g) return;
+   if (!confirm(`Remover o cargo "${g.nome}"?`)) return;
+   S.cargos = S.cargos.filter(x=>x.id!==g.id);
+   (S.matrizes||[]).forEach(m=>{ m.cargos = (m.cargos||[]).filter(id=>id!==g.id); });
+   if (typeof DB!=="undefined"&&DB.delRow) DB.delRow("job_roles", g.dbId || g.id);
+   logA("Removeu cargo", g.nome);
+   closeModal(); save(); render(true); toast("Cargo removido");
+ },
+ "tr-novo": () => {
+   const profs = (S.usuarios||[]).filter(u => /^professor$/i.test(String(u.perfil||""))).map(u => [u.nome, u.nome + (u.email ? " ("+u.email+")" : "")]);
+   openForm("Novo treinamento / turma",[
+     {k:"tema",l:"Tema",req:1,full:1},
+     {k:"cliente",l:"Cliente",t:"select",o:CLI_OPTS(),req:1},
+     {k:"data",l:"Data",t:"date"},
+     {k:"carga",l:"Carga horária",t:"number"},
+     {k:"instrutor",l:"Instrutor (Professor)",t:"combo",o:profs,ph:"Buscar professor cadastrado...",emptyTxt:"Nenhum usuário com perfil Professor. Cadastre em Administração → Usuários.",help:"Lista usuários com perfil Professor cadastrados em Administração → Usuários."},
+     {k:"modalidade",l:"Modalidade",t:"select",o:["Presencial","Online","Híbrido"]},
+     {k:"custo",l:"Custo (R$)",t:"number"},
+     {k:"competencia",l:"Competência-alvo",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome])},
+     {k:"inscritos",l:"Inscritos",t:"number"},
+     {k:"obrig",l:"Treinamento obrigatório (NR/compliance)",t:"check"},
+     {k:"validade",l:"Validade do certificado",t:"date"}
+   ],{cliente:S.clienteSel,data:addD(14),carga:8,inscritos:20},v=>{ const tr = {...v,id:uid("tr"),presentes:0,reacao:null,aprendizagem:null,comportamento:null,resultado:""}; S.treinamentos.unshift(tr); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(tr); });
+ },
  "tr-edit": el => { const t = S.treinamentos.find(x=>x.id===el.dataset.id); openForm("Turma — "+t.tema,[{k:"presentes",l:"Presentes (lista/QR Code)",t:"number"},{k:"inscritos",l:"Inscritos",t:"number"},{k:"reacao",l:"1 · Reação (0-10)",t:"number"},{k:"aprendizagem",l:"2 · Aprendizagem (% acerto)",t:"number"},{k:"comportamento",l:"3 · Comportamento (% aplicando em 30/90 dias)",t:"number"},{k:"resultado",l:"4 · Resultado (indicador de negócio)",full:1},{k:"validade",l:"Validade do certificado",t:"date"}],t,v=>{ ["reacao","aprendizagem","comportamento"].forEach(k=>{ if (v[k]==="") v[k] = null; }); Object.assign(t,v); if (typeof DB!=="undefined"&&DB.upsertTraining) DB.upsertTraining(t); }); },
  "pdi-novo": () => openForm("Novo PDI",[{k:"colab",l:"Pessoa",t:"select",o:PES_OPTS(S.clienteSel),req:1},{k:"competencia",l:"Competência",t:"select",o:COMPETENCIAS.map(c=>[c.id,c.nome]),req:1},{k:"objetivo",l:"Objetivo",req:1,full:1},{k:"a70",l:"Ação 70 (prática no trabalho)",full:1},{k:"a20",l:"Ação 20 (relações: mentoria, feedback)",full:1},{k:"a10",l:"Ação 10 (curso, leitura)",full:1},{k:"resp",l:"Responsável",req:1},{k:"prazo",l:"Prazo das ações",t:"date",req:1}],{prazo:addD(90),resp:"Gestor imediato"},v=>{ const acoes = [[v.a70,70],[v.a20,20],[v.a10,10]].filter(a=>a[0]).map(([t,tp])=>({txt:t,tipo:tp,prazo:v.prazo,status:"A fazer"})); if (!acoes.length){ toast("Inclua ao menos uma ação (RN-11)"); return false; } const pdi = {id:uid("pdi"),colab:v.colab,cliente:(PES(v.colab)||{}).cliente,competencia:v.competencia,objetivo:v.objetivo,acoes,resp:v.resp,status:"Ativo",revisao:addD(90)}; S.pdis.unshift(pdi); if (typeof DB!=="undefined"&&DB.upsertPdi) DB.upsertPdi(pdi); }),
  "pdi-abrir": el => { const p = S.pdis.find(x=>x.id===el.dataset.id); modal(`<div class="row between"><div><div class="eyebrow">PDI · revisão ${fd(p.revisao)}</div><h2>${esc(pesNome(p.colab))}</h2><div class="small muted">${esc((COMPETENCIAS.find(c=>c.id===p.competencia)||{}).nome||"")} · ${esc(p.objetivo)}</div></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${p.acoes.map((a,i)=>`<div class="row nowrap" style="padding:8px 0;border-top:1px solid var(--line)"><span class="pill ${a.tipo===70?"p-acc":a.tipo===20?"p-v":"p-g"}">${a.tipo}</span><div style="flex:1" class="small b">${esc(a.txt)}<div class="xs muted">prazo ${fd(a.prazo)}</div></div><select class="mini" style="width:auto" data-act="pdi-st" data-id="${p.id}" data-i="${i}" aria-label="Status">${["A fazer","Em andamento","Concluída"].map(s=>`<option ${a.status===s?"selected":""}>${s}</option>`).join("")}</select></div>`).join("")}<div class="row between"><span class="xs muted">Responsável: ${esc(p.resp)}</span><button class="btn sm primary" data-act="pdi-revisar" data-id="${p.id}">Registrar revisão trimestral</button></div>`); },
@@ -3065,7 +3653,7 @@ const HANDLERS = {
  "copiar-ind": () => copiar($$("#view table.tbl tbody tr").map(tr=>[...tr.children].map(td=>td.textContent.trim()).join(" | ")).join("\n")),
  "nps-proj": el => { const p = S.projetos.find(x=>x.id===el.dataset.id); modal(`<h2>Quanto você recomendaria nossa consultoria?</h2><p class="small muted">${esc(p.nome)}</p><div class="scale10">${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="opt" data-act="nps-ok" data-v="${n}"><b>${n}</b></button>`).join("")}</div>`); },
  "nps-ok": el => { S.npsConsultor.push(+el.dataset.v); logA("Cliente respondeu NPS", el.dataset.v); save(); closeModal(); toast("Obrigado pela avaliação!"); },
- "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1},{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1},{k:"clientes",l:"Clientes permitidos",ph:"Todos ou nomes separados por vírgula"},{k:"mfa",l:"Exigir MFA",t:"check"}],{mfa:true,clientes:"Todos"},v=>{ S.usuarios.push({...v,id:uid("u"),ultimo:""}); logA("Convidou usuário", v.email+" ("+v.perfil+")"); toast("Convite registrado"); }),
+ "user-novo": () => openForm("Convidar usuário",[{k:"nome",l:"Nome",req:1,help:"Nome completo do usuário."},{k:"email",l:"E-mail",t:"email",req:1,help:"E-mail para login e convite."},{k:"perfil",l:"Perfil",t:"select",o:PERFIS,req:1,help:"Selecione Professor para disponibilizar o usuário como instrutor de treinamentos."}],{perfil:"Consultor"},v=>{ S.usuarios.push({...v,id:uid("u"),clientes:"Todos",mfa:true,ultimo:""}); logA("Convidou usuário", v.nome+" · "+v.email+" ("+v.perfil+")"); toast("Usuário cadastrado"); }),
  anonimizar: el => { const c = S.consentimentos[+el.dataset.i]; const nome = c.titular; c.titular = "Titular anonimizado #"+(+el.dataset.i+1); c.ip = "—"; S.colaboradores.filter(p=>p.nome===nome).forEach(p=>{ p.nome = "Anonimizado "+p.id.slice(-4); p.email = ""; p.status = "Inativo"; if (typeof DB!=="undefined"&&DB.anonymizeEmployee) DB.anonymizeEmployee(p.id); }); logA("Anonimizou titular (direito de exclusão)", c.titular); save(); render(true); toast("Dados anonimizados; agregados preservados (RN-13)"); },
  "doc-novo": el => abrirModalNovoDocumento(el.dataset.c||""),
  "doc-ver": el => abrirModalVerDocumento(el.dataset.id),
@@ -3131,15 +3719,25 @@ document.addEventListener("input", ev => {
   if (t.id==="qCli"){ fCli.q = t.value; _debQCli(); }
   if (t.id==="iaOut") IAst.out = t.value;
 });
-/* drag & drop (kanban + organograma) */
-let dragId = null, deptDragId = null;
+/* drag & drop (kanban + organograma + matriz cargo x competência) */
+let dragId = null, deptDragId = null, mxDrag = null;
 document.addEventListener("dragstart", e => {
+  const mxc = e.target.closest && e.target.closest("[data-mx-drag]");
+  if (mxc){ mxDrag = {t:mxc.dataset.mxDrag, id:mxc.dataset.id}; mxc.classList.add("dragging"); e.dataTransfer.effectAllowed = "copyMove"; try { e.dataTransfer.setData("text/plain", mxDrag.id); } catch(_){} return; }
   const dc = e.target.closest && e.target.closest("[data-dept-drag]");
   if (dc){ deptDragId = dc.dataset.deptDrag; dc.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", deptDragId); } catch(_){} return; }
   const c = e.target.closest && e.target.closest("[data-drag]"); if (!c) return; dragId = c.dataset.drag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragId); } catch(_){}
 });
-document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over")); deptDragId = null; dragId = null; });
+document.addEventListener("dragend", e => { $$(".dragging").forEach(x=>x.classList.remove("dragging")); $$(".col.drop").forEach(x=>x.classList.remove("drop")); $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over")); deptDragId = null; dragId = null; mxDrag = null; });
 document.addEventListener("dragover", e => {
+  if (mxDrag){
+    const mz = e.target.closest && e.target.closest("[data-mx-drop]");
+    if (!mz) return;
+    e.preventDefault();
+    $$(".dept-drop-over").forEach(x=>x!==mz&&x.classList.remove("dept-drop-over"));
+    mz.classList.add("dept-drop-over");
+    return;
+  }
   if (deptDragId){
     const dt = e.target.closest && e.target.closest("[data-dept-drop]");
     if (!dt) return;
@@ -3151,6 +3749,20 @@ document.addEventListener("dragover", e => {
   const col = e.target.closest && e.target.closest("[data-drop]"); if (!col || !dragId) return; e.preventDefault(); $$(".col.drop").forEach(x=>x!==col&&x.classList.remove("drop")); col.classList.add("drop");
 });
 document.addEventListener("drop", e => {
+  if (mxDrag){
+    const mz = e.target.closest && e.target.closest("[data-mx-drop]");
+    const item = mxDrag; mxDrag = null;
+    $$(".dept-drop-over").forEach(x=>x.classList.remove("dept-drop-over"));
+    if (!mz) return;
+    e.preventDefault();
+    const m = ensureMatrizes().find(x=>x.id===mz.dataset.mxDrop);
+    if (m){
+      if (item.t==="comp" && !(m.comps||[]).includes(item.id)){ (m.comps = m.comps||[]).push(item.id); save(); render(true); toast("Competência adicionada à matriz"); }
+      else if (item.t==="cargo" && !(m.cargos||[]).includes(item.id)){ (m.cargos = m.cargos||[]).push(item.id); save(); render(true); toast("Cargo adicionado à matriz"); }
+      else toast("Este item já está na matriz");
+    }
+    return;
+  }
   if (deptDragId){
     const dt = e.target.closest && e.target.closest("[data-dept-drop]");
     const id = deptDragId; deptDragId = null;
@@ -3170,17 +3782,18 @@ document.addEventListener("drop", e => {
 /* =====================================================================
    ESTÚDIO DE DIAGNÓSTICOS + CONFORMIDADE (Diagnostica RH) — NÚCLEO
    ===================================================================== */
-const PERFIS_UI = ["Dono","Consultor","Analista","Gestor","Respondente","RH Cliente"];
+const PERFIS_UI = ["Dono","Consultor","Analista","Professor","Gestor","Respondente","RH Cliente"];
 const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["ver_resultados","Visualizar resultados"],["ver_relatorios","Visualizar relatórios"],["acessos","Gerenciar acessos"]];
 const PERM_PADRAO = {
   Dono:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:1},
   Consultor:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
   Analista:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Professor:{editar:0,publicar:0,exportar:0,ver_resultados:1,ver_relatorios:0,acessos:0},
   Gestor:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
   Respondente:{editar:0,publicar:0,exportar:0,ver_resultados:0,ver_relatorios:0,acessos:0},
   "RH Cliente":{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0}
 };
-const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",professor:"Professor",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 function podeSimularPerfil(){
   if (typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN) return true;
   if (typeof SB === "undefined" || !SB.ok || !SB.ctx) return false;
@@ -3938,10 +4551,78 @@ function vRunner(){
    <div class="card fade-up" style="padding:26px"><h2 style="margin-bottom:18px">${esc(q.t)}${q.obrig?"":' <span class="xs muted">(opcional)</span>'}</h2>${qInput(q, X.resp[q.id] ?? X.mem[q.id], "run", X.tmp[q.id])}</div>
    <div class="row between" style="margin-top:14px"><button class="btn" data-act="run-back" ${pos<=1?"disabled":""}>${ico("back")} Anterior</button><button class="btn primary" data-act="run-next">Próxima ${ico("arrow")}</button></div>`);
 }
+let minhasPesId = null;
 function vMinhas(){
-  const C = (S.campanhas||[]).filter(c=>c.status==="Ativa");
-  return head("Respondente","Minhas pesquisas","Pesquisas abertas para você. Suas respostas ficam salvas automaticamente.","")
-  + `<div class="grid g3">${C.map(c=>{ const f = formById(c.form), d = (S.rascCamp||{})[c.id]; return `<div class="card stack fade-up" style="gap:10px"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Nova"}</span><h3>${esc(c.nome)}</h3><p class="xs muted">${esc(cliNome(c.cliente))} · ${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p><a class="btn primary" href="#r-${c.id}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder"} ${ico("arrow")}</a></div>`; }).join("")||'<div class="empty">Nenhuma pesquisa aberta no momento.</div>'}</div>`;
+  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo");
+  if (!minhasPesId || !colabs.some(p => p.id === minhasPesId)) minhasPesId = colabs[0] ? colabs[0].id : "";
+  const pes = PES(minhasPesId) || null;
+  const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!pes || c.cliente===pes.cliente));
+  const cys = (S.ciclos||[]).filter(cy => cy.status!=="Encerrado" && (!pes || cy.cliente===pes.cliente));
+
+  const guiaFluxo = `<div class="banner info" style="margin-bottom:14px">
+    <span><b>Como funciona o fluxo completo:</b> <b>1)</b> Cadastre o Cliente → <b>2)</b> Crie o Contrato e selecione os Serviços → <b>3)</b> Cadastre os Profissionais → <b>4)</b> Crie e envie a Pesquisa, Avaliação de Desempenho ou DISC → <b>5)</b> O profissional responde aqui (ou pelo link público) → <b>6)</b> Você visualiza os resultados em <b>Resultados</b> ou <b>Avaliações</b>.</span>
+  </div>`;
+
+  const previewBar = can("editar") ? `<div class="card flat row between" style="padding:12px 14px;margin-bottom:14px;gap:10px;flex-wrap:wrap">
+    <div class="small"><b>Pré-visualização do respondente:</b> escolha um profissional para ver e responder exatamente o que ele recebe.</div>
+    ${colabs.length ? `<select id="minhasPesSel" style="width:auto;min-width:240px">${colabs.map(p=>`<option value="${esc(p.id)}" ${p.id===minhasPesId?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select>` : `<button class="btn sm primary" data-act="pes-novo">${ico("plus",14)} Cadastrar profissional</button>`}
+  </div>` : "";
+
+  const cards = [];
+  C.forEach(c => {
+    const f = formById(c.form), d = (S.rascCamp||{})[c.id];
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Pesquisa ativa"}</span><span class="xs muted">Pesquisa</span></div>
+      <h3>${esc(c.nome)}</h3>
+      <p class="xs muted">${esc(cliNome(c.cliente))} · ${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p>
+      <a class="btn primary" href="#r-${c.id}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder pesquisa"} ${ico("arrow")}</a>
+    </div>`);
+  });
+
+  cys.forEach(cy => {
+    const av = (pes && cy.av && cy.av[pes.id]) || {};
+    const doneAuto = !!av.auto, doneGest = !!av.gestor;
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${doneAuto&&doneGest?"p-ok":"p-acc"}">${doneAuto&&doneGest?"Concluída":"Avaliação de desempenho"}</span><span class="xs muted">${esc(cy.modelo||"180°")}</span></div>
+      <h3>${esc(cy.nome)}</h3>
+      <p class="xs muted">${esc(cliNome(cy.cliente))} · prazo ${fd(cy.prazo)} · Auto: <b>${doneAuto?"OK":"Pendente"}</b> · Gestor: <b>${doneGest?"OK":"Pendente"}</b></p>
+      <div class="row" style="margin-top:auto;gap:6px;flex-wrap:wrap">
+        <button class="btn sm primary" data-act="aval-registrar" data-id="${esc(cy.id)}" data-p="${esc(pes?pes.id:"")}" data-papel="auto">${doneAuto?"Editar Autoavaliação":"Responder Autoavaliação"}</button>
+        ${can("editar")?`<button class="btn sm" data-act="aval-registrar" data-id="${esc(cy.id)}" data-p="${esc(pes?pes.id:"")}" data-papel="gestor">${doneGest?"Editar Gestor":"Responder como Gestor"}</button>`:""}
+        ${doneGest?`<a class="btn sm ghost" href="#aval-${esc(cy.id)}-${esc(pes?pes.id:"")}">Ver resultado</a>`:""}
+      </div>
+    </div>`);
+  });
+
+  if (pes){
+    const jaDisc = (S.disc||[]).find(d => d.colab === pes.id);
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${jaDisc?"p-ok":"p-v"}">${jaDisc?"DISC concluído":"Teste comportamental"}</span><span class="xs muted">DISC · ~6 min</span></div>
+      <h3>Perfil Comportamental DISC</h3>
+      <p class="xs muted">${esc(pes.nome)} · 12 blocos de escolha forçada para autoconhecimento e comunicação.</p>
+      <div class="row" style="margin-top:auto;gap:6px">
+        <button class="btn sm primary" data-act="disc-start-pes" data-id="${esc(pes.id)}">${jaDisc?"Responder novamente":"Responder DISC"} ${ico("arrow",14)}</button>
+        ${jaDisc?`<a class="btn sm ghost" href="#disc">Ver perfil</a>`:""}
+      </div>
+    </div>`);
+  }
+
+  const emptyGuide = `<div class="card" style="padding:24px;text-align:center">
+    <h3>Nenhuma pesquisa ou avaliação aberta ainda</h3>
+    <p class="small muted" style="margin:6px auto 14px;max-width:560px">Siga o passo a passo para enviar uma pesquisa ou avaliação ao profissional e visualizar os resultados:</p>
+    <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+      ${!(S.clientes||[]).length ? `<button class="btn sm primary" data-act="cli-novo">1. Cadastrar Cliente</button>` : ""}
+      ${!(S.contratos||[]).length ? `<button class="btn sm primary" data-act="contrato-novo">2. Cadastrar Contrato e Serviços</button>` : ""}
+      ${!colabs.length ? `<button class="btn sm primary" data-act="pes-novo">3. Cadastrar Profissionais</button>` : ""}
+      <a class="btn sm primary" href="#assistente-diag">Criar e enviar Pesquisa</a>
+      <button class="btn sm" data-act="ciclo-novo">Criar Ciclo de Desempenho</button>
+      <a class="btn sm ghost" href="#resultados">Visualizar Resultados</a>
+    </div>
+  </div>`;
+
+  return head("Respondente","Minhas pesquisas", pes ? `Olá, ${esc(pes.nome)}! Aqui estão as pesquisas, avaliações de desempenho e testes abertos para responder.` : "Pesquisas e avaliações abertas para responder.","")
+  + guiaFluxo + previewBar
+  + (cards.length ? `<div class="grid g3">${cards.join("")}</div>` : emptyGuide);
 }
 
 /* ---------------- TEL-06 RESULTADOS ---------------- */
@@ -4112,7 +4793,7 @@ function vGovernanca(){
 /* ---------------- TEL-11 PERMISSÕES ---------------- */
 function vPermissoes(){
   const ed = can("acessos"), M = S.permissoes;
-  const telas = {Dono:"Todas",Consultor:"Todas",Analista:"Todas, exceto financeiro e administração",Gestor:"Painel de diagnósticos, resultados, relatórios, planos, PDI",Respondente:"Minhas pesquisas",["RH Cliente"]:"Portal do Cliente"};
+  const telas = {Dono:"Todas",Consultor:"Todas",Analista:"Todas, exceto financeiro e administração",Professor:"Treinamentos, turmas, trilhas e T&D",Gestor:"Painel de diagnósticos, resultados, relatórios, planos, PDI",Respondente:"Minhas pesquisas",["RH Cliente"]:"Portal do Cliente"};
   return head("Admin","Perfis e permissões","Matriz aplicada na navegação e em cada operação sensível (editar, publicar, exportar, gerenciar acessos). Mudanças são auditadas e recalculam o menu na hora.", ed?"":'<span class="pill p-mut">Somente o perfil com "Gerenciar acessos" altera a matriz</span>')
   + `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Perfil</th>${CAPS.map(c=>`<th style="text-align:center">${c[1]}</th>`).join("")}<th>Telas</th></tr></thead><tbody>
    ${PERFIS_UI.map(p=>`<tr><td><b>${esc(p)}</b>${S.perfil===p?' <span class="pill p-acc">atual</span>':""}</td>${CAPS.map(([k])=>`<td style="text-align:center"><label class="sw"><input type="checkbox" data-perm="${esc(p)}" data-cap="${k}" ${M[p]&&M[p][k]?"checked":""} ${ed&&!(p==="Dono"&&k==="acessos")?"":"disabled"}><span></span></label></td>`).join("")}<td class="xs muted">${telas[p]}</td></tr>`).join("")}</tbody></table></div>
@@ -5961,7 +6642,7 @@ sbOnLogin = async function(session){
 const FORMS_DEMO = ["f_clima26","f_nr0126","f_36026","f_td26"];
 const CHAVES_DADOS = ["clientes","contatos","setores","colaboradores","servicos","oportunidades","propostas","contratos","projetos","horas","agenda","ciclos","disc","cargos","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","npsConsultor"];
 const CHAVES_STUDIO = ["campanhas","controles","planos","histProg","notifs","simEvid","auditoria"];
-const PERFIL_LABEL = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+const PERFIL_LABEL = {dono:"Dono",consultor:"Consultor",analista:"Analista",professor:"Professor",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 
 function limparDemo(s){
   CHAVES_DADOS.forEach(k => s[k] = []);
@@ -6009,12 +6690,28 @@ Object.assign(HANDLERS, {
   "reset-demo": () => EXIGE_LOGIN ? toast("No ambiente conectado não há dados de demonstração.") : HANDLERS_RESET(),
   "user-novo": () => {
     if (!(EXIGE_LOGIN && SB.ok)) return HANDLERS_LOCAL_USER();
-    openForm("Convidar usuário", [{k:"email",l:"E-mail",t:"email",req:1},{k:"perfil",l:"Perfil",t:"select",o:Object.values(PERFIL_LABEL),req:1}], {perfil:"Consultor"}, async v => {
+    openForm("Convidar usuário", [
+      {k:"nome",l:"Nome",req:1,help:"Nome completo do usuário."},
+      {k:"email",l:"E-mail",t:"email",req:1,help:"E-mail usado para criar a conta e entrar na plataforma."},
+      {k:"perfil",l:"Perfil",t:"select",o:Object.values(PERFIL_LABEL),req:1,help:"Defina como Professor para que o usuário apareça como instrutor em Novo treinamento."}
+    ], {perfil:"Consultor"}, async v => {
       const k = Object.keys(PERFIL_LABEL).find(x => PERFIL_LABEL[x]===v.perfil) || "consultor";
       const {error} = await SB.client.rpc("tenant_invite", {p_email:v.email, p_perfil:k});
-      if (error){ toast(error.message); return; }
-      await carregarEquipe(); save(); render(true);
-      toast("Convite registrado. A pessoa cria a conta em " + location.host + " com o e-mail " + v.email + ".");
+      if (error){
+        // Fallback se o enum/check do banco ainda não aceitar 'professor'
+        if (k === "professor"){
+          S.usuarios.push({id:uid("u"), nome:v.nome, email:v.email, perfil:"Professor", clientes:"Todos", mfa:false, ultimo:"", convite:true});
+          save(); render(true);
+          toast("Usuário Professor cadastrado localmente (" + v.nome + ").");
+          return;
+        }
+        toast(error.message); return;
+      }
+      await carregarEquipe();
+      const inv = S.usuarios.find(u => u.email === v.email);
+      if (inv && v.nome) inv.nome = v.nome;
+      save(); render(true);
+      toast("Convite registrado para " + v.nome + " (" + v.email + ").");
     });
   },
 });
@@ -7453,11 +8150,14 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     const reps = (typeof DB !== "undefined" && DB.reports && DB.reports.length) || (S.relatoriosSalvos || []).length;
     const hasRespCamp = (S.campanhas || []).some(c => (c.respostas || []).length > 0);
     const hasRespPub = links.some(l => (l.n || l.total || 0) > 0) || (S.formularios || []).some(f => f.link && (f.link.n || 0) > 0);
+    const hasRespAval = (S.ciclos || []).some(cy => Object.values(cy.av || {}).some(a => a && (a.gestor || a.auto)));
+    const hasEnvio = (S.formularios || []).some(f => isPub(f) || f.link) || links.length > 0 || (S.ciclos || []).length > 0 || (S.campanhas || []).length > 0;
     return {
       cli: !!m.has_client || (S.clientes || []).length > 0,
-      inst: !!m.has_instrument || (S.formularios || []).length > 0,
-      pub: !!m.has_published || (S.formularios || []).some(f => isPub(f) || f.link) || links.length > 0,
-      resp: !!m.has_response || hasRespCamp || hasRespPub,
+      ct: (S.contratos || []).some(c => (c.servicos || []).length > 0) || (S.contratos || []).length > 0,
+      pes: (S.colaboradores || []).length > 0,
+      env: !!m.has_published || hasEnvio,
+      resp: !!m.has_response || hasRespCamp || hasRespPub || hasRespAval || (S.disc || []).length > 0,
       rep: !!m.has_report || reps > 0
     };
   }
@@ -7467,11 +8167,12 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     const ob = (typeof DB !== "undefined" && DB.onboarding) || {};
     const ms = nxMilestones();
     const steps = [
-      {k:"cli", n:1, t:"Cadastrar 1º cliente", d:"Base para diagnósticos, projetos e relatórios.", ok:ms.cli, act:"cli-novo", r:"clientes", cta:"Novo cliente"},
-      {k:"inst", n:2, t:"Criar 1º diagnóstico", d:"Use um modelo pronto ou monte suas perguntas.", ok:ms.inst, r:"assistente-diag", cta:"Abrir assistente"},
-      {k:"pub", n:3, t:"Publicar e gerar link/QR", d:"Congele a versão e compartilhe por link ou WhatsApp.", ok:ms.pub, r:"assistente-diag", cta:"Publicar agora"},
-      {k:"resp", n:4, t:"Coletar respostas", d:"Acompanhe a adesão em tempo real com k-anonimato.", ok:ms.resp, r:"resultados", cta:"Ver resultados"},
-      {k:"rep", n:5, t:"Gerar relatório executivo", d:"Personalize, salve no histórico do banco e exporte PDF.", ok:ms.rep, r:"relatorios", cta:"Criar relatório"}
+      {k:"cli", n:1, t:"1. Cadastrar Cliente", d:"Cadastre a empresa cliente para iniciar o atendimento.", ok:ms.cli, act:"cli-novo", r:"clientes", cta:"Novo cliente"},
+      {k:"ct", n:2, t:"2. Contrato e Serviços", d:"Crie o contrato e selecione os serviços contratados.", ok:ms.ct, act:"contrato-novo", r:"contratos", cta:"Novo contrato"},
+      {k:"pes", n:3, t:"3. Cadastrar Profissionais", d:"Cadastre os colaboradores do cliente (com acesso/convite).", ok:ms.pes, act:"pes-novo", r:"clientes", cta:"Novo colaborador"},
+      {k:"env", n:4, t:"4. Enviar Pesquisa / Avaliação", d:"Crie um ciclo de desempenho, DISC ou pesquisa com link.", ok:ms.env, r:"assistente-diag", cta:"Criar e enviar"},
+      {k:"resp", n:5, t:"5. Profissional Responde", d:"O profissional responde em Minhas pesquisas ou pelo link.", ok:ms.resp, r:"minhas", cta:"Abrir Minhas pesquisas"},
+      {k:"rep", n:6, t:"6. Visualizar Resultados", d:"Acompanhe gráficos, notas, gaps e gere relatórios PDF.", ok:ms.rep, r:"resultados", cta:"Ver resultados"}
     ];
     const done = steps.filter(s => s.ok).length;
     if (ob.dismissed){
@@ -8538,13 +9239,17 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const cy = S.ciclos.find(x => x.id === el.dataset.id); if (!cy) return;
       const colabs = S.colaboradores.filter(p => p.cliente === cy.cliente);
       if (!colabs.length){ toast("Cadastre colaboradores neste cliente primeiro"); return; }
-      openForm("Registrar avaliação · " + cy.nome, [
+      const defColab = el.dataset.p && colabs.some(p=>p.id===el.dataset.p) ? el.dataset.p : colabs[0].id;
+      const defPapel = el.dataset.papel === "auto" ? "auto" : "gestor";
+      const curAv = (cy.av && cy.av[defColab] && cy.av[defColab][defPapel]) || {};
+      const initVals = Object.assign({colab:defColab, papel:defPapel, potencial:String((cy.av&&cy.av[defColab]&&cy.av[defColab].potencial)||2)}, Object.fromEntries(SINAPSE.map(d => [d.id, curAv[d.id] || 4])));
+      openForm("Responder avaliação · " + cy.nome, [
         {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1},
-        {k:"papel", l:"Perspectiva", t:"select", o:[["gestor","Avaliação do Gestor"],["auto","Autoavaliação"]], blank:false},
-        ...SINAPSE.map(d => ({k:d.id, l:d.nome + " (1 a 5)", t:"number", req:1})),
+        {k:"papel", l:"Perspectiva", t:"select", o:[["auto","Autoavaliação"],["gestor","Avaliação do Gestor"]], blank:false},
+        ...SINAPSE.map(d => ({k:d.id, l:d.nome + " (1 a 5)", t:"number", req:1, help:d.comp.slice(0,2).join(" · ")})),
         {k:"potencial", l:"Potencial (1=Baixo, 2=Médio, 3=Alto)", t:"select", o:[["1","1 · Baixo"],["2","2 · Médio"],["3","3 · Alto"]], blank:false},
         {k:"comentario", l:"Comentário / feedback", t:"textarea", full:1}
-      ], Object.assign({colab:colabs[0].id, papel:"gestor", potencial:"2"}, Object.fromEntries(SINAPSE.map(d => [d.id, 4]))), v => {
+      ], initVals, v => {
         if (!cy.participantes.includes(v.colab)) cy.participantes.push(v.colab);
         cy.av[v.colab] = cy.av[v.colab] || {liberado:false, comentarios:[]};
         const notas = {};
@@ -8554,7 +9259,14 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         if (v.comentario) (cy.av[v.colab].comentarios = cy.av[v.colab].comentarios || []).push(v.comentario);
         if (typeof DB !== "undefined" && DB.upsertEvaluation) DB.upsertEvaluation(cy, v.colab, v.papel, notas, v.comentario);
         logA("Registrou avaliação de desempenho", pesNome(v.colab) + " (" + v.papel + ")");
-      }, {wide:true});
+        toast("Avaliação registrada! Visualize os resultados em Avaliações.");
+      }, {wide:true, ok:"Enviar respostas", intro:"<b>Como responder:</b> Atribua notas de <b>1 (Muito abaixo)</b> a <b>5 (Referência)</b> em cada dimensão SINAPSE e clique em <b>Enviar respostas</b>. Depois, acompanhe o resultado consolidado na tela de Avaliações."});
+    },
+    "disc-start-pes": el => {
+      const pid = el.dataset.id;
+      if (!pid){ toast("Selecione um colaborador primeiro"); return; }
+      DRUN = {colab:pid, i:0, ans:[]};
+      go("disc");
     },
     "comp-nova": () => {
       openForm("Nova competência", [
@@ -8570,19 +9282,43 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       });
     },
     "sal-novo": () => {
-      const colabs = fc(S.colaboradores), cgs = fc(S.cargos);
+      const colabs = fc(S.colaboradores), cgs = fcCargos(S.cargos);
       if (!colabs.length || !cgs.length){ toast("Cadastre ao menos um colaborador e um cargo primeiro"); return; }
       openForm("Registrar salário", [
-        {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1},
-        {k:"cargo", l:"Cargo", t:"select", o:cgs.map(g=>[g.id, g.nome]), req:1},
-        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1},
-        {k:"vigencia", l:"Vigência", t:"date", req:1}
+        {k:"colab", l:"Colaborador", t:"select", o:colabs.map(p=>[p.id, p.nome]), req:1, help:"Colaborador vinculado ao registro salarial."},
+        {k:"cargo", l:"Cargo", t:"select", o:cgs.map(g=>[g.id, g.nome + ((!g.cliente||g.global)?" (Global)":"")]), req:1, help:"Cargo cuja faixa mínima, ponto médio e máxima serão usados no cálculo de compa-ratio."},
+        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1, help:"Remuneração mensal bruta atual."},
+        {k:"vigencia", l:"Vigência", t:"date", req:1, help:"Data de início da vigência deste salário."}
       ], {colab:colabs[0].id, cargo:cgs[0].id, vigencia:iso(HOJE)}, v => {
         const s = {id:uid("sal"), colab:v.colab, cargo:v.cargo, salario:+v.salario, vigencia:v.vigencia};
         S.salarios.push(s);
         if (typeof DB !== "undefined" && DB.upsertSalary) DB.upsertSalary(s);
         logA("Registrou salário", pesNome(v.colab));
-      });
+      }, {intro:"<b>Orientação:</b> Vincule o colaborador a um cargo cadastrado e informe o salário mensal para calcular automaticamente a posição na faixa e o compa-ratio."});
+    },
+    "sal-edit": el => {
+      const s = S.salarios.find(x => x.id === el.dataset.id); if (!s) return;
+      const colabs = fc(S.colaboradores), cgs = fcCargos(S.cargos);
+      const colabOpts = colabs.some(p=>p.id===s.colab) ? colabs : [PES(s.colab), ...colabs].filter(Boolean);
+      const cargoOpts = cgs.some(g=>g.id===s.cargo) ? cgs : [S.cargos.find(g=>g.id===s.cargo), ...cgs].filter(Boolean);
+      openForm("Editar salário", [
+        {k:"colab", l:"Colaborador", t:"select", o:colabOpts.map(p=>[p.id, p.nome]), req:1, help:"Colaborador vinculado ao registro salarial."},
+        {k:"cargo", l:"Cargo", t:"select", o:cargoOpts.map(g=>[g.id, g.nome + ((!g.cliente||g.global)?" (Global)":"")]), req:1, help:"Cargo de referência para faixa salarial e compa-ratio."},
+        {k:"salario", l:"Salário mensal (R$)", t:"number", req:1, help:"Remuneração mensal bruta atual."},
+        {k:"vigencia", l:"Vigência", t:"date", req:1, help:"Data de início da vigência deste salário."}
+      ], s, v => {
+        Object.assign(s, {colab:v.colab, cargo:v.cargo, salario:+v.salario, vigencia:v.vigencia});
+        if (typeof DB !== "undefined" && DB.upsertSalary) DB.upsertSalary(s);
+        logA("Editou salário", pesNome(s.colab));
+      }, {del:"sal-del", intro:"<b>Orientação:</b> Atualize o cargo, valor do salário ou data de vigência. O compa-ratio e o impacto para enquadramento serão recalculados automaticamente."});
+    },
+    "sal-del": el => {
+      const s = S.salarios.find(x => x.id === el.dataset.id); if (!s) return;
+      if (!confirm(`Remover o registro de salário de "${pesNome(s.colab)}"?`)) return;
+      S.salarios = S.salarios.filter(x => x.id !== s.id);
+      if (typeof DB !== "undefined" && DB.delRow) DB.delRow("salaries", s.dbId || s.id);
+      logA("Removeu salário", pesNome(s.colab));
+      closeModal(); save(); render(true); toast("Registro de salário removido");
     },
     "ment-nova": () => {
       openForm("Nova mentoria", [
@@ -8624,6 +9360,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       save(); render(true);
       return;
     }
+    if (t.id === "minhasPesSel"){ minhasPesId = t.value; render(true); return; }
     if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); }
   });
 

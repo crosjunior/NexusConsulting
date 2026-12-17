@@ -137,10 +137,78 @@ function vRunner(){
    <div class="card fade-up" style="padding:26px"><h2 style="margin-bottom:18px">${esc(q.t)}${q.obrig?"":' <span class="xs muted">(opcional)</span>'}</h2>${qInput(q, X.resp[q.id] ?? X.mem[q.id], "run", X.tmp[q.id])}</div>
    <div class="row between" style="margin-top:14px"><button class="btn" data-act="run-back" ${pos<=1?"disabled":""}>${ico("back")} Anterior</button><button class="btn primary" data-act="run-next">Próxima ${ico("arrow")}</button></div>`);
 }
+let minhasPesId = null;
 function vMinhas(){
-  const C = (S.campanhas||[]).filter(c=>c.status==="Ativa");
-  return head("Respondente","Minhas pesquisas","Pesquisas abertas para você. Suas respostas ficam salvas automaticamente.","")
-  + `<div class="grid g3">${C.map(c=>{ const f = formById(c.form), d = (S.rascCamp||{})[c.id]; return `<div class="card stack fade-up" style="gap:10px"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Nova"}</span><h3>${esc(c.nome)}</h3><p class="xs muted">${esc(cliNome(c.cliente))} · ${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p><a class="btn primary" href="#r-${c.id}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder"} ${ico("arrow")}</a></div>`; }).join("")||'<div class="empty">Nenhuma pesquisa aberta no momento.</div>'}</div>`;
+  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo");
+  if (!minhasPesId || !colabs.some(p => p.id === minhasPesId)) minhasPesId = colabs[0] ? colabs[0].id : "";
+  const pes = PES(minhasPesId) || null;
+  const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!pes || c.cliente===pes.cliente));
+  const cys = (S.ciclos||[]).filter(cy => cy.status!=="Encerrado" && (!pes || cy.cliente===pes.cliente));
+
+  const guiaFluxo = `<div class="banner info" style="margin-bottom:14px">
+    <span><b>Como funciona o fluxo completo:</b> <b>1)</b> Cadastre o Cliente → <b>2)</b> Crie o Contrato e selecione os Serviços → <b>3)</b> Cadastre os Profissionais → <b>4)</b> Crie e envie a Pesquisa, Avaliação de Desempenho ou DISC → <b>5)</b> O profissional responde aqui (ou pelo link público) → <b>6)</b> Você visualiza os resultados em <b>Resultados</b> ou <b>Avaliações</b>.</span>
+  </div>`;
+
+  const previewBar = can("editar") ? `<div class="card flat row between" style="padding:12px 14px;margin-bottom:14px;gap:10px;flex-wrap:wrap">
+    <div class="small"><b>Pré-visualização do respondente:</b> escolha um profissional para ver e responder exatamente o que ele recebe.</div>
+    ${colabs.length ? `<select id="minhasPesSel" style="width:auto;min-width:240px">${colabs.map(p=>`<option value="${esc(p.id)}" ${p.id===minhasPesId?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select>` : `<button class="btn sm primary" data-act="pes-novo">${ico("plus",14)} Cadastrar profissional</button>`}
+  </div>` : "";
+
+  const cards = [];
+  C.forEach(c => {
+    const f = formById(c.form), d = (S.rascCamp||{})[c.id];
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Pesquisa ativa"}</span><span class="xs muted">Pesquisa</span></div>
+      <h3>${esc(c.nome)}</h3>
+      <p class="xs muted">${esc(cliNome(c.cliente))} · ${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p>
+      <a class="btn primary" href="#r-${c.id}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder pesquisa"} ${ico("arrow")}</a>
+    </div>`);
+  });
+
+  cys.forEach(cy => {
+    const av = (pes && cy.av && cy.av[pes.id]) || {};
+    const doneAuto = !!av.auto, doneGest = !!av.gestor;
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${doneAuto&&doneGest?"p-ok":"p-acc"}">${doneAuto&&doneGest?"Concluída":"Avaliação de desempenho"}</span><span class="xs muted">${esc(cy.modelo||"180°")}</span></div>
+      <h3>${esc(cy.nome)}</h3>
+      <p class="xs muted">${esc(cliNome(cy.cliente))} · prazo ${fd(cy.prazo)} · Auto: <b>${doneAuto?"OK":"Pendente"}</b> · Gestor: <b>${doneGest?"OK":"Pendente"}</b></p>
+      <div class="row" style="margin-top:auto;gap:6px;flex-wrap:wrap">
+        <button class="btn sm primary" data-act="aval-registrar" data-id="${esc(cy.id)}" data-p="${esc(pes?pes.id:"")}" data-papel="auto">${doneAuto?"Editar Autoavaliação":"Responder Autoavaliação"}</button>
+        ${can("editar")?`<button class="btn sm" data-act="aval-registrar" data-id="${esc(cy.id)}" data-p="${esc(pes?pes.id:"")}" data-papel="gestor">${doneGest?"Editar Gestor":"Responder como Gestor"}</button>`:""}
+        ${doneGest?`<a class="btn sm ghost" href="#aval-${esc(cy.id)}-${esc(pes?pes.id:"")}">Ver resultado</a>`:""}
+      </div>
+    </div>`);
+  });
+
+  if (pes){
+    const jaDisc = (S.disc||[]).find(d => d.colab === pes.id);
+    cards.push(`<div class="card stack fade-up" style="gap:10px">
+      <div class="row between"><span class="pill ${jaDisc?"p-ok":"p-v"}">${jaDisc?"DISC concluído":"Teste comportamental"}</span><span class="xs muted">DISC · ~6 min</span></div>
+      <h3>Perfil Comportamental DISC</h3>
+      <p class="xs muted">${esc(pes.nome)} · 12 blocos de escolha forçada para autoconhecimento e comunicação.</p>
+      <div class="row" style="margin-top:auto;gap:6px">
+        <button class="btn sm primary" data-act="disc-start-pes" data-id="${esc(pes.id)}">${jaDisc?"Responder novamente":"Responder DISC"} ${ico("arrow",14)}</button>
+        ${jaDisc?`<a class="btn sm ghost" href="#disc">Ver perfil</a>`:""}
+      </div>
+    </div>`);
+  }
+
+  const emptyGuide = `<div class="card" style="padding:24px;text-align:center">
+    <h3>Nenhuma pesquisa ou avaliação aberta ainda</h3>
+    <p class="small muted" style="margin:6px auto 14px;max-width:560px">Siga o passo a passo para enviar uma pesquisa ou avaliação ao profissional e visualizar os resultados:</p>
+    <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+      ${!(S.clientes||[]).length ? `<button class="btn sm primary" data-act="cli-novo">1. Cadastrar Cliente</button>` : ""}
+      ${!(S.contratos||[]).length ? `<button class="btn sm primary" data-act="contrato-novo">2. Cadastrar Contrato e Serviços</button>` : ""}
+      ${!colabs.length ? `<button class="btn sm primary" data-act="pes-novo">3. Cadastrar Profissionais</button>` : ""}
+      <a class="btn sm primary" href="#assistente-diag">Criar e enviar Pesquisa</a>
+      <button class="btn sm" data-act="ciclo-novo">Criar Ciclo de Desempenho</button>
+      <a class="btn sm ghost" href="#resultados">Visualizar Resultados</a>
+    </div>
+  </div>`;
+
+  return head("Respondente","Minhas pesquisas", pes ? `Olá, ${esc(pes.nome)}! Aqui estão as pesquisas, avaliações de desempenho e testes abertos para responder.` : "Pesquisas e avaliações abertas para responder.","")
+  + guiaFluxo + previewBar
+  + (cards.length ? `<div class="grid g3">${cards.join("")}</div>` : emptyGuide);
 }
 
 /* ---------------- TEL-06 RESULTADOS ---------------- */

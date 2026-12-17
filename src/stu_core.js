@@ -2,17 +2,18 @@
 /* =====================================================================
    ESTÚDIO DE DIAGNÓSTICOS + CONFORMIDADE (Diagnostica RH) — NÚCLEO
    ===================================================================== */
-const PERFIS_UI = ["Dono","Consultor","Analista","Gestor","Respondente","RH Cliente"];
+const PERFIS_UI = ["Dono","Consultor","Analista","Professor","Gestor","Respondente","RH Cliente"];
 const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["ver_resultados","Visualizar resultados"],["ver_relatorios","Visualizar relatórios"],["acessos","Gerenciar acessos"]];
 const PERM_PADRAO = {
   Dono:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:1},
   Consultor:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
   Analista:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
+  Professor:{editar:0,publicar:0,exportar:0,ver_resultados:1,ver_relatorios:0,acessos:0},
   Gestor:{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0},
   Respondente:{editar:0,publicar:0,exportar:0,ver_resultados:0,ver_relatorios:0,acessos:0},
   "RH Cliente":{editar:0,publicar:0,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:0}
 };
-const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+const PERFIL_DB_MAP = {dono:"Dono",consultor:"Consultor",analista:"Analista",professor:"Professor",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
 function podeSimularPerfil(){
   if (typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN) return true;
   if (typeof SB === "undefined" || !SB.ok || !SB.ctx) return false;
