@@ -578,3 +578,326 @@ document.addEventListener("drop", e => {
   dragId = null;
 });
 
+/* =====================================================================
+   PERFIL COMPLETO DA CONSULTORIA (#perfil-consultoria)
+   ===================================================================== */
+let PC_TAB = "dados";
+function pcBrandFileRead(file, maxW, maxH, cb){
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width, h = img.height;
+      const ratio = Math.min(maxW / w, maxH / h, 1);
+      w = Math.round(w * ratio); h = Math.round(h * ratio);
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const ctx = cv.getContext("2d"); ctx.drawImage(img, 0, 0, w, h);
+      cb(cv.toDataURL("image/jpeg", 0.86));
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+function vPerfilConsultoria(){
+  const t = S.tenant || (S.tenant = {nome:"Minha Consultoria", consultor:""});
+  const brand = t.marca || {};
+  const end = t.endereco || {};
+  const contatos = Array.isArray(t.contatos) ? t.contatos : [];
+  const cor1 = safeHex(brand.corPrimaria || "#465fff");
+  const cor2 = safeHex(brand.corSecundaria || "#1d2785");
+  const consultores = (S.usuarios || []).filter(u => (u.perfil||"").toLowerCase() === "consultor");
+  const equipeToda = (S.usuarios || []);
+  const REGIMES = ["Simples Nacional","Lucro Presumido","Lucro Real","MEI","Isento / Outro"];
+  const FONTES = ["Outfit","Inter","Plus Jakarta Sans","DM Sans","Poppins","Roboto","Montserrat","Merriweather"];
+  const ESTILOS = ["Corporativo moderno","Minimalista","Humanizado e acolhedor","Executivo premium","Criativo e dinâmico","Técnico e analítico"];
+  const TONS = ["Consultivo e próximo","Executivo e objetivo","Inspirador e humano","Técnico e baseado em dados","Didático e acessível"];
+  const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+  const bannerBg = brand.bannerUrl
+    ? `background:linear-gradient(180deg,rgba(16,24,40,.15),rgba(16,24,40,.65)),url('${esc(brand.bannerUrl)}') center/cover no-repeat`
+    : `background:linear-gradient(135deg,${cor1} 0%,${cor2} 100%)`;
+
+  const logoHtml = (t.logoUrl || brand.logoUrl)
+    ? `<img src="${esc(t.logoUrl || brand.logoUrl)}" alt="Logo" style="width:76px;height:76px;border-radius:16px;object-fit:cover;border:3px solid #fff;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.18)">`
+    : `<div style="width:76px;height:76px;border-radius:16px;border:3px solid #fff;background:${cor1};color:#fff;display:grid;place-items:center;font-weight:800;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.18)">${esc(iniciais(t.nome||"NC"))}</div>`;
+
+  let tabBody = "";
+  if (PC_TAB === "dados"){
+    tabBody = `<form id="pcFormDados" class="stack">
+      <div class="card"><div class="card-h"><h3>Dados cadastrais e fiscais</h3><span class="xs muted">Informações exibidas em propostas, contratos e relatórios</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_nome">Nome da consultoria *</label><input id="pc_nome" required value="${esc(t.nome||"")}"></div>
+          <div class="field"><label for="pc_razao">Razão social</label><input id="pc_razao" value="${esc(t.razao||"")}" placeholder="Razão social completa"></div>
+          <div class="field"><label for="pc_cnpj">CNPJ</label>
+            <div class="row nowrap" style="gap:8px"><input id="pc_cnpj" value="${esc(t.cnpj||"")}" placeholder="00.000.000/0000-00" style="flex:1"><button type="button" class="btn sm" data-act="pc-busca-cnpj">${ico("search",14)} Buscar</button></div>
+            <div id="pc_cnpjMsg" class="xs muted" style="margin-top:4px"></div>
+          </div>
+          <div class="field"><label for="pc_consultor">Consultor principal / Responsável *</label><input id="pc_consultor" required value="${esc(t.consultor||"")}"></div>
+          <div class="field"><label for="pc_email">E-mail corporativo</label><input id="pc_email" type="email" value="${esc(t.email||"")}" placeholder="contato@consultoria.com.br"></div>
+          <div class="field"><label for="pc_tel">Telefone / WhatsApp</label><input id="pc_tel" value="${esc(t.telefone||"")}" placeholder="(11) 99999-9999"></div>
+          <div class="field"><label for="pc_site">Site</label><input id="pc_site" value="${esc(t.site||"")}" placeholder="https://www.suaconsultoria.com.br"></div>
+          <div class="field"><label for="pc_redes">Redes sociais (LinkedIn / Instagram)</label><input id="pc_redes" value="${esc(t.redes||"")}" placeholder="@suaconsultoria · linkedin.com/company/..."></div>
+          <div class="field"><label for="pc_seg">Segmento de atuação</label><input id="pc_seg" value="${esc(t.segmento||"")}" placeholder="Ex.: Consultoria de RH, DHO, Gestão de Pessoas"></div>
+          <div class="field"><label for="pc_regime">Regime tributário</label><select id="pc_regime"><option value="">Selecione</option>${REGIMES.map(r=>`<option ${t.regime===r?"selected":""}>${esc(r)}</option>`).join("")}</select></div>
+          <div class="field full"><label for="pc_cnae">CNAE principal</label><input id="pc_cnae" value="${esc(t.cnae||"")}" placeholder="Ex.: 7020-4/00 - Atividades de consultoria em gestão empresarial"></div>
+          <div class="field full"><label for="pc_desc">Descrição da consultoria (missão, propósito e diferenciais)</label><textarea id="pc_desc" rows="4" placeholder="Descreva a proposta de valor, especialidades e metodologia da consultoria...">${esc(t.descricao||"")}</textarea></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-h"><h3>Endereço completo</h3><span class="xs muted">Busca automática pelo CEP</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_cep">CEP</label>
+            <div class="row nowrap" style="gap:8px"><input id="pc_cep" value="${esc(end.cep||"")}" placeholder="00000-000" style="flex:1"><button type="button" class="btn sm" data-act="pc-busca-cep">${ico("search",14)} Buscar CEP</button></div>
+            <div id="pc_cepMsg" class="xs muted" style="margin-top:4px"></div>
+          </div>
+          <div class="field"><label for="pc_log">Logradouro</label><input id="pc_log" value="${esc(end.logradouro||"")}" placeholder="Rua, Avenida..."></div>
+          <div class="field"><label for="pc_num">Número</label><input id="pc_num" value="${esc(end.numero||"")}" placeholder="Nº"></div>
+          <div class="field"><label for="pc_comp">Complemento</label><input id="pc_comp" value="${esc(end.complemento||"")}" placeholder="Sala, conjunto, andar..."></div>
+          <div class="field"><label for="pc_bai">Bairro</label><input id="pc_bai" value="${esc(end.bairro||"")}"></div>
+          <div class="field"><label for="pc_cid">Cidade</label><input id="pc_cid" value="${esc(end.cidade||"")}"></div>
+          <div class="field"><label for="pc_uf">UF</label><select id="pc_uf"><option value="">UF</option>${UFS.map(u=>`<option ${end.uf===u?"selected":""}>${u}</option>`).join("")}</select></div>
+        </div>
+      </div>
+      <div class="row between"><span class="xs muted">Todas as alterações são salvas no perfil da empresa ativa (${esc(t.nome||"")}).</span><button class="btn primary" type="submit">${ico("check",15)} Salvar dados da consultoria</button></div>
+    </form>`;
+  } else if (PC_TAB === "marca"){
+    tabBody = `<form id="pcFormMarca" class="stack">
+      <div class="card"><div class="card-h"><h3>Identidade visual e posicionamento da marca</h3><span class="xs muted">Usado em relatórios, portais e comunicações</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_logoUrl">Logo da consultoria (URL ou upload)</label>
+            <input id="pc_logoUrl" value="${esc(t.logoUrl||brand.logoUrl||"")}" placeholder="https://... ou envie uma imagem abaixo">
+            <div class="row" style="gap:8px;margin-top:8px"><label class="btn sm" style="cursor:pointer">${ico("up",14)} Enviar logo<input id="pc_logoFile" type="file" accept="image/*" style="display:none"></label>${(t.logoUrl||brand.logoUrl)?`<button type="button" class="btn sm ghost" data-act="pc-rm-logo">Remover logo</button>`:""}</div>
+          </div>
+          <div class="field"><label for="pc_bannerUrl">Banner da consultoria (URL ou upload)</label>
+            <input id="pc_bannerUrl" value="${esc(brand.bannerUrl||"")}" placeholder="https://... ou envie uma imagem abaixo">
+            <div class="row" style="gap:8px;margin-top:8px"><label class="btn sm" style="cursor:pointer">${ico("up",14)} Enviar banner<input id="pc_bannerFile" type="file" accept="image/*" style="display:none"></label>${brand.bannerUrl?`<button type="button" class="btn sm ghost" data-act="pc-rm-banner">Remover banner</button>`:""}</div>
+          </div>
+          <div class="field"><label for="pc_cor1">Cor primária da marca</label><div class="row nowrap" style="gap:8px"><input id="pc_cor1" type="color" value="${cor1}" style="width:52px;height:40px;padding:2px"><input id="pc_cor1Txt" value="${cor1}" style="flex:1"></div></div>
+          <div class="field"><label for="pc_cor2">Cor secundária da marca</label><div class="row nowrap" style="gap:8px"><input id="pc_cor2" type="color" value="${cor2}" style="width:52px;height:40px;padding:2px"><input id="pc_cor2Txt" value="${cor2}" style="flex:1"></div></div>
+          <div class="field"><label for="pc_fonte">Tipografia / Fonte principal</label><select id="pc_fonte"><option value="">Padrão da plataforma</option>${FONTES.map(f=>`<option ${brand.fonte===f?"selected":""}>${esc(f)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_estilo">Estilo visual</label><select id="pc_estilo"><option value="">Selecione</option>${ESTILOS.map(e=>`<option ${brand.estilo===e?"selected":""}>${esc(e)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_tom">Tom de voz</label><select id="pc_tom"><option value="">Selecione</option>${TONS.map(v=>`<option ${brand.tomVoz===v?"selected":""}>${esc(v)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_slogan">Slogan / Tagline</label><input id="pc_slogan" value="${esc(brand.slogan||"")}" placeholder="Ex.: Transformando pessoas em resultados"></div>
+        </div>
+      </div>
+      <div class="row between"><span class="xs muted">A identidade da marca orienta também o Copiloto IA e os cabeçalhos de relatórios.</span><button class="btn primary" type="submit">${ico("check",15)} Salvar identidade da marca</button></div>
+    </form>`;
+  } else if (PC_TAB === "contatos"){
+    tabBody = `<div class="card"><div class="card-h"><h3>Contatos da consultoria</h3><button class="btn sm primary" data-act="pc-add-contato">${ico("plus",14)} Novo contato</button></div>
+      <p class="small muted" style="margin-bottom:14px">Cadastre os principais canais e responsáveis da consultoria (comercial, financeiro, atendimento, diretoria).</p>
+      ${tbl(["Nome","Cargo / Área","E-mail","Telefone / WhatsApp",""], contatos.map((c,idx)=>`<tr>
+        <td class="b">${esc(c.nome||"—")}</td>
+        <td class="small">${esc(c.cargo||"—")}</td>
+        <td class="small">${esc(c.email||"—")}</td>
+        <td class="small">${esc(c.tel||"—")}</td>
+        <td class="r"><button class="btn sm ghost" data-act="pc-rm-contato" data-i="${idx}" aria-label="Remover">${ico("trash",14)}</button></td>
+      </tr>`), {empty:"Nenhum contato cadastrado ainda. Clique em + Novo contato para adicionar."})}
+    </div>`;
+  } else {
+    tabBody = `<div class="card"><div class="card-h"><h3>Consultores da empresa (${consultores.length})</h3>
+      <div class="row" style="gap:8px"><button class="btn sm primary" data-act="user-novo">${ico("plus",14)} Convidar consultor</button><a class="btn sm" href="#admin">${ico("users",14)} Gerenciar equipe</a></div></div>
+      <p class="small muted" style="margin-bottom:14px">Usuários vinculados a esta consultoria com perfil <b>Consultor</b>. Para adicionar ou alterar perfis, utilize o botão acima ou a aba Administração.</p>
+      ${tbl(["Consultor","E-mail","Clientes","Status","Último acesso"], consultores.map(u=>`<tr>
+        <td class="b">${esc(u.nome||"—")}</td>
+        <td class="small">${esc(u.email||"—")}</td>
+        <td class="small">${esc(u.clientes||"Todos")}</td>
+        <td>${u.convite?'<span class="pill p-warn">Convite pendente</span>':u.ativo!==false?'<span class="pill p-ok">Ativo</span>':'<span class="pill p-mut">Inativo</span>'}</td>
+        <td class="small">${esc(u.ultimo||"—")}</td>
+      </tr>`), {empty:"Nenhum usuário com perfil Consultor cadastrado nesta empresa."})}
+      ${equipeToda.length > consultores.length ? `<div class="xs muted" style="margin-top:12px">Total na equipe desta consultoria: <b>${equipeToda.length}</b> usuário(s) (incluindo Dono, Analista, Professor, etc.).</div>` : ""}
+    </div>`;
+  }
+
+  return head("Consultoria", "Perfil da consultoria", "Dados completos, endereço, identidade da marca, contatos e equipe de consultores da sua empresa.")
+  + `<div class="card" style="padding:0;overflow:hidden;margin-bottom:20px">
+      <div style="${bannerBg};height:128px;position:relative"></div>
+      <div style="padding:0 22px 20px;margin-top:-38px;position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;justify-content:space-between">
+        <div class="row" style="gap:16px;align-items:flex-end">
+          ${logoHtml}
+          <div style="padding-bottom:4px">
+            <h2 style="margin:0;font-size:22px">${esc(t.nome||"Minha Consultoria")}</h2>
+            <div class="small muted">${[t.cnpj, t.segmento, t.regime].filter(Boolean).map(esc).join(" · ") || "Complete os dados fiscais e a identidade da marca abaixo"}</div>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;padding-bottom:4px">
+          ${t.email?`<span class="pill p-g">${esc(t.email)}</span>`:""}
+          ${t.consultor?`<span class="pill p-acc">${ico("user",12)} ${esc(t.consultor)}</span>`:""}
+        </div>
+      </div>
+    </div>`
+  + `<div class="tabs" style="margin-bottom:18px">${[
+      ["dados","Dados e endereço"],
+      ["marca","Identidade da marca"],
+      ["contatos",`Contatos (${contatos.length})`],
+      ["consultores",`Consultores (${consultores.length})`]
+    ].map(([k,l])=>`<button class="${PC_TAB===k?"on":""}" data-act="pc-tab" data-v="${k}">${l}</button>`).join("")}</div>`
+  + tabBody;
+}
+ROUTES["perfil-consultoria"] = vPerfilConsultoria;
+
+function pcSalvarTenantNoBanco(){
+  const t = S.tenant || {};
+  save();
+  if (typeof DB!=="undefined" && DB.updateTenant){
+    DB.updateTenant({
+      nome: t.nome,
+      consultor_principal: t.consultor,
+      logo_url: t.logoUrl || (t.marca && t.marca.logoUrl) || null,
+      perfil_dados: t
+    });
+  }
+  if (typeof SB!=="undefined" && SB.ctx && t.nome) SB.ctx.consultoria = t.nome;
+}
+
+Object.assign(HANDLERS, {
+  "pc-tab": el => { PC_TAB = el.dataset.v || "dados"; render(true); },
+  "pc-busca-cnpj": async () => {
+    const inp = $("#pc_cnpj"), msg = $("#pc_cnpjMsg");
+    const d = (inp ? inp.value : "").replace(/\D/g,"");
+    if (d.length !== 14){ if (msg) msg.textContent = "Informe os 14 dígitos do CNPJ."; return; }
+    if (msg) msg.textContent = "Consultando Receita Federal…";
+    try {
+      const res = typeof buscarCNPJPublico==="function" ? await buscarCNPJPublico(d) : null;
+      if (!res){ if (msg) msg.textContent = "CNPJ não encontrado."; return; }
+      const setV = (id, v) => { const el = $("#"+id); if (el && v) el.value = v; };
+      setV("pc_razao", res.razao);
+      if (!$("#pc_nome").value.trim()) setV("pc_nome", res.fantasia || res.razao);
+      setV("pc_cnae", res.cnae);
+      setV("pc_email", res.email);
+      setV("pc_tel", res.tel);
+      setV("pc_cep", res.cep);
+      setV("pc_log", res.logradouro);
+      setV("pc_num", res.numero);
+      setV("pc_comp", res.complemento);
+      setV("pc_bai", res.bairro);
+      setV("pc_cid", res.cidade);
+      setV("pc_uf", res.uf);
+      if (msg) msg.textContent = "Dados preenchidos automaticamente!";
+    } catch(e){ if (msg) msg.textContent = "Não foi possível consultar agora."; }
+  },
+  "pc-busca-cep": async () => {
+    const inp = $("#pc_cep"), msg = $("#pc_cepMsg");
+    const d = (inp ? inp.value : "").replace(/\D/g,"");
+    if (d.length !== 8){ if (msg) msg.textContent = "Informe os 8 dígitos do CEP."; return; }
+    if (msg) msg.textContent = "Consultando CEP…";
+    try {
+      const res = typeof buscarCEPPublico==="function" ? await buscarCEPPublico(d) : null;
+      if (!res){ if (msg) msg.textContent = "CEP não encontrado."; return; }
+      const setV = (id, v) => { const el = $("#"+id); if (el && v) el.value = v; };
+      setV("pc_log", res.logradouro);
+      setV("pc_bai", res.bairro);
+      setV("pc_cid", res.cidade);
+      setV("pc_uf", res.uf);
+      if (msg) msg.textContent = "Endereço preenchido!";
+    } catch(e){ if (msg) msg.textContent = "Não foi possível consultar o CEP."; }
+  },
+  "pc-rm-logo": () => { S.tenant.logoUrl = ""; if (S.tenant.marca) S.tenant.marca.logoUrl = ""; pcSalvarTenantNoBanco(); render(true); toast("Logo removida"); },
+  "pc-rm-banner": () => { if (S.tenant.marca) S.tenant.marca.bannerUrl = ""; pcSalvarTenantNoBanco(); render(true); toast("Banner removido"); },
+  "pc-add-contato": () => {
+    openForm("Novo contato da consultoria", [
+      {k:"nome",l:"Nome",req:1},
+      {k:"cargo",l:"Cargo / Área"},
+      {k:"email",l:"E-mail",t:"email"},
+      {k:"tel",l:"Telefone / WhatsApp"}
+    ], {}, v => {
+      S.tenant.contatos = Array.isArray(S.tenant.contatos) ? S.tenant.contatos : [];
+      S.tenant.contatos.push(v);
+      pcSalvarTenantNoBanco();
+      toast("Contato adicionado");
+    }, {intro:"Cadastre um contato oficial da consultoria (comercial, financeiro, diretoria ou atendimento)."});
+  },
+  "pc-rm-contato": el => {
+    const i = +el.dataset.i;
+    if (Array.isArray(S.tenant.contatos)){ S.tenant.contatos.splice(i, 1); pcSalvarTenantNoBanco(); render(true); toast("Contato removido"); }
+  }
+});
+
+document.addEventListener("submit", ev => {
+  if (ev.target && ev.target.id === "pcFormDados"){
+    ev.preventDefault();
+    const g = id => ($("#"+id)||{}).value || "";
+    Object.assign(S.tenant, {
+      nome: g("pc_nome").trim() || S.tenant.nome,
+      razao: g("pc_razao").trim(),
+      cnpj: g("pc_cnpj").trim(),
+      consultor: g("pc_consultor").trim() || S.tenant.consultor,
+      email: g("pc_email").trim(),
+      telefone: g("pc_tel").trim(),
+      site: g("pc_site").trim(),
+      redes: g("pc_redes").trim(),
+      segmento: g("pc_seg").trim(),
+      regime: g("pc_regime"),
+      cnae: g("pc_cnae").trim(),
+      descricao: g("pc_desc").trim(),
+      endereco: {
+        cep: g("pc_cep").trim(),
+        logradouro: g("pc_log").trim(),
+        numero: g("pc_num").trim(),
+        complemento: g("pc_comp").trim(),
+        bairro: g("pc_bai").trim(),
+        cidade: g("pc_cid").trim(),
+        uf: g("pc_uf")
+      }
+    });
+    logA("Atualizou perfil da consultoria", S.tenant.nome);
+    pcSalvarTenantNoBanco();
+    render(true);
+    toast("Perfil da consultoria salvo com sucesso!");
+  }
+  if (ev.target && ev.target.id === "pcFormMarca"){
+    ev.preventDefault();
+    const g = id => ($("#"+id)||{}).value || "";
+    const logoUrl = g("pc_logoUrl").trim();
+    const cor1 = safeHex(g("pc_cor1Txt").trim() || g("pc_cor1"));
+    const cor2 = safeHex(g("pc_cor2Txt").trim() || g("pc_cor2"));
+    S.tenant.logoUrl = logoUrl;
+    S.tenant.marca = {
+      logoUrl,
+      bannerUrl: g("pc_bannerUrl").trim(),
+      corPrimaria: cor1,
+      corSecundaria: cor2,
+      fonte: g("pc_fonte"),
+      estilo: g("pc_estilo"),
+      tomVoz: g("pc_tom"),
+      slogan: g("pc_slogan").trim()
+    };
+    logA("Atualizou identidade da marca", S.tenant.nome);
+    pcSalvarTenantNoBanco();
+    render(true);
+    toast("Identidade da marca salva!");
+  }
+});
+
+document.addEventListener("change", ev => {
+  const t = ev.target;
+  if (!t) return;
+  if (t.id === "pc_cor1" && $("#pc_cor1Txt")) $("#pc_cor1Txt").value = t.value;
+  if (t.id === "pc_cor2" && $("#pc_cor2Txt")) $("#pc_cor2Txt").value = t.value;
+  if (t.id === "pc_cor1Txt" && $("#pc_cor1") && /^#[0-9a-f]{6}$/i.test(t.value.trim())) $("#pc_cor1").value = t.value.trim();
+  if (t.id === "pc_cor2Txt" && $("#pc_cor2") && /^#[0-9a-f]{6}$/i.test(t.value.trim())) $("#pc_cor2").value = t.value.trim();
+  if (t.id === "pc_logoFile" && t.files && t.files[0]){
+    pcBrandFileRead(t.files[0], 512, 512, url => {
+      if ($("#pc_logoUrl")) $("#pc_logoUrl").value = url;
+      S.tenant.logoUrl = url;
+      S.tenant.marca = Object.assign({}, S.tenant.marca || {}, {logoUrl: url});
+      pcSalvarTenantNoBanco(); render(true); toast("Logo carregada!");
+    });
+  }
+  if (t.id === "pc_bannerFile" && t.files && t.files[0]){
+    pcBrandFileRead(t.files[0], 1440, 480, url => {
+      if ($("#pc_bannerUrl")) $("#pc_bannerUrl").value = url;
+      S.tenant.marca = Object.assign({}, S.tenant.marca || {}, {bannerUrl: url});
+      pcSalvarTenantNoBanco(); render(true); toast("Banner carregado!");
+    });
+  }
+});
+
+document.addEventListener("input", ev => {
+  const t = ev.target;
+  if (t && t.id === "pc_cep" && t.value.replace(/\D/g,"").length === 8){
+    if (HANDLERS["pc-busca-cep"]) HANDLERS["pc-busca-cep"]();
+  }
+});
+
+

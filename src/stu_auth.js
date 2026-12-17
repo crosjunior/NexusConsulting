@@ -98,18 +98,32 @@ Object.assign(HANDLERS, {
 });
 
 /* administrador global: troca de empresa */
+async function carregarEmpresasAdmin(){
+  if (!SB.ok || !SB.client || !(SB.ctx && SB.ctx.admin_global)) return [];
+  try {
+    const {data, error} = await SB.client.rpc("admin_list_tenants");
+    if (!error && Array.isArray(data)){ SB.empresas = data; return data; }
+  } catch(e){}
+  return SB.empresas || [];
+}
 async function admEmpresas(){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
   modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted" style="margin-top:8px">Carregando…</p>`, true);
   const {data, error} = await SB.client.rpc("admin_list_tenants");
   if (error){ modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small" style="color:var(--crit);margin-top:8px">${esc(error.message)}</p>`, true); return; }
+  SB.empresas = data || [];
   const atual = SB.ctx && SB.ctx.tenant_id;
   modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
-   <p class="small muted" style="margin:6px 0 14px">Como administrador global, você pode entrar em qualquer empresa com perfil de dono. Os dados e permissões passam a ser os da empresa escolhida.</p>
+   <p class="small muted" style="margin:6px 0 14px">Como administrador global, você pode alternar sua visão para qualquer consultoria como administrador dela. Você vê apenas os clientes e dados da empresa selecionada.</p>
    ${tbl(["Empresa",">Usuários",">Clientes",""], (data||[]).map(t=>`<tr><td class="b">${esc(t.nome)}${t.id===atual?' <span class="pill p-ok">atual</span>':""}</td><td class="r num">${t.usuarios}</td><td class="r num">${t.clientes}</td><td class="r">${t.id===atual?"":`<button class="btn sm primary" data-act="adm-entrar" data-id="${t.id}">Entrar</button>`}</td></tr>`), {empty:"Nenhuma empresa cadastrada."})}`, true);
 }
 async function admEntrar(id){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
+  if (!id || (SB.ctx && SB.ctx.tenant_id === id)) return;
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
   if (error){ toast(error.message); return; }
+  if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+  try { ["ca_hrhub_v2"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   location.hash = "painel"; location.reload();
 }
 const _sbPullApp = sbPull;
@@ -127,6 +141,12 @@ Object.assign(HANDLERS, {
   "adm-empresas": () => { openDD = null; renderTop(); admEmpresas(); },
   "adm-entrar": el => admEntrar(el.dataset.id),
 });
+document.addEventListener("change", ev => {
+  if (ev.target && ev.target.id === "userTenantSel" && ev.target.value){
+    openDD = null;
+    admEntrar(ev.target.value);
+  }
+});
 
 /* sessão: a tela de login só some depois que o contexto da consultoria carrega */
 const _sbOnLoginApp = sbOnLogin;
@@ -136,6 +156,7 @@ sbOnLogin = async function(session){
   }
   await _sbOnLoginApp(session);
   if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }
+  if (SB.ok && SB.ctx && SB.ctx.admin_global){ carregarEmpresasAdmin().then(()=>{ if (openDD==="user") renderTop(); }); }
   AUTH.pronto = true; render(true);
 };
 function authInit(){

@@ -60,9 +60,19 @@
     const o = (arr || []).find(x => x.id === ref || x.dbId === ref);
     return o && isUuid(o.dbId || o.id) ? (o.dbId || o.id) : null;
   };
+  const DEMO_ID_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5])$/;
   function mergeById(existing, incoming){
+    const incomingIds = new Set((incoming || []).map(x => x && x.id).filter(Boolean));
     const map = new Map();
-    (existing || []).forEach(x => { if (x && x.id) map.set(x.id, x); });
+    (existing || []).forEach(x => {
+      if (!x || !x.id) return;
+      // Em modo conectado (multi-tenant), descarta dados de demonstração ou registros db de outro tenant
+      if (typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready()){
+        if (DEMO_ID_RE.test(String(x.id))) return;
+        if (x.db && !incomingIds.has(x.id) && !(x.dbId && incomingIds.has(x.dbId))) return;
+      }
+      map.set(x.id, x);
+    });
     (incoming || []).forEach(x => {
       if (!x || !x.id) return;
       const prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
@@ -202,7 +212,7 @@
     },
 
     _hydrateFromRelational(d){
-      if (Array.isArray(d.clients) && d.clients.length){
+      if (Array.isArray(d.clients)){
         const rows = d.clients.map(c => ({
           id: c.id, dbId: c.id, razao: c.razao_social || c.nome_fantasia,
           fantasia: c.nome_fantasia || c.razao_social, cnpj: c.cnpj || "",
@@ -212,6 +222,7 @@
           origem: c.origem || "", dores: c.dores || "", db: true
         }));
         S.clientes = mergeById(S.clientes, rows);
+        if (S.clienteSel && !S.clientes.some(c => c.id === S.clienteSel)) S.clienteSel = "";
       }
       if (Array.isArray(d.contacts) && d.contacts.length){
         S.contatos = mergeById(S.contatos, d.contacts.map(x => ({
@@ -696,9 +707,17 @@
       if (!ready()) return;
       const row = {};
       if (patch.nome != null) row.nome = patch.nome;
+      if (patch.consultor_principal != null) row.consultor_principal = patch.consultor_principal;
       if (patch.meta_trimestre != null) row.meta_trimestre = Number(patch.meta_trimestre);
       if (patch.logo_url !== undefined) row.logo_url = patch.logo_url || null;
-      try { await SB.client.from("tenants").update(row).eq("id", tid()); } catch(e){}
+      if (patch.perfil_dados !== undefined) row.perfil_dados = patch.perfil_dados;
+      try {
+        const {error} = await SB.client.from("tenants").update(row).eq("id", tid());
+        if (error && patch.perfil_dados !== undefined){
+          delete row.perfil_dados;
+          if (Object.keys(row).length) await SB.client.from("tenants").update(row).eq("id", tid());
+        }
+      } catch(e){}
     },
 
     async upsertClient(c){

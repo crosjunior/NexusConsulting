@@ -112,7 +112,7 @@ document.addEventListener("input", ev => { if (ev.target.id==="platQ"){ PLAT.q =
 ROUTES.plataforma = vPlataforma;
 (MENU.flatMap(([g,items])=>items).find(it=>it.n==="Admin")||{sub:[]}).sub.unshift(["plataforma","Usuários da plataforma"]);
 const _podeVerApp = podeVer;
-podeVer = r => r==="plataforma" ? ehAdminGlobal() : _podeVerApp(r);
+podeVer = r => (r==="plataforma" || r==="banco") ? ehAdminGlobal() : _podeVerApp(r);
 
 /* primeiro acesso com senha definida pelo admin: pedir nova senha */
 const _sbOnLoginAuth = sbOnLogin;

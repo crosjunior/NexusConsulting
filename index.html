@@ -3085,10 +3085,15 @@ function renderTop(){
     </div>
     <div class="relative" data-dd="user">
      <button class="flex items-center text-gray-700 dark:text-gray-400" data-act="dd" data-v="user" aria-label="Menu do usuário"><span class="mr-3 grid h-10 w-10 place-items-center rounded-full text-sm font-bold text-white" style="background:${safeHex(hashCor(userNome))}">${esc(userIni)}</span><span class="mr-1 hidden text-theme-sm font-medium sm:block">${esc(userNome.split(" ")[0])}</span><svg class="transition-transform duration-200 ${openDD==="user"?"rotate-180":""}" width="18" height="20" viewBox="0 0 18 20" fill="none"><path d="M4.3125 8.65625L9 13.3437L13.6875 8.65625" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-     ${openDD==="user"?`<div class="absolute right-0 mt-[17px] flex w-[270px] flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark" style="z-index:100">
-      <div><span class="block text-theme-sm font-medium text-gray-700 dark:text-gray-400">${esc(userNome)}</span><span class="mt-0.5 block text-theme-xs text-gray-500 dark:text-gray-400">${esc((typeof SB!=="undefined"&&SB.session&&SB.session.user&&SB.session.user.email)||"modo demonstração")} · ${esc(pEf)}</span></div>
-      <ul class="flex flex-col gap-1 border-b border-gray-200 pt-4 pb-3 dark:border-gray-800">
-       ${[...(typeof SB!=="undefined"&&SB.ctx&&SB.ctx.admin_global?[["adm-empresas","users","Trocar empresa (admin global)"]]:[]),["sb-conta","lock","Banco de dados (Supabase)"],["user-edit","users","Editar perfil da consultoria"],["go-admin","cog","Configurações da conta"],["ajuda","spark","Guia passo a passo e ajuda"]].map(([a,i,l])=>`<li><button data-act="${a}" class="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-theme-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"><span class="text-gray-500 group-hover:text-gray-700 dark:text-gray-400">${ico(i,22)}</span>${l}</button></li>`).join("")}
+     ${openDD==="user"?`<div class="absolute right-0 mt-[17px] flex w-[290px] flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark" style="z-index:100">
+      <div><span class="block text-theme-sm font-medium text-gray-700 dark:text-gray-400">${esc(userNome)}</span><span class="mt-0.5 block text-theme-xs text-gray-500 dark:text-gray-400">${esc((typeof SB!=="undefined"&&SB.session&&SB.session.user&&SB.session.user.email)||"modo demonstração")} · ${esc(pEf)}</span>
+       <span class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-brand-50 px-2 py-0.5 text-theme-xs font-medium text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">${ico("building",12)} ${esc((S.tenant&&S.tenant.nome)||"Consultoria")}</span></div>
+      ${(typeof ehAdminGlobal==="function" && ehAdminGlobal()) ? `<div class="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-2.5 dark:border-gray-800 dark:bg-white/[0.03]">
+        <label for="userTenantSel" class="mb-1 block text-theme-xs font-medium text-gray-500 dark:text-gray-400">Empresa ativa (visão multi-tenant)</label>
+        ${(SB.empresas && SB.empresas.length) ? `<select id="userTenantSel" class="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-theme-xs font-medium text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90">${SB.empresas.map(e=>`<option value="${esc(e.id)}" ${SB.ctx&&SB.ctx.tenant_id===e.id?"selected":""}>${esc(e.nome)} (${e.clientes||0} cli.)</option>`).join("")}</select>` : `<button type="button" data-act="adm-empresas" class="btn sm" style="width:100%;justify-content:center">${ico("users",14)} Selecionar empresa…</button>`}
+      </div>` : ""}
+      <ul class="flex flex-col gap-1 border-b border-gray-200 pt-3 pb-3 dark:border-gray-800">
+       ${[...(typeof ehAdminGlobal==="function"&&ehAdminGlobal()?[["adm-empresas","users","Trocar empresa (admin global)"],["sb-conta","lock","Banco de dados (Supabase)"]]:[]),["user-edit","building","Perfil da consultoria"],["go-admin","cog","Configurações da conta"],["ajuda","spark","Guia passo a passo e ajuda"]].map(([a,i,l])=>`<li><button data-act="${a}" class="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-theme-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"><span class="text-gray-500 group-hover:text-gray-700 dark:text-gray-400">${ico(i,22)}</span>${l}</button></li>`).join("")}
       </ul>
       <button data-act="sair" class="group mt-3 flex items-center gap-3 rounded-lg px-3 py-2 text-theme-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"><span class="text-gray-500">${ico("back",22)}</span>Sair</button></div>`:""}
     </div>
@@ -3182,7 +3187,7 @@ const EXTRA_HANDLERS = {
  "search-go": () => { openDD = null; searchQ = ""; renderTop(); },
  "stat-tab": el => { statTab = el.dataset.v; render(true); },
  "meta-edit": () => openForm("Meta de receita do trimestre",[{k:"m",l:"Meta (R$)",t:"number",req:1}],{m:S.metaTrimestre||75000},v=>{ S.metaTrimestre = +v.m; if (typeof DB!=="undefined"&&DB.updateTenant) DB.updateTenant({meta_trimestre:+v.m}); }),
- "user-edit": () => { openDD = null; renderTop(); openForm("Perfil da consultoria",[{k:"nome",l:"Nome da consultoria",req:1},{k:"consultor",l:"Consultor principal",req:1}],S.tenant,v=>{ Object.assign(S.tenant, v); if (typeof DB!=="undefined"&&DB.updateTenant) DB.updateTenant({nome:v.nome, consultor_principal:v.consultor}); }); },
+ "user-edit": () => { openDD = null; renderTop(); go("perfil-consultoria"); },
  "go-admin": () => { openDD = null; go("admin"); }, "go-ia": () => { openDD = null; go("ia"); },
  sair: () => { openDD = null; renderTop(); toast("Sessão encerrada (demonstração)"); }
 };
@@ -3774,6 +3779,329 @@ document.addEventListener("drop", e => {
   if (col.dataset.drop==="proj"){ const p = S.projetos.find(x=>x.id===dragId); if (p){ const ct = S.contratos.find(c=>c.id===p.contrato); if (ct && ct.status!=="Assinado" && v!=="Planejamento"){ toast("Contrato não assinado: projeto não pode avançar (R-C1)"); } else { p.fase = v; if (v==="Encerrado") p.avanco = 100; save(); render(true); } } }
   dragId = null;
 });
+
+/* =====================================================================
+   PERFIL COMPLETO DA CONSULTORIA (#perfil-consultoria)
+   ===================================================================== */
+let PC_TAB = "dados";
+function pcBrandFileRead(file, maxW, maxH, cb){
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width, h = img.height;
+      const ratio = Math.min(maxW / w, maxH / h, 1);
+      w = Math.round(w * ratio); h = Math.round(h * ratio);
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const ctx = cv.getContext("2d"); ctx.drawImage(img, 0, 0, w, h);
+      cb(cv.toDataURL("image/jpeg", 0.86));
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+function vPerfilConsultoria(){
+  const t = S.tenant || (S.tenant = {nome:"Minha Consultoria", consultor:""});
+  const brand = t.marca || {};
+  const end = t.endereco || {};
+  const contatos = Array.isArray(t.contatos) ? t.contatos : [];
+  const cor1 = safeHex(brand.corPrimaria || "#465fff");
+  const cor2 = safeHex(brand.corSecundaria || "#1d2785");
+  const consultores = (S.usuarios || []).filter(u => (u.perfil||"").toLowerCase() === "consultor");
+  const equipeToda = (S.usuarios || []);
+  const REGIMES = ["Simples Nacional","Lucro Presumido","Lucro Real","MEI","Isento / Outro"];
+  const FONTES = ["Outfit","Inter","Plus Jakarta Sans","DM Sans","Poppins","Roboto","Montserrat","Merriweather"];
+  const ESTILOS = ["Corporativo moderno","Minimalista","Humanizado e acolhedor","Executivo premium","Criativo e dinâmico","Técnico e analítico"];
+  const TONS = ["Consultivo e próximo","Executivo e objetivo","Inspirador e humano","Técnico e baseado em dados","Didático e acessível"];
+  const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+  const bannerBg = brand.bannerUrl
+    ? `background:linear-gradient(180deg,rgba(16,24,40,.15),rgba(16,24,40,.65)),url('${esc(brand.bannerUrl)}') center/cover no-repeat`
+    : `background:linear-gradient(135deg,${cor1} 0%,${cor2} 100%)`;
+
+  const logoHtml = (t.logoUrl || brand.logoUrl)
+    ? `<img src="${esc(t.logoUrl || brand.logoUrl)}" alt="Logo" style="width:76px;height:76px;border-radius:16px;object-fit:cover;border:3px solid #fff;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.18)">`
+    : `<div style="width:76px;height:76px;border-radius:16px;border:3px solid #fff;background:${cor1};color:#fff;display:grid;place-items:center;font-weight:800;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.18)">${esc(iniciais(t.nome||"NC"))}</div>`;
+
+  let tabBody = "";
+  if (PC_TAB === "dados"){
+    tabBody = `<form id="pcFormDados" class="stack">
+      <div class="card"><div class="card-h"><h3>Dados cadastrais e fiscais</h3><span class="xs muted">Informações exibidas em propostas, contratos e relatórios</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_nome">Nome da consultoria *</label><input id="pc_nome" required value="${esc(t.nome||"")}"></div>
+          <div class="field"><label for="pc_razao">Razão social</label><input id="pc_razao" value="${esc(t.razao||"")}" placeholder="Razão social completa"></div>
+          <div class="field"><label for="pc_cnpj">CNPJ</label>
+            <div class="row nowrap" style="gap:8px"><input id="pc_cnpj" value="${esc(t.cnpj||"")}" placeholder="00.000.000/0000-00" style="flex:1"><button type="button" class="btn sm" data-act="pc-busca-cnpj">${ico("search",14)} Buscar</button></div>
+            <div id="pc_cnpjMsg" class="xs muted" style="margin-top:4px"></div>
+          </div>
+          <div class="field"><label for="pc_consultor">Consultor principal / Responsável *</label><input id="pc_consultor" required value="${esc(t.consultor||"")}"></div>
+          <div class="field"><label for="pc_email">E-mail corporativo</label><input id="pc_email" type="email" value="${esc(t.email||"")}" placeholder="contato@consultoria.com.br"></div>
+          <div class="field"><label for="pc_tel">Telefone / WhatsApp</label><input id="pc_tel" value="${esc(t.telefone||"")}" placeholder="(11) 99999-9999"></div>
+          <div class="field"><label for="pc_site">Site</label><input id="pc_site" value="${esc(t.site||"")}" placeholder="https://www.suaconsultoria.com.br"></div>
+          <div class="field"><label for="pc_redes">Redes sociais (LinkedIn / Instagram)</label><input id="pc_redes" value="${esc(t.redes||"")}" placeholder="@suaconsultoria · linkedin.com/company/..."></div>
+          <div class="field"><label for="pc_seg">Segmento de atuação</label><input id="pc_seg" value="${esc(t.segmento||"")}" placeholder="Ex.: Consultoria de RH, DHO, Gestão de Pessoas"></div>
+          <div class="field"><label for="pc_regime">Regime tributário</label><select id="pc_regime"><option value="">Selecione</option>${REGIMES.map(r=>`<option ${t.regime===r?"selected":""}>${esc(r)}</option>`).join("")}</select></div>
+          <div class="field full"><label for="pc_cnae">CNAE principal</label><input id="pc_cnae" value="${esc(t.cnae||"")}" placeholder="Ex.: 7020-4/00 - Atividades de consultoria em gestão empresarial"></div>
+          <div class="field full"><label for="pc_desc">Descrição da consultoria (missão, propósito e diferenciais)</label><textarea id="pc_desc" rows="4" placeholder="Descreva a proposta de valor, especialidades e metodologia da consultoria...">${esc(t.descricao||"")}</textarea></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-h"><h3>Endereço completo</h3><span class="xs muted">Busca automática pelo CEP</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_cep">CEP</label>
+            <div class="row nowrap" style="gap:8px"><input id="pc_cep" value="${esc(end.cep||"")}" placeholder="00000-000" style="flex:1"><button type="button" class="btn sm" data-act="pc-busca-cep">${ico("search",14)} Buscar CEP</button></div>
+            <div id="pc_cepMsg" class="xs muted" style="margin-top:4px"></div>
+          </div>
+          <div class="field"><label for="pc_log">Logradouro</label><input id="pc_log" value="${esc(end.logradouro||"")}" placeholder="Rua, Avenida..."></div>
+          <div class="field"><label for="pc_num">Número</label><input id="pc_num" value="${esc(end.numero||"")}" placeholder="Nº"></div>
+          <div class="field"><label for="pc_comp">Complemento</label><input id="pc_comp" value="${esc(end.complemento||"")}" placeholder="Sala, conjunto, andar..."></div>
+          <div class="field"><label for="pc_bai">Bairro</label><input id="pc_bai" value="${esc(end.bairro||"")}"></div>
+          <div class="field"><label for="pc_cid">Cidade</label><input id="pc_cid" value="${esc(end.cidade||"")}"></div>
+          <div class="field"><label for="pc_uf">UF</label><select id="pc_uf"><option value="">UF</option>${UFS.map(u=>`<option ${end.uf===u?"selected":""}>${u}</option>`).join("")}</select></div>
+        </div>
+      </div>
+      <div class="row between"><span class="xs muted">Todas as alterações são salvas no perfil da empresa ativa (${esc(t.nome||"")}).</span><button class="btn primary" type="submit">${ico("check",15)} Salvar dados da consultoria</button></div>
+    </form>`;
+  } else if (PC_TAB === "marca"){
+    tabBody = `<form id="pcFormMarca" class="stack">
+      <div class="card"><div class="card-h"><h3>Identidade visual e posicionamento da marca</h3><span class="xs muted">Usado em relatórios, portais e comunicações</span></div>
+        <div class="fgrid">
+          <div class="field"><label for="pc_logoUrl">Logo da consultoria (URL ou upload)</label>
+            <input id="pc_logoUrl" value="${esc(t.logoUrl||brand.logoUrl||"")}" placeholder="https://... ou envie uma imagem abaixo">
+            <div class="row" style="gap:8px;margin-top:8px"><label class="btn sm" style="cursor:pointer">${ico("up",14)} Enviar logo<input id="pc_logoFile" type="file" accept="image/*" style="display:none"></label>${(t.logoUrl||brand.logoUrl)?`<button type="button" class="btn sm ghost" data-act="pc-rm-logo">Remover logo</button>`:""}</div>
+          </div>
+          <div class="field"><label for="pc_bannerUrl">Banner da consultoria (URL ou upload)</label>
+            <input id="pc_bannerUrl" value="${esc(brand.bannerUrl||"")}" placeholder="https://... ou envie uma imagem abaixo">
+            <div class="row" style="gap:8px;margin-top:8px"><label class="btn sm" style="cursor:pointer">${ico("up",14)} Enviar banner<input id="pc_bannerFile" type="file" accept="image/*" style="display:none"></label>${brand.bannerUrl?`<button type="button" class="btn sm ghost" data-act="pc-rm-banner">Remover banner</button>`:""}</div>
+          </div>
+          <div class="field"><label for="pc_cor1">Cor primária da marca</label><div class="row nowrap" style="gap:8px"><input id="pc_cor1" type="color" value="${cor1}" style="width:52px;height:40px;padding:2px"><input id="pc_cor1Txt" value="${cor1}" style="flex:1"></div></div>
+          <div class="field"><label for="pc_cor2">Cor secundária da marca</label><div class="row nowrap" style="gap:8px"><input id="pc_cor2" type="color" value="${cor2}" style="width:52px;height:40px;padding:2px"><input id="pc_cor2Txt" value="${cor2}" style="flex:1"></div></div>
+          <div class="field"><label for="pc_fonte">Tipografia / Fonte principal</label><select id="pc_fonte"><option value="">Padrão da plataforma</option>${FONTES.map(f=>`<option ${brand.fonte===f?"selected":""}>${esc(f)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_estilo">Estilo visual</label><select id="pc_estilo"><option value="">Selecione</option>${ESTILOS.map(e=>`<option ${brand.estilo===e?"selected":""}>${esc(e)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_tom">Tom de voz</label><select id="pc_tom"><option value="">Selecione</option>${TONS.map(v=>`<option ${brand.tomVoz===v?"selected":""}>${esc(v)}</option>`).join("")}</select></div>
+          <div class="field"><label for="pc_slogan">Slogan / Tagline</label><input id="pc_slogan" value="${esc(brand.slogan||"")}" placeholder="Ex.: Transformando pessoas em resultados"></div>
+        </div>
+      </div>
+      <div class="row between"><span class="xs muted">A identidade da marca orienta também o Copiloto IA e os cabeçalhos de relatórios.</span><button class="btn primary" type="submit">${ico("check",15)} Salvar identidade da marca</button></div>
+    </form>`;
+  } else if (PC_TAB === "contatos"){
+    tabBody = `<div class="card"><div class="card-h"><h3>Contatos da consultoria</h3><button class="btn sm primary" data-act="pc-add-contato">${ico("plus",14)} Novo contato</button></div>
+      <p class="small muted" style="margin-bottom:14px">Cadastre os principais canais e responsáveis da consultoria (comercial, financeiro, atendimento, diretoria).</p>
+      ${tbl(["Nome","Cargo / Área","E-mail","Telefone / WhatsApp",""], contatos.map((c,idx)=>`<tr>
+        <td class="b">${esc(c.nome||"—")}</td>
+        <td class="small">${esc(c.cargo||"—")}</td>
+        <td class="small">${esc(c.email||"—")}</td>
+        <td class="small">${esc(c.tel||"—")}</td>
+        <td class="r"><button class="btn sm ghost" data-act="pc-rm-contato" data-i="${idx}" aria-label="Remover">${ico("trash",14)}</button></td>
+      </tr>`), {empty:"Nenhum contato cadastrado ainda. Clique em + Novo contato para adicionar."})}
+    </div>`;
+  } else {
+    tabBody = `<div class="card"><div class="card-h"><h3>Consultores da empresa (${consultores.length})</h3>
+      <div class="row" style="gap:8px"><button class="btn sm primary" data-act="user-novo">${ico("plus",14)} Convidar consultor</button><a class="btn sm" href="#admin">${ico("users",14)} Gerenciar equipe</a></div></div>
+      <p class="small muted" style="margin-bottom:14px">Usuários vinculados a esta consultoria com perfil <b>Consultor</b>. Para adicionar ou alterar perfis, utilize o botão acima ou a aba Administração.</p>
+      ${tbl(["Consultor","E-mail","Clientes","Status","Último acesso"], consultores.map(u=>`<tr>
+        <td class="b">${esc(u.nome||"—")}</td>
+        <td class="small">${esc(u.email||"—")}</td>
+        <td class="small">${esc(u.clientes||"Todos")}</td>
+        <td>${u.convite?'<span class="pill p-warn">Convite pendente</span>':u.ativo!==false?'<span class="pill p-ok">Ativo</span>':'<span class="pill p-mut">Inativo</span>'}</td>
+        <td class="small">${esc(u.ultimo||"—")}</td>
+      </tr>`), {empty:"Nenhum usuário com perfil Consultor cadastrado nesta empresa."})}
+      ${equipeToda.length > consultores.length ? `<div class="xs muted" style="margin-top:12px">Total na equipe desta consultoria: <b>${equipeToda.length}</b> usuário(s) (incluindo Dono, Analista, Professor, etc.).</div>` : ""}
+    </div>`;
+  }
+
+  return head("Consultoria", "Perfil da consultoria", "Dados completos, endereço, identidade da marca, contatos e equipe de consultores da sua empresa.")
+  + `<div class="card" style="padding:0;overflow:hidden;margin-bottom:20px">
+      <div style="${bannerBg};height:128px;position:relative"></div>
+      <div style="padding:0 22px 20px;margin-top:-38px;position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;justify-content:space-between">
+        <div class="row" style="gap:16px;align-items:flex-end">
+          ${logoHtml}
+          <div style="padding-bottom:4px">
+            <h2 style="margin:0;font-size:22px">${esc(t.nome||"Minha Consultoria")}</h2>
+            <div class="small muted">${[t.cnpj, t.segmento, t.regime].filter(Boolean).map(esc).join(" · ") || "Complete os dados fiscais e a identidade da marca abaixo"}</div>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;padding-bottom:4px">
+          ${t.email?`<span class="pill p-g">${esc(t.email)}</span>`:""}
+          ${t.consultor?`<span class="pill p-acc">${ico("user",12)} ${esc(t.consultor)}</span>`:""}
+        </div>
+      </div>
+    </div>`
+  + `<div class="tabs" style="margin-bottom:18px">${[
+      ["dados","Dados e endereço"],
+      ["marca","Identidade da marca"],
+      ["contatos",`Contatos (${contatos.length})`],
+      ["consultores",`Consultores (${consultores.length})`]
+    ].map(([k,l])=>`<button class="${PC_TAB===k?"on":""}" data-act="pc-tab" data-v="${k}">${l}</button>`).join("")}</div>`
+  + tabBody;
+}
+ROUTES["perfil-consultoria"] = vPerfilConsultoria;
+
+function pcSalvarTenantNoBanco(){
+  const t = S.tenant || {};
+  save();
+  if (typeof DB!=="undefined" && DB.updateTenant){
+    DB.updateTenant({
+      nome: t.nome,
+      consultor_principal: t.consultor,
+      logo_url: t.logoUrl || (t.marca && t.marca.logoUrl) || null,
+      perfil_dados: t
+    });
+  }
+  if (typeof SB!=="undefined" && SB.ctx && t.nome) SB.ctx.consultoria = t.nome;
+}
+
+Object.assign(HANDLERS, {
+  "pc-tab": el => { PC_TAB = el.dataset.v || "dados"; render(true); },
+  "pc-busca-cnpj": async () => {
+    const inp = $("#pc_cnpj"), msg = $("#pc_cnpjMsg");
+    const d = (inp ? inp.value : "").replace(/\D/g,"");
+    if (d.length !== 14){ if (msg) msg.textContent = "Informe os 14 dígitos do CNPJ."; return; }
+    if (msg) msg.textContent = "Consultando Receita Federal…";
+    try {
+      const res = typeof buscarCNPJPublico==="function" ? await buscarCNPJPublico(d) : null;
+      if (!res){ if (msg) msg.textContent = "CNPJ não encontrado."; return; }
+      const setV = (id, v) => { const el = $("#"+id); if (el && v) el.value = v; };
+      setV("pc_razao", res.razao);
+      if (!$("#pc_nome").value.trim()) setV("pc_nome", res.fantasia || res.razao);
+      setV("pc_cnae", res.cnae);
+      setV("pc_email", res.email);
+      setV("pc_tel", res.tel);
+      setV("pc_cep", res.cep);
+      setV("pc_log", res.logradouro);
+      setV("pc_num", res.numero);
+      setV("pc_comp", res.complemento);
+      setV("pc_bai", res.bairro);
+      setV("pc_cid", res.cidade);
+      setV("pc_uf", res.uf);
+      if (msg) msg.textContent = "Dados preenchidos automaticamente!";
+    } catch(e){ if (msg) msg.textContent = "Não foi possível consultar agora."; }
+  },
+  "pc-busca-cep": async () => {
+    const inp = $("#pc_cep"), msg = $("#pc_cepMsg");
+    const d = (inp ? inp.value : "").replace(/\D/g,"");
+    if (d.length !== 8){ if (msg) msg.textContent = "Informe os 8 dígitos do CEP."; return; }
+    if (msg) msg.textContent = "Consultando CEP…";
+    try {
+      const res = typeof buscarCEPPublico==="function" ? await buscarCEPPublico(d) : null;
+      if (!res){ if (msg) msg.textContent = "CEP não encontrado."; return; }
+      const setV = (id, v) => { const el = $("#"+id); if (el && v) el.value = v; };
+      setV("pc_log", res.logradouro);
+      setV("pc_bai", res.bairro);
+      setV("pc_cid", res.cidade);
+      setV("pc_uf", res.uf);
+      if (msg) msg.textContent = "Endereço preenchido!";
+    } catch(e){ if (msg) msg.textContent = "Não foi possível consultar o CEP."; }
+  },
+  "pc-rm-logo": () => { S.tenant.logoUrl = ""; if (S.tenant.marca) S.tenant.marca.logoUrl = ""; pcSalvarTenantNoBanco(); render(true); toast("Logo removida"); },
+  "pc-rm-banner": () => { if (S.tenant.marca) S.tenant.marca.bannerUrl = ""; pcSalvarTenantNoBanco(); render(true); toast("Banner removido"); },
+  "pc-add-contato": () => {
+    openForm("Novo contato da consultoria", [
+      {k:"nome",l:"Nome",req:1},
+      {k:"cargo",l:"Cargo / Área"},
+      {k:"email",l:"E-mail",t:"email"},
+      {k:"tel",l:"Telefone / WhatsApp"}
+    ], {}, v => {
+      S.tenant.contatos = Array.isArray(S.tenant.contatos) ? S.tenant.contatos : [];
+      S.tenant.contatos.push(v);
+      pcSalvarTenantNoBanco();
+      toast("Contato adicionado");
+    }, {intro:"Cadastre um contato oficial da consultoria (comercial, financeiro, diretoria ou atendimento)."});
+  },
+  "pc-rm-contato": el => {
+    const i = +el.dataset.i;
+    if (Array.isArray(S.tenant.contatos)){ S.tenant.contatos.splice(i, 1); pcSalvarTenantNoBanco(); render(true); toast("Contato removido"); }
+  }
+});
+
+document.addEventListener("submit", ev => {
+  if (ev.target && ev.target.id === "pcFormDados"){
+    ev.preventDefault();
+    const g = id => ($("#"+id)||{}).value || "";
+    Object.assign(S.tenant, {
+      nome: g("pc_nome").trim() || S.tenant.nome,
+      razao: g("pc_razao").trim(),
+      cnpj: g("pc_cnpj").trim(),
+      consultor: g("pc_consultor").trim() || S.tenant.consultor,
+      email: g("pc_email").trim(),
+      telefone: g("pc_tel").trim(),
+      site: g("pc_site").trim(),
+      redes: g("pc_redes").trim(),
+      segmento: g("pc_seg").trim(),
+      regime: g("pc_regime"),
+      cnae: g("pc_cnae").trim(),
+      descricao: g("pc_desc").trim(),
+      endereco: {
+        cep: g("pc_cep").trim(),
+        logradouro: g("pc_log").trim(),
+        numero: g("pc_num").trim(),
+        complemento: g("pc_comp").trim(),
+        bairro: g("pc_bai").trim(),
+        cidade: g("pc_cid").trim(),
+        uf: g("pc_uf")
+      }
+    });
+    logA("Atualizou perfil da consultoria", S.tenant.nome);
+    pcSalvarTenantNoBanco();
+    render(true);
+    toast("Perfil da consultoria salvo com sucesso!");
+  }
+  if (ev.target && ev.target.id === "pcFormMarca"){
+    ev.preventDefault();
+    const g = id => ($("#"+id)||{}).value || "";
+    const logoUrl = g("pc_logoUrl").trim();
+    const cor1 = safeHex(g("pc_cor1Txt").trim() || g("pc_cor1"));
+    const cor2 = safeHex(g("pc_cor2Txt").trim() || g("pc_cor2"));
+    S.tenant.logoUrl = logoUrl;
+    S.tenant.marca = {
+      logoUrl,
+      bannerUrl: g("pc_bannerUrl").trim(),
+      corPrimaria: cor1,
+      corSecundaria: cor2,
+      fonte: g("pc_fonte"),
+      estilo: g("pc_estilo"),
+      tomVoz: g("pc_tom"),
+      slogan: g("pc_slogan").trim()
+    };
+    logA("Atualizou identidade da marca", S.tenant.nome);
+    pcSalvarTenantNoBanco();
+    render(true);
+    toast("Identidade da marca salva!");
+  }
+});
+
+document.addEventListener("change", ev => {
+  const t = ev.target;
+  if (!t) return;
+  if (t.id === "pc_cor1" && $("#pc_cor1Txt")) $("#pc_cor1Txt").value = t.value;
+  if (t.id === "pc_cor2" && $("#pc_cor2Txt")) $("#pc_cor2Txt").value = t.value;
+  if (t.id === "pc_cor1Txt" && $("#pc_cor1") && /^#[0-9a-f]{6}$/i.test(t.value.trim())) $("#pc_cor1").value = t.value.trim();
+  if (t.id === "pc_cor2Txt" && $("#pc_cor2") && /^#[0-9a-f]{6}$/i.test(t.value.trim())) $("#pc_cor2").value = t.value.trim();
+  if (t.id === "pc_logoFile" && t.files && t.files[0]){
+    pcBrandFileRead(t.files[0], 512, 512, url => {
+      if ($("#pc_logoUrl")) $("#pc_logoUrl").value = url;
+      S.tenant.logoUrl = url;
+      S.tenant.marca = Object.assign({}, S.tenant.marca || {}, {logoUrl: url});
+      pcSalvarTenantNoBanco(); render(true); toast("Logo carregada!");
+    });
+  }
+  if (t.id === "pc_bannerFile" && t.files && t.files[0]){
+    pcBrandFileRead(t.files[0], 1440, 480, url => {
+      if ($("#pc_bannerUrl")) $("#pc_bannerUrl").value = url;
+      S.tenant.marca = Object.assign({}, S.tenant.marca || {}, {bannerUrl: url});
+      pcSalvarTenantNoBanco(); render(true); toast("Banner carregado!");
+    });
+  }
+});
+
+document.addEventListener("input", ev => {
+  const t = ev.target;
+  if (t && t.id === "pc_cep" && t.value.replace(/\D/g,"").length === 8){
+    if (HANDLERS["pc-busca-cep"]) HANDLERS["pc-busca-cep"]();
+  }
+});
+
 
 
 /* =====================================================================
@@ -4829,7 +5157,9 @@ function sbBadge(){
   const cor = SB.erro && SB.ok ? "bg-error-500" : salvando ? "bg-warning-500" : SB.ok ? "bg-success-500" : "bg-gray-400";
   const hora = SB.last ? " · " + SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) : "";
   const txt = !SB.ok ? "Base de dados desconectada" : SB.erro ? "Erro ao gravar — tentando de novo" : salvando ? "Gravando na base de dados…" : "Gravado na base de dados" + hora;
-  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
+  const adm = typeof ehAdminGlobal==="function" && ehAdminGlobal();
+  if (adm) return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
+  return `<div class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></div>`;
 }
 function sbRefreshBadge(){ const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 function sbInit(){
@@ -4905,9 +5235,19 @@ async function sbPull(){
     return;
   }
   sbLimparLegado();
+  const curTid = SB.ctx && SB.ctx.tenant_id;
   if (remoto){
-    S = remoto.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    if (curTid && remoto.state.tenantId && remoto.state.tenantId !== curTid){
+      S = typeof workspaceVazio==="function" ? workspaceVazio() : S;
+    } else {
+      S = remoto.state;
+    }
+    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: (SB.ctx && SB.ctx.consultoria) || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
     SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
+    return;
+  }
+  if (EXIGE_LOGIN && SB.ok && typeof workspaceVazio==="function"){
+    S = workspaceVazio(); S.perfil = perfil; S.tenant = tenant; S.owner = uid; S.tenantId = curTid;
     return;
   }
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
@@ -4989,6 +5329,7 @@ async function sbContagens(){
 /* ---------- tela: Admin › Banco de dados ---------- */
 const NOMES_T = {clients:"Clientes",employees:"Colaboradores",contracts:"Contratos",projects:"Projetos",services:"Serviços",instruments:"Instrumentos",questions:"Perguntas",campaigns:"Campanhas",responses:"Respostas (campanhas)",public_links:"Links públicos",public_responses:"Respostas (links públicos)",reports:"Relatórios salvos",controls:"Controles",action_plans:"Planos de ação",diagnostic_types:"Tipos de diagnóstico",instrument_imports:"Importações",audit_events:"Eventos de auditoria"};
 function vBanco(){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()) return sem403("banco");
   if (SB.ok && !SB.counts) setTimeout(sbContagens, 50);
   const mig009 = typeof DB!=="undefined" && DB.hasV2;
   return head("Admin","Banco de dados (Supabase)","Login, sincronização relacional e conferência do que está gravado no banco de dados.",
@@ -5034,7 +5375,7 @@ document.addEventListener("submit", async ev => {
   } catch(e){ msg.style.color = "var(--crit)"; msg.textContent = /Invalid login/i.test(e.message||"") ? "E-mail ou senha inválidos." : /confirm/i.test(e.message||"") ? "Confirme o e-mail antes de entrar." : (e.message||String(e)); }
 }, true);
 Object.assign(HANDLERS, {
-  "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ go("banco"); return; } sbContaModal("entrar"); },
+  "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; } go("banco"); return; } sbContaModal("entrar"); },
   "sb-modo": el => sbContaModal(el.dataset.v),
   "sb-sync": async () => { await sbPush(true); toast(SB.erro||"Workspace gravado no Supabase"); render(true); },
   "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const p = S.perfil, t = S.tenant; S = data.state; S.perfil = p; S.tenant = t; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },
@@ -6494,18 +6835,32 @@ Object.assign(HANDLERS, {
 });
 
 /* administrador global: troca de empresa */
+async function carregarEmpresasAdmin(){
+  if (!SB.ok || !SB.client || !(SB.ctx && SB.ctx.admin_global)) return [];
+  try {
+    const {data, error} = await SB.client.rpc("admin_list_tenants");
+    if (!error && Array.isArray(data)){ SB.empresas = data; return data; }
+  } catch(e){}
+  return SB.empresas || [];
+}
 async function admEmpresas(){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
   modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small muted" style="margin-top:8px">Carregando…</p>`, true);
   const {data, error} = await SB.client.rpc("admin_list_tenants");
   if (error){ modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div><p class="small" style="color:var(--crit);margin-top:8px">${esc(error.message)}</p>`, true); return; }
+  SB.empresas = data || [];
   const atual = SB.ctx && SB.ctx.tenant_id;
   modal(`<div class="row between"><h2>Empresas da plataforma</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
-   <p class="small muted" style="margin:6px 0 14px">Como administrador global, você pode entrar em qualquer empresa com perfil de dono. Os dados e permissões passam a ser os da empresa escolhida.</p>
+   <p class="small muted" style="margin:6px 0 14px">Como administrador global, você pode alternar sua visão para qualquer consultoria como administrador dela. Você vê apenas os clientes e dados da empresa selecionada.</p>
    ${tbl(["Empresa",">Usuários",">Clientes",""], (data||[]).map(t=>`<tr><td class="b">${esc(t.nome)}${t.id===atual?' <span class="pill p-ok">atual</span>':""}</td><td class="r num">${t.usuarios}</td><td class="r num">${t.clientes}</td><td class="r">${t.id===atual?"":`<button class="btn sm primary" data-act="adm-entrar" data-id="${t.id}">Entrar</button>`}</td></tr>`), {empty:"Nenhuma empresa cadastrada."})}`, true);
 }
 async function admEntrar(id){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
+  if (!id || (SB.ctx && SB.ctx.tenant_id === id)) return;
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
   if (error){ toast(error.message); return; }
+  if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+  try { ["ca_hrhub_v2"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   location.hash = "painel"; location.reload();
 }
 const _sbPullApp = sbPull;
@@ -6523,6 +6878,12 @@ Object.assign(HANDLERS, {
   "adm-empresas": () => { openDD = null; renderTop(); admEmpresas(); },
   "adm-entrar": el => admEntrar(el.dataset.id),
 });
+document.addEventListener("change", ev => {
+  if (ev.target && ev.target.id === "userTenantSel" && ev.target.value){
+    openDD = null;
+    admEntrar(ev.target.value);
+  }
+});
 
 /* sessão: a tela de login só some depois que o contexto da consultoria carrega */
 const _sbOnLoginApp = sbOnLogin;
@@ -6532,6 +6893,7 @@ sbOnLogin = async function(session){
   }
   await _sbOnLoginApp(session);
   if (SB.ok && session && session.user){ S.owner = session.user.id; persistLocal(); }
+  if (SB.ok && SB.ctx && SB.ctx.admin_global){ carregarEmpresasAdmin().then(()=>{ if (openDD==="user") renderTop(); }); }
   AUTH.pronto = true; render(true);
 };
 function authInit(){
@@ -6665,7 +7027,7 @@ document.addEventListener("input", ev => { if (ev.target.id==="platQ"){ PLAT.q =
 ROUTES.plataforma = vPlataforma;
 (MENU.flatMap(([g,items])=>items).find(it=>it.n==="Admin")||{sub:[]}).sub.unshift(["plataforma","Usuários da plataforma"]);
 const _podeVerApp = podeVer;
-podeVer = r => r==="plataforma" ? ehAdminGlobal() : _podeVerApp(r);
+podeVer = r => (r==="plataforma" || r==="banco") ? ehAdminGlobal() : _podeVerApp(r);
 
 /* primeiro acesso com senha definida pelo admin: pedir nova senha */
 const _sbOnLoginAuth = sbOnLogin;
@@ -6706,20 +7068,60 @@ async function carregarEquipe(){
   S.usuarios = [...ativos, ...conv];
 }
 
+const DEMO_CLIENT_IDS = new Set(["cl1","cl2","cl3","cl4","cl5"]);
+const DEMO_PREFIX_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5]|h[1-9]|ev[1-9]|col[1-9]|set[1-9]|cnt[1-9]|ent[1-9])$/;
+function purgarRestosDemo(s){
+  if (!s) return s;
+  let limpo = false;
+  if (Array.isArray(s.clientes)){
+    const n = s.clientes.length;
+    s.clientes = s.clientes.filter(c => c && !DEMO_CLIENT_IDS.has(c.id));
+    if (s.clientes.length !== n) limpo = true;
+  }
+  const cliIds = new Set((s.clientes || []).map(c => c.id));
+  ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","agenda","ciclos","disc","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","campanhas","planos","documentos"].forEach(k => {
+    if (!Array.isArray(s[k])) return;
+    const n = s[k].length;
+    s[k] = s[k].filter(x => {
+      if (!x) return false;
+      if (x.cliente && DEMO_CLIENT_IDS.has(x.cliente)) return false;
+      if (!x.db && DEMO_PREFIX_RE.test(String(x.id || ""))) return false;
+      return true;
+    });
+    if (s[k].length !== n) limpo = true;
+  });
+  if (s.clienteSel && !cliIds.has(s.clienteSel)) s.clienteSel = "";
+  return limpo;
+}
+
 /* sincronização: depois de ler o workspace do banco, remove a demonstração uma única vez e carrega a equipe real */
 const _sbPullDados = sbPull;
 sbPull = async function(){
   await _sbPullDados();
   if (!EXIGE_LOGIN || !SB.ok) return;
   let mudou = false;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  if (curTid && S.tenantId && S.tenantId !== curTid){
+    const keep = {perfil:S.perfil, tenant:Object.assign({}, S.tenant), owner:S.owner, tenantId:curTid};
+    S = Object.assign(workspaceVazio(), keep);
+    mudou = true;
+  }
   if (!S.semDemo){
     const base = S.exemplo ? workspaceVazio() : limparDemo(S);
     if (S.exemplo){ const keep = {perfil:S.perfil, tenant:S.tenant, owner:S.owner}; S = Object.assign(base, keep); }
     logA("Removeu dados de demonstração do workspace", "Workspace passa a usar só dados reais da empresa");
     mudou = true;
   }
+  if (purgarRestosDemo(S)) mudou = true;
+  if (curTid) S.tenantId = curTid;
   try { await carregarEquipe(); } catch(e){}
-  if (SB.ctx){ S.tenant.nome = SB.ctx.consultoria || S.tenant.nome; S.tenant.consultor = SB.ctx.nome || S.tenant.consultor; }
+  if (SB.ctx){
+    S.tenant.nome = SB.ctx.consultoria || S.tenant.nome;
+    S.tenant.consultor = S.tenant.consultor || SB.ctx.nome || "";
+    if (SB.ctx.tenant_perfil && typeof SB.ctx.tenant_perfil === "object"){
+      S.tenant = Object.assign({}, SB.ctx.tenant_perfil, S.tenant, {nome: SB.ctx.consultoria || S.tenant.nome});
+    }
+  }
   persistLocal();
   if (mudou && !SB.semWorkspace) await sbPush(true);
 };
@@ -7028,9 +7430,19 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     const o = (arr || []).find(x => x.id === ref || x.dbId === ref);
     return o && isUuid(o.dbId || o.id) ? (o.dbId || o.id) : null;
   };
+  const DEMO_ID_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5])$/;
   function mergeById(existing, incoming){
+    const incomingIds = new Set((incoming || []).map(x => x && x.id).filter(Boolean));
     const map = new Map();
-    (existing || []).forEach(x => { if (x && x.id) map.set(x.id, x); });
+    (existing || []).forEach(x => {
+      if (!x || !x.id) return;
+      // Em modo conectado (multi-tenant), descarta dados de demonstração ou registros db de outro tenant
+      if (typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready()){
+        if (DEMO_ID_RE.test(String(x.id))) return;
+        if (x.db && !incomingIds.has(x.id) && !(x.dbId && incomingIds.has(x.dbId))) return;
+      }
+      map.set(x.id, x);
+    });
     (incoming || []).forEach(x => {
       if (!x || !x.id) return;
       const prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
@@ -7170,7 +7582,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     },
 
     _hydrateFromRelational(d){
-      if (Array.isArray(d.clients) && d.clients.length){
+      if (Array.isArray(d.clients)){
         const rows = d.clients.map(c => ({
           id: c.id, dbId: c.id, razao: c.razao_social || c.nome_fantasia,
           fantasia: c.nome_fantasia || c.razao_social, cnpj: c.cnpj || "",
@@ -7180,6 +7592,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           origem: c.origem || "", dores: c.dores || "", db: true
         }));
         S.clientes = mergeById(S.clientes, rows);
+        if (S.clienteSel && !S.clientes.some(c => c.id === S.clienteSel)) S.clienteSel = "";
       }
       if (Array.isArray(d.contacts) && d.contacts.length){
         S.contatos = mergeById(S.contatos, d.contacts.map(x => ({
@@ -7664,9 +8077,17 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       if (!ready()) return;
       const row = {};
       if (patch.nome != null) row.nome = patch.nome;
+      if (patch.consultor_principal != null) row.consultor_principal = patch.consultor_principal;
       if (patch.meta_trimestre != null) row.meta_trimestre = Number(patch.meta_trimestre);
       if (patch.logo_url !== undefined) row.logo_url = patch.logo_url || null;
-      try { await SB.client.from("tenants").update(row).eq("id", tid()); } catch(e){}
+      if (patch.perfil_dados !== undefined) row.perfil_dados = patch.perfil_dados;
+      try {
+        const {error} = await SB.client.from("tenants").update(row).eq("id", tid());
+        if (error && patch.perfil_dados !== undefined){
+          delete row.perfil_dados;
+          if (Object.keys(row).length) await SB.client.from("tenants").update(row).eq("id", tid());
+        }
+      } catch(e){}
     },
 
     async upsertClient(c){
@@ -10447,7 +10868,8 @@ const GUIAS = {
   permissoes:{t:"Perfis e permissões", o:"O que cada perfil (dono, consultor, analista, gestor, respondente, RH cliente) pode fazer.", c:"Marque ou desmarque as permissões por perfil; vale para todos os usuários daquele perfil.", obj:"Dar a cada pessoa só o acesso necessário."},
   governanca:{t:"Governança e políticas", o:"As políticas da consultoria: anonimato, retenção de dados, revisão humana e bloqueios.", c:"Ative ou desative cada política; as regras passam a valer na hora.", obj:"Garantir uso ético e seguro dos dados."},
   auditoria:{t:"Auditoria", o:"O registro de tudo o que foi feito na plataforma, por quem e quando.", c:"Filtre por pessoa, ação ou período e exporte quando precisar.", obj:"Ter rastreabilidade completa para auditorias."},
-  banco:{t:"Base de dados", o:"O status da conexão com a base de dados e a conferência do que está gravado.", c:"Veja quando foi a última gravação e quantos registros há em cada tabela. Todas as informações ficam na base de dados, nada fica no navegador.", obj:"Ter certeza de que os dados estão seguros e atualizados."},
+  banco:{t:"Base de dados", o:"O status da conexão com a base de dados e a conferência do que está gravado (exclusivo do administrador global).", c:"Veja quando foi a última gravação e quantos registros há em cada tabela. Todas as informações ficam na base de dados, nada fica no navegador.", obj:"Ter certeza de que os dados estão seguros e atualizados."},
+  "perfil-consultoria":{t:"Perfil da consultoria", o:"Os dados completos da sua empresa de consultoria: cadastro fiscal, endereço, identidade da marca, contatos e equipe de consultores.", c:"Preencha ou consulte automaticamente o CNPJ e o CEP, envie logo e banner, defina cores e tom de voz e acompanhe os consultores vinculados.", obj:"Manter a identidade e os dados da consultoria sempre atualizados em propostas, contratos e relatórios."},
   ajuda:{t:"Me ajude", o:"A central de ajuda com tours guiados de cada funcionalidade.", c:"Busque o que você quer fazer e siga o passo a passo na própria tela.", obj:"Aprender a usar a plataforma no seu ritmo."},
   mais:{t:"Todos os módulos", o:"A lista completa de módulos da plataforma.", c:"Clique em um módulo para abri-lo.", obj:"Encontrar rapidamente qualquer funcionalidade."}
 };

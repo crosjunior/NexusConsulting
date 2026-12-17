@@ -10,7 +10,9 @@ function sbBadge(){
   const cor = SB.erro && SB.ok ? "bg-error-500" : salvando ? "bg-warning-500" : SB.ok ? "bg-success-500" : "bg-gray-400";
   const hora = SB.last ? " · " + SB.last.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}) : "";
   const txt = !SB.ok ? "Base de dados desconectada" : SB.erro ? "Erro ao gravar — tentando de novo" : salvando ? "Gravando na base de dados…" : "Gravado na base de dados" + hora;
-  return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
+  const adm = typeof ehAdminGlobal==="function" && ehAdminGlobal();
+  if (adm) return `<a href="#banco" class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" style="text-decoration:none" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></a>`;
+  return `<div class="mt-2 flex items-center justify-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400" title="${esc(SB.ctx?SB.ctx.consultoria:"")}"><span class="inline-block h-2 w-2 rounded-full ${cor}"></span><span>${txt}</span></div>`;
 }
 function sbRefreshBadge(){ const el = document.getElementById("syncBox"); if (el) el.innerHTML = syncHtml(); }
 function sbInit(){
@@ -86,9 +88,19 @@ async function sbPull(){
     return;
   }
   sbLimparLegado();
+  const curTid = SB.ctx && SB.ctx.tenant_id;
   if (remoto){
-    S = remoto.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    if (curTid && remoto.state.tenantId && remoto.state.tenantId !== curTid){
+      S = typeof workspaceVazio==="function" ? workspaceVazio() : S;
+    } else {
+      S = remoto.state;
+    }
+    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: (SB.ctx && SB.ctx.consultoria) || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
     SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
+    return;
+  }
+  if (EXIGE_LOGIN && SB.ok && typeof workspaceVazio==="function"){
+    S = workspaceVazio(); S.perfil = perfil; S.tenant = tenant; S.owner = uid; S.tenantId = curTid;
     return;
   }
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
@@ -170,6 +182,7 @@ async function sbContagens(){
 /* ---------- tela: Admin › Banco de dados ---------- */
 const NOMES_T = {clients:"Clientes",employees:"Colaboradores",contracts:"Contratos",projects:"Projetos",services:"Serviços",instruments:"Instrumentos",questions:"Perguntas",campaigns:"Campanhas",responses:"Respostas (campanhas)",public_links:"Links públicos",public_responses:"Respostas (links públicos)",reports:"Relatórios salvos",controls:"Controles",action_plans:"Planos de ação",diagnostic_types:"Tipos de diagnóstico",instrument_imports:"Importações",audit_events:"Eventos de auditoria"};
 function vBanco(){
+  if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()) return sem403("banco");
   if (SB.ok && !SB.counts) setTimeout(sbContagens, 50);
   const mig009 = typeof DB!=="undefined" && DB.hasV2;
   return head("Admin","Banco de dados (Supabase)","Login, sincronização relacional e conferência do que está gravado no banco de dados.",
@@ -215,7 +228,7 @@ document.addEventListener("submit", async ev => {
   } catch(e){ msg.style.color = "var(--crit)"; msg.textContent = /Invalid login/i.test(e.message||"") ? "E-mail ou senha inválidos." : /confirm/i.test(e.message||"") ? "Confirme o e-mail antes de entrar." : (e.message||String(e)); }
 }, true);
 Object.assign(HANDLERS, {
-  "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ go("banco"); return; } sbContaModal("entrar"); },
+  "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; } go("banco"); return; } sbContaModal("entrar"); },
   "sb-modo": el => sbContaModal(el.dataset.v),
   "sb-sync": async () => { await sbPush(true); toast(SB.erro||"Workspace gravado no Supabase"); render(true); },
   "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const p = S.perfil, t = S.tenant; S = data.state; S.perfil = p; S.tenant = t; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },

@@ -30,20 +30,60 @@ async function carregarEquipe(){
   S.usuarios = [...ativos, ...conv];
 }
 
+const DEMO_CLIENT_IDS = new Set(["cl1","cl2","cl3","cl4","cl5"]);
+const DEMO_PREFIX_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5]|h[1-9]|ev[1-9]|col[1-9]|set[1-9]|cnt[1-9]|ent[1-9])$/;
+function purgarRestosDemo(s){
+  if (!s) return s;
+  let limpo = false;
+  if (Array.isArray(s.clientes)){
+    const n = s.clientes.length;
+    s.clientes = s.clientes.filter(c => c && !DEMO_CLIENT_IDS.has(c.id));
+    if (s.clientes.length !== n) limpo = true;
+  }
+  const cliIds = new Set((s.clientes || []).map(c => c.id));
+  ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","agenda","ciclos","disc","salarios","treinamentos","pdis","clima","nr01","entregaveis","consentimentos","aplicacoes","ninebox","feedbacks","mentorias","campanhas","planos","documentos"].forEach(k => {
+    if (!Array.isArray(s[k])) return;
+    const n = s[k].length;
+    s[k] = s[k].filter(x => {
+      if (!x) return false;
+      if (x.cliente && DEMO_CLIENT_IDS.has(x.cliente)) return false;
+      if (!x.db && DEMO_PREFIX_RE.test(String(x.id || ""))) return false;
+      return true;
+    });
+    if (s[k].length !== n) limpo = true;
+  });
+  if (s.clienteSel && !cliIds.has(s.clienteSel)) s.clienteSel = "";
+  return limpo;
+}
+
 /* sincronização: depois de ler o workspace do banco, remove a demonstração uma única vez e carrega a equipe real */
 const _sbPullDados = sbPull;
 sbPull = async function(){
   await _sbPullDados();
   if (!EXIGE_LOGIN || !SB.ok) return;
   let mudou = false;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  if (curTid && S.tenantId && S.tenantId !== curTid){
+    const keep = {perfil:S.perfil, tenant:Object.assign({}, S.tenant), owner:S.owner, tenantId:curTid};
+    S = Object.assign(workspaceVazio(), keep);
+    mudou = true;
+  }
   if (!S.semDemo){
     const base = S.exemplo ? workspaceVazio() : limparDemo(S);
     if (S.exemplo){ const keep = {perfil:S.perfil, tenant:S.tenant, owner:S.owner}; S = Object.assign(base, keep); }
     logA("Removeu dados de demonstração do workspace", "Workspace passa a usar só dados reais da empresa");
     mudou = true;
   }
+  if (purgarRestosDemo(S)) mudou = true;
+  if (curTid) S.tenantId = curTid;
   try { await carregarEquipe(); } catch(e){}
-  if (SB.ctx){ S.tenant.nome = SB.ctx.consultoria || S.tenant.nome; S.tenant.consultor = SB.ctx.nome || S.tenant.consultor; }
+  if (SB.ctx){
+    S.tenant.nome = SB.ctx.consultoria || S.tenant.nome;
+    S.tenant.consultor = S.tenant.consultor || SB.ctx.nome || "";
+    if (SB.ctx.tenant_perfil && typeof SB.ctx.tenant_perfil === "object"){
+      S.tenant = Object.assign({}, SB.ctx.tenant_perfil, S.tenant, {nome: SB.ctx.consultoria || S.tenant.nome});
+    }
+  }
   persistLocal();
   if (mudou && !SB.semWorkspace) await sbPush(true);
 };
