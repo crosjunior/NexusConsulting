@@ -55,7 +55,10 @@ html.dark .ux-secnav button{background:#101828;border-color:#1d2939}
 .ux-scale input{display:none}
 .ux-scale label:has(input:checked){border-color:var(--accent,#465fff);background:color-mix(in srgb,var(--accent,#465fff) 12%,transparent);font-weight:700}
 .ux-syncwarn{position:sticky;top:70px;z-index:6;margin-bottom:12px}
-.ux-chk{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line,#e4e7ec);font-size:14px}
+.ux-chk{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line,#e4e7ec);font-size:14px}
+#toast.toast-ok{background:#059669!important;color:#fff!important;font-weight:600;padding:13px 20px;border-radius:12px;box-shadow:0 12px 30px rgba(5,150,105,.38);font-size:14px}
+#toast.toast-err{background:#dc2626!important;color:#fff!important;font-weight:600}
+.ux-hist-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e4e7ec);font-size:13px}
 `;
   document.head.appendChild(st);
 })();
@@ -297,62 +300,229 @@ function uxDiagIndicadores(fid, cid){
   uxDrawer(uxCabecalho(esc(f.nome), esc(cliNome(cid))) + corpo + lk + cp + acoes, true);
 }
 
-/* ---------- enviar convites: link, QR, WhatsApp e e-mail (pessoa ou setor) ---------- */
+/* ---------- enviar convites: link direto, QR, WhatsApp, e-mail e histórico ---------- */
+function uxFmtDataHora(isoStr){
+  if (!isoStr) return "";
+  try { return new Date(isoStr).toLocaleString("pt-BR", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); }
+  catch(e){ return isoStr; }
+}
+function uxUltimoEnvioEmail(ref, email){
+  const em = String(email||"").trim().toLowerCase();
+  if (!em) return null;
+  const lista = (S.convites || []).filter(h => h && h.ref === ref && Array.isArray(h.destinatarios));
+  for (const h of lista){
+    const hit = h.destinatarios.find(d => String(d.email||"").trim().toLowerCase() === em && d.ok !== false);
+    if (hit) return h.data;
+  }
+  return null;
+}
+function uxGerarCodigoUnico(){
+  const alph = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const usados = new Set((S.evalCodes || []).map(x => String(x.code || "").toUpperCase()));
+  for (let tries = 0; tries < 50; tries++){
+    const arr = new Uint8Array(8);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+    else for (let i=0;i<8;i++) arr[i] = Math.floor(Math.random()*256);
+    let out = "";
+    for (let i=0;i<8;i++){ if (i===4) out += "-"; out += alph[arr[i] % alph.length]; }
+    if (!usados.has(out)) return out;
+  }
+  return "NX" + Date.now().toString(36).toUpperCase().slice(-6);
+}
+function uxRegistrarUsuarioConvite(email, nome, cid, code){
+  const em = String(email||"").trim().toLowerCase();
+  if (!em) return;
+  const nm = nome && nome.trim() && nome.trim().toLowerCase() !== em ? nome.trim() : "";
+  S.usuarios = S.usuarios || [];
+  const exist = S.usuarios.find(u => String(u.email||"").trim().toLowerCase() === em);
+  if (exist){
+    if (nm && (!exist.nome || exist.nome === "Convite pendente" || exist.nome.toLowerCase() === em)) exist.nome = nm;
+    if (code) exist.codigoAcesso = code;
+  } else {
+    S.usuarios.push({
+      id: uid("u"),
+      nome: nm || em,
+      email: em,
+      perfil: "Respondente",
+      clientes: cid ? cliNome(cid) : "Todos",
+      mfa: false,
+      ultimo: "",
+      convite: true,
+      codigoAcesso: code || ""
+    });
+  }
+}
+function uxHistoricoEnviosHtml(ref){
+  const itens = [];
+  (S.convites || []).filter(h => h && h.ref === ref).forEach(h => {
+    if (Array.isArray(h.destinatarios) && h.destinatarios.length){
+      h.destinatarios.forEach(d => itens.push({data:h.data, nome:d.nome||d.email, email:d.email, code:d.code||"", ok:d.ok!==false}));
+    } else if (h.n){
+      itens.push({data:h.data, nome:`${h.n} destinatário(s)`, email:"", code:"", ok:!h.erros});
+    }
+  });
+  if (!itens.length) return `<p class="xs muted" style="margin-top:6px">Nenhum envio registrado ainda para esta avaliação/pesquisa.</p>`;
+  return `<div style="max-height:220px;overflow:auto;margin-top:8px">${itens.map(it=>`<div class="ux-hist-row">
+    <div style="min-width:0;flex:1"><div class="b truncate">${esc(it.nome)}</div>${it.email && it.email!==it.nome?`<div class="xs muted truncate">${esc(it.email)}</div>`:""}${it.code?`<div class="xs muted" style="font-family:monospace">Código único: <b>${esc(it.code)}</b></div>`:""}</div>
+    <div style="text-align:right;flex:none"><span class="pill ${it.ok?"p-ok":"p-warn"}">${it.ok?"Enviado":"Com erro"}</span><div class="xs muted" style="margin-top:2px">${esc(uxFmtDataHora(it.data))}</div></div>
+  </div>`).join("")}</div>`;
+}
+function uxCicloParaForm(cy){
+  const dims = (typeof SINAPSE !== "undefined" && Array.isArray(SINAPSE)) ? SINAPSE : [];
+  const escMin = (typeof ESCALA_SINAPSE !== "undefined" && ESCALA_SINAPSE[1]) || "Muito abaixo";
+  const escMax = (typeof ESCALA_SINAPSE !== "undefined" && ESCALA_SINAPSE[5]) || "Referência";
+  return {
+    id: "cy_" + cy.id,
+    nome: cy.nome,
+    tipo: "Avaliação " + (cy.tipo || "180°"),
+    versao: 1,
+    status: "Publicado",
+    cliente: cy.cliente || "",
+    exigeCodigoUnico: true,
+    descricao: `Ciclo de avaliação de desempenho (${cy.modelo || cy.tipo || "180°"}${cy.periodo ? " · " + cy.periodo : ""}).`,
+    objetivo: "Avaliar o desempenho nas dimensões do ciclo para apoiar o desenvolvimento e as devolutivas.",
+    tempoMin: 8,
+    dataFim: cy.prazo || "",
+    ident: {modo:"identificado", campos:[
+      {k:"nome",l:"Nome completo",t:"text",ativo:true,obrig:true},
+      {k:"email",l:"E-mail",t:"email",ativo:true,obrig:true},
+      {k:"cargo",l:"Cargo",t:"text",ativo:true,obrig:false}
+    ]},
+    resultado: {exibir:false, email:false},
+    secoes: [
+      {id:"sec_cy_"+cy.id, nome:cy.modelo || "Dimensões da avaliação", dim:"Desempenho", peso:1,
+        perguntas: dims.map(d => ({
+          id:"q_"+d.id, t: d.nome + (d.comp && d.comp.length ? " (" + d.comp.slice(0,3).join(", ") + ")" : ""),
+          tipo:"escala5", min:1, max:5, rotMin:escMin, rotMax:escMax, obrig:true
+        }))},
+      {id:"sec_cy_obs_"+cy.id, nome:"Comentários", dim:"Geral", peso:0,
+        perguntas:[{id:"q_obs_"+cy.id, t:"Comentários e observações adicionais (opcional)", tipo:"texto", obrig:false}]}
+    ],
+    regras: [],
+    link: cy.link || null
+  };
+}
 async function uxConvite(o){
   const c = o.camp ? CAMP(o.camp) : null, cy = o.cy ? S.ciclos.find(x=>x.id===o.cy) : null;
   const f = c ? formById(c.form) : o.f ? formById(o.f) : null;
   const cid = c ? c.cliente : cy ? cy.cliente : o.c || "";
   const titulo = cy ? cy.nome : c ? c.nome : f ? f.nome : "Pesquisa";
   let url = "";
-  if (cy) url = PUB_BASE + "#minhas";
-  else if (f){
+  if (cy){
+    if (cy.link && cy.link.slug){
+      url = pubUrl(cy.link.slug);
+    } else if (typeof linkGerar === "function"){
+      try {
+        const cyF = uxCicloParaForm(cy);
+        const lk = await linkGerar(cyF);
+        if (lk && lk.slug){ cy.link = lk; save(); url = pubUrl(lk.slug); }
+      } catch(e){ toast("Não foi possível gerar o link direto da avaliação: "+(e.message||e), "err"); }
+    }
+    if (!url) url = PUB_BASE + "#minhas";
+  } else if (f){
     url = uxPubUrl(f);
-    if (!url && typeof linkGerar === "function"){ try { await linkGerar(f); url = uxPubUrl(f); } catch(e){ toast("Não foi possível gerar o link público: "+(e.message||e)); } }
+    if (!url && typeof linkGerar === "function"){ try { await linkGerar(f); url = uxPubUrl(f); } catch(e){ toast("Não foi possível gerar o link público: "+(e.message||e), "err"); } }
   }
+  const slugAtual = (cy && cy.link && cy.link.slug) || (f && f.link && f.link.slug) || "";
   const pes = S.colaboradores.filter(p=>(!cid || p.cliente===cid) && p.status!=="Inativo" && p.email);
-  const setores = S.setores.filter(s=>!cid || s.cliente===cid);
   const prazo = cy ? cy.prazo : c ? c.prazo : "";
   const msgPadrao = cy
-    ? `Olá! Você foi convidado(a) para o ciclo de avaliação "${titulo}". Acesse a plataforma com o seu e-mail, abra "Minhas pesquisas" e responda.${prazo?` Prazo: ${fd(prazo)}.`:""}`
-    : `Olá! Sua opinião é muito importante. Responda a pesquisa "${titulo}" pelo link abaixo — leva poucos minutos.${prazo?` Prazo: ${fd(prazo)}.`:""}`;
+    ? `Olá! Você foi convidado(a) para responder a avaliação "${titulo}". Clique no link direto abaixo (ou informe seu e-mail e o código único enviado neste e-mail) — leva poucos minutos.${prazo?` Prazo: ${fd(prazo)}.`:""}`
+    : `Olá! Sua opinião é muito importante. Responda a pesquisa "${titulo}" pelo link direto abaixo — leva poucos minutos.${prazo?` Prazo: ${fd(prazo)}.`:""}`;
   const qr = url && typeof qrDataUrl === "function" ? qrDataUrl(url, 4) : "";
-  UX.conv = {url, titulo, prazo:prazo?fd(prazo):"", ref:(c?"camp:"+c.id:cy?"ciclo:"+cy.id:f?"form:"+f.id:""), cid, cy:cy?cy.id:""};
+  const ref = c ? "camp:"+c.id : cy ? "ciclo:"+cy.id : f ? "form:"+f.id : "";
+  UX.conv = {url, slug:slugAtual, titulo, prazo:prazo?fd(prazo):"", ref, cid, cy:cy?cy.id:"", camp:c?c.id:"", f:f?f.id:""};
+  const renderPessoas = () => pes.length
+    ? `<div class="row between" style="margin-top:6px"><b class="small">Pessoas (${pes.length})</b><label class="row small" style="gap:6px"><input type="checkbox" id="uxTodosChk" data-act="ux-todos"> Selecionar todos</label></div>
+       <div id="uxPesList" style="max-height:240px;overflow:auto;margin-top:4px">${pes.map(p=>{
+         const envEm = uxUltimoEnvioEmail(ref, p.email);
+         return `<label class="ux-chk" data-pes-email="${esc((p.email||"").toLowerCase())}"><input type="checkbox" class="ux-pes" value="${esc(p.email)}" data-n="${esc(p.nome)}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;flex-wrap:wrap"><span>${esc(p.nome)}</span><span class="ux-pes-st">${envEm?`<span class="pill p-ok" style="font-size:11px">✓ E-mail enviado · ${esc(uxFmtDataHora(envEm))}</span>`:""}</span></div></div><span class="xs muted">${esc(p.email)}</span></label>`;
+       }).join("")}</div>`
+    : `<p class="small muted">Nenhum colaborador com e-mail cadastrado${cid?" para este cliente":""}.</p>`;
   const html = uxCabecalho("Enviar convites", esc(titulo)+(cid?" · "+esc(cliNome(cid)):""))
-   + (url ? `<div class="card flat" style="margin-top:12px"><div class="row nowrap" style="gap:14px;align-items:center">${qr?`<img src="${qr}" alt="QR Code" width="96" height="96" style="border-radius:8px;border:1px solid var(--line);background:#fff;padding:4px;image-rendering:pixelated">`:""}<div style="min-width:0"><div class="xs muted">Link para responder</div><div class="small b" style="word-break:break-all">${esc(url)}</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="copy-txt" data-v="${esc(url)}">${ico("copy")} Copiar</button><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">${ico("link")} Abrir</a></div></div></div></div>`
+   + (url ? `<div class="card flat" style="margin-top:12px"><div class="row nowrap" style="gap:14px;align-items:center">${qr?`<img src="${qr}" alt="QR Code" width="96" height="96" style="border-radius:8px;border:1px solid var(--line);background:#fff;padding:4px;image-rendering:pixelated">`:""}<div style="min-width:0"><div class="xs muted">Link direto para responder</div><div class="small b" style="word-break:break-all">${esc(url)}</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="copy-txt" data-v="${esc(url)}">${ico("copy")} Copiar</button><a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener">${ico("link")} Abrir</a></div></div></div></div>`
           : `<div class="banner warn" style="margin-top:12px"><span>Publique o instrumento para gerar o link de resposta.</span></div>`)
    + `<div class="field" style="margin-top:14px"><label for="uxMsg">Mensagem</label><textarea id="uxMsg" style="min-height:90px">${esc(msgPadrao)}</textarea></div>`
    + `<div class="card flat" style="margin-top:12px"><h3>${ico("whats")} WhatsApp</h3><p class="xs muted" style="margin:4px 0 10px">Abre o WhatsApp com a mensagem e o link prontos. Escolha um contato ou grupo.</p><button class="btn sm primary" data-act="ux-wa" ${url?"":"disabled"}>${ico("whats")} Compartilhar no WhatsApp</button></div>`
    + `<div class="card flat" style="margin-top:12px"><h3>${ico("send")} E-mail</h3>
-      <p class="xs muted" style="margin:4px 0 8px">Marque as pessoas ou informe e-mails de setor (ex.: rh@cliente.com). E-mails de setor recebem orientação para repassar o link a toda a equipe.</p>
-      ${pes.length?`<div class="row between" style="margin-top:6px"><b class="small">Pessoas (${pes.length})</b><label class="row small" style="gap:6px"><input type="checkbox" data-act="ux-todos"> Selecionar todos</label></div><div style="max-height:220px;overflow:auto;margin-top:4px">${pes.map(p=>`<label class="ux-chk"><input type="checkbox" class="ux-pes" value="${esc(p.email)}" data-n="${esc(p.nome)}"><span style="flex:1">${esc(p.nome)}</span><span class="xs muted">${esc(p.email)}</span></label>`).join("")}</div>`:`<p class="small muted">Nenhum colaborador com e-mail cadastrado${cid?" para este cliente":""}.</p>`}
-      ${setores.length?`<b class="small" style="display:block;margin-top:12px">E-mails de setor</b>${setores.map(s=>`<div class="row nowrap" style="gap:8px;margin-top:6px"><span class="small" style="width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.nome)}</span><input type="email" class="ux-set" data-id="${s.id}" data-n="${esc(s.nome)}" value="${esc(s.email||"")}" placeholder="email@do-setor"></div>`).join("")}`:""}
-      <div class="field" style="margin-top:12px"><label for="uxExtra">Outros e-mails (um por linha; opcional "Setor; email")</label><textarea id="uxExtra" placeholder="financeiro@cliente.com&#10;Operação; operacao@cliente.com" style="min-height:64px"></textarea></div>
-      <div class="row between" style="margin-top:10px"><span class="xs muted" id="uxEnvInfo"></span><button class="btn primary" data-act="ux-email" ${url?"":"disabled"}>${ico("send")} Enviar e-mails</button></div></div>`;
+      <p class="xs muted" style="margin:4px 0 8px">Marque as pessoas abaixo ou informe outros e-mails para enviar o convite com o link direto.</p>
+      ${renderPessoas()}
+      <div class="field" style="margin-top:12px"><label for="uxExtra">Outros e-mails (um por linha)</label><textarea id="uxExtra" placeholder="nome@empresa.com" style="min-height:64px"></textarea></div>
+      <div class="row between" style="margin-top:10px"><span class="xs muted" id="uxEnvInfo"></span><button class="btn primary" data-act="ux-email" ${url?"":"disabled"}>${ico("send")} Enviar e-mails</button></div></div>`
+   + `<div class="card flat" style="margin-top:12px"><h3>${ico("clock")} Histórico de envios</h3><div id="uxHistBox">${uxHistoricoEnviosHtml(ref)}</div></div>`;
   uxDrawer(html, true);
 }
 async function uxEnviarEmails(btn){
   const C = UX.conv; if (!C || !C.url) return;
   const dest = [];
-  document.querySelectorAll(".ux-pes:checked").forEach(i => dest.push({email:i.value, nome:i.dataset.n}));
-  document.querySelectorAll(".ux-set").forEach(i => { const e = i.value.trim(); const s = S.setores.find(x=>x.id===i.dataset.id); if (s && s.email !== e){ s.email = e; } if (e) dest.push({email:e, setor:i.dataset.n}); });
-  ($("#uxExtra").value||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).forEach(l => { const p = l.split(/[;,]/).map(x=>x.trim()); const e = p.find(x=>x.includes("@")); if (e) dest.push({email:e, setor:p.length>1 ? p.find(x=>!x.includes("@")) : ""}); });
+  const checkedInputs = [...document.querySelectorAll(".ux-pes:checked")];
+  checkedInputs.forEach(i => dest.push({email:i.value, nome:i.dataset.n}));
+  ($("#uxExtra").value||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).forEach(l => {
+    const p = l.split(/[;,]/).map(x=>x.trim());
+    const e = p.find(x=>x.includes("@"));
+    if (e) dest.push({email:e, nome:p.length>1 ? (p.find(x=>!x.includes("@"))||e) : e});
+  });
   const ok = dest.filter(d => typeof isValidEmail==="function" ? isValidEmail(d.email) : /\S+@\S+\.\S+/.test(d.email));
-  if (!ok.length){ toast("Selecione pessoas ou informe pelo menos um e-mail"); return; }
+  if (!ok.length){ toast("Selecione pessoas ou informe pelo menos um e-mail válido", "warn"); return; }
   save();
   const tok = await uxToken();
-  if (!tok){ toast("Entre com sua conta para enviar e-mails"); return; }
-  btn.disabled = true; const info = $("#uxEnvInfo"); if (info) info.textContent = `Enviando ${ok.length} convite(s)…`;
+  if (!tok){ toast("Entre com sua conta para enviar e-mails", "warn"); return; }
+  btn.disabled = true; const info = $("#uxEnvInfo"); if (info) info.textContent = `Preparando e enviando ${ok.length} convite(s)…`;
   try {
+    const destinosPayload = [];
+    S.evalCodes = S.evalCodes || [];
+    for (const d of ok){
+      const em = String(d.email||"").trim().toLowerCase();
+      const nm = (d.nome && d.nome.trim() && d.nome.trim().toLowerCase() !== em) ? d.nome.trim() : "";
+      let code = "";
+      let direct_link = C.url;
+      if (C.cy && C.slug){
+        if (SB.ok && SB.client){
+          try {
+            const {data:cd, error:ce} = await SB.client.rpc("create_evaluation_code", {
+              p_slug: C.slug, p_referencia: C.ref, p_email: em, p_nome: nm || null
+            });
+            if (!ce && cd && cd.code) code = cd.code;
+          } catch(_){}
+        }
+        if (!code) code = uxGerarCodigoUnico();
+        S.evalCodes.unshift({code, email:em, nome:nm, slug:C.slug, ref:C.ref, createdAt:new Date().toISOString(), usedAt:null});
+        uxRegistrarUsuarioConvite(em, nm, C.cid, code);
+        direct_link = `${C.url}?e=${encodeURIComponent(em)}&c=${encodeURIComponent(code)}`;
+      } else {
+        uxRegistrarUsuarioConvite(em, nm, C.cid, "");
+      }
+      destinosPayload.push({email:em, nome:nm, code, direct_link});
+    }
     const r = await fetch(SB_URL + "/functions/v1/nx-invite", {method:"POST", headers:{"Content-Type":"application/json", apikey:SB_KEY, Authorization:"Bearer "+tok},
-      body:JSON.stringify({destinos:ok, link:C.url, titulo:C.titulo, mensagem:($("#uxMsg").value||""), prazo:C.prazo, remetente:S.tenant.nome||"", referencia:C.ref})});
+      body:JSON.stringify({destinos:destinosPayload, link:C.url, titulo:C.titulo, mensagem:($("#uxMsg").value||""), prazo:C.prazo, remetente:S.tenant.nome||"", referencia:C.ref})});
     let j = {}; try { j = await r.json(); } catch(_){}
     if (!r.ok || j.error) throw new Error(j.error || ("Erro "+r.status));
-    (S.convites = S.convites||[]).unshift({data:new Date().toISOString(), ref:C.ref, n:j.enviados, erros:j.erros});
-    logA("Enviou convites por e-mail", C.titulo, `${j.enviados} enviado(s)${j.erros?`, ${j.erros} com erro`:""}`); save();
-    toast(j.erros ? `${j.enviados} enviado(s), ${j.erros} com erro` : `${j.enviados} convite(s) enviado(s) por e-mail`);
-    if (info) info.textContent = `Último envio: ${j.enviados} enviado(s)${j.erros?`, ${j.erros} com erro`:""}.`;
+    const agora = new Date().toISOString();
+    const regDest = destinosPayload.map(d => ({nome:d.nome || d.email, email:d.email, code:d.code||"", ok:true}));
+    (S.convites = S.convites||[]).unshift({data:agora, ref:C.ref, titulo:C.titulo, n:j.enviados, erros:j.erros, destinatarios:regDest});
+    logA("Enviou convites por e-mail", C.titulo, `${j.enviados} enviado(s)${j.erros?`, ${j.erros} com erro`:""}`);
+    save();
+    // Desmarcar usuários enviados e marcar como "E-mail enviado · data e hora"
+    const dtFmt = uxFmtDataHora(agora);
+    checkedInputs.forEach(inp => {
+      inp.checked = false;
+      const lbl = inp.closest(".ux-chk");
+      const st = lbl && lbl.querySelector(".ux-pes-st");
+      if (st) st.innerHTML = `<span class="pill p-ok" style="font-size:11px">✓ E-mail enviado · ${esc(dtFmt)}</span>`;
+    });
+    const todos = $("#uxTodosChk"); if (todos) todos.checked = false;
+    const extra = $("#uxExtra"); if (extra) extra.value = "";
+    const histBox = $("#uxHistBox"); if (histBox) histBox.innerHTML = uxHistoricoEnviosHtml(C.ref);
+    const nomes = ok.length === 1 ? (ok[0].nome || ok[0].email) : `${j.enviados} pessoa(s)`;
+    const msgOk = j.erros
+      ? `E-mail enviado para ${j.enviados} pessoa(s) (${j.erros} com erro).`
+      : `✓ E-mail enviado com sucesso para ${nomes}!`;
+    toast(msgOk, j.erros ? "warn" : "ok");
+    if (info) info.innerHTML = `<span style="color:var(--ok);font-weight:600">✓ Enviado em ${esc(dtFmt)} (${j.enviados} convite${j.enviados===1?"":"s"})</span>`;
   } catch(e){
-    toast("Não foi possível enviar: "+(e.message||e)); if (info) info.textContent = "Falha no envio. Use o link ou o WhatsApp enquanto isso.";
+    toast("Não foi possível enviar: "+(e.message||e), "err");
+    if (info) info.textContent = "Falha no envio. Use o link direto ou o WhatsApp enquanto isso.";
   } finally { btn.disabled = false; }
 }
 

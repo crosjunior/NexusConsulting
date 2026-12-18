@@ -299,6 +299,47 @@ const HANDLERS = {
    },{intro:"Regras: participantes ativos e pesos somando 100% (RN-03)."});
  },
  "ciclo-status": el => { const cy = S.ciclos.find(x=>x.id===el.dataset.id); cy.status = el.dataset.v; if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy); save(); render(true); },
+ "ciclo-part-status": el => {
+   const cy = S.ciclos.find(x=>x.id===el.dataset.c), p = PES(el.dataset.id);
+   if (!cy || !p) return;
+   const a = cy.av[p.id] = cy.av[p.id] || {gestor:null, auto:null, calib:null, liberado:false, potencial:2, comentarios:[]};
+   const curAuto = a.auto ? "Recebida" : (a.autoStatus === "Dispensada" ? "Dispensada" : "Pendente");
+   const curGest = a.gestor ? "Recebida" : (a.gestorStatus === "Dispensada" ? "Dispensada" : "Pendente");
+   openForm("Alterar status no ciclo — " + p.nome, [
+     {k:"autoSt",l:"Status da Autoavaliação",t:"select",o:["Pendente","Dispensada","Recebida"],blank:false,help:"Marque como Dispensada para remover da lista de pendentes ou Pendente para aguardar resposta."},
+     {k:"gestSt",l:"Status da Avaliação do Gestor",t:"select",o:["Pendente","Dispensada","Recebida"],blank:false,help:"Marque como Dispensada caso o gestor não precise avaliar esta pessoa neste ciclo."},
+     {k:"dispensado",l:"Dispensar participante deste ciclo",t:"check",help:"Remove o participante das pendências sem apagar o cadastro do colaborador."}
+   ], {autoSt:curAuto, gestSt:curGest, dispensado:!!a.dispensado}, v => {
+     const mkBase = () => Object.fromEntries(SINAPSE.map(d=>[d.id, 3]));
+     if (v.autoSt === "Pendente"){ a.auto = null; delete a.autoStatus; }
+     else if (v.autoSt === "Dispensada"){ a.auto = null; a.autoStatus = "Dispensada"; }
+     else if (v.autoSt === "Recebida"){ if (!a.auto) a.auto = mkBase(); delete a.autoStatus; }
+     if (v.gestSt === "Pendente"){ a.gestor = null; delete a.gestorStatus; }
+     else if (v.gestSt === "Dispensada"){ a.gestor = null; a.gestorStatus = "Dispensada"; }
+     else if (v.gestSt === "Recebida"){ if (!a.gestor) a.gestor = mkBase(); delete a.gestorStatus; }
+     a.dispensado = !!v.dispensado;
+     logA("Alterou status de participante no ciclo", p.nome + " · " + cy.nome);
+     if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy);
+     save(); render(true);
+     toast("Status atualizado para " + p.nome, "ok");
+   }, {intro:"Ajuste o status da autoavaliação, da avaliação do gestor ou dispense o participante deste ciclo."});
+ },
+ "ciclo-part-del": el => {
+   const cy = S.ciclos.find(x=>x.id===el.dataset.c), p = PES(el.dataset.id);
+   if (!cy || !p) return;
+   confirmar("Remover participante do ciclo?", `Deseja remover <b>${esc(p.nome)}</b> do ciclo <b>${esc(cy.nome)}</b>? O cadastro do colaborador será mantido na empresa.`, "ciclo-part-del-ok", `${cy.id}|${p.id}`, "Remover");
+ },
+ "ciclo-part-del-ok": el => {
+   const [cid, pid] = String(el.dataset.v||"").split("|");
+   const cy = S.ciclos.find(x=>x.id===cid); if (!cy) return;
+   const nome = pesNome(pid);
+   cy.participantes = (cy.participantes || []).filter(x => x !== pid);
+   if (cy.av) delete cy.av[pid];
+   logA("Removeu participante do ciclo", nome + " · " + cy.nome);
+   if (typeof DB!=="undefined"&&DB.upsertCycle) DB.upsertCycle(cy);
+   closeModal(); save(); render(true);
+   toast(nome + " removido(a) do ciclo", "ok");
+ },
  lembrar: el => { const p = PES(el.dataset.id); logA("Enviou lembrete", p.nome); save(); toast("Lembrete registrado para "+p.nome.split(" ")[0]); },
  liberar: el => { const cy = S.ciclos.find(x=>x.id===el.dataset.c); cy.av[el.dataset.id].liberado = true; logA("Liberou resultado individual", pesNome(el.dataset.id)+" · "+cy.nome); save(); render(true); toast("Resultado liberado ao avaliado (RN-07)"); },
  "liberar-todos": el => { const cy = S.ciclos.find(x=>x.id===el.dataset.id); let n = 0; cy.participantes.forEach(p=>{ if (cy.av[p].gestor && !cy.av[p].liberado){ cy.av[p].liberado = true; n++; } }); logA("Liberou resultados em lote", cy.nome+" · "+n); save(); render(true); toast(n+" resultados liberados"); },

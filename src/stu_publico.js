@@ -37,6 +37,7 @@ function cfgPub(f){
     identificacao:{modo:f.ident.modo, campos:f.ident.modo==="identificado" ? f.ident.campos.filter(c=>c.ativo).map(c=>({k:c.k,l:c.l,t:c.t,ativo:true,obrig:!!c.obrig,opcoes:c.opcoes||[]})) : []},
     resultado_exibir:!!f.resultado.exibir, resultado_email:!!f.resultado.email && f.ident.modo==="identificado",
     result_config:f.resultConfig,
+    exige_codigo_unico:!!f.exigeCodigoUnico,
     mensagem_final:f.msgFinal||"", termo:S.politicas.termo, finalidade:S.politicas.finalidade};
 }
 function snapPub(f){ const I = prepInst(JSON.parse(JSON.stringify(f))); return {id:I.id, nome:I.nome, tipo:I.tipo, versao:I.versao, secoes:I.secoes, regras:I.regras}; }
@@ -414,21 +415,80 @@ render = function(keep){
   let root = document.getElementById("pubView");
   if (!root){ root = document.createElement("div"); root.id = "pubView"; document.body.appendChild(root); }
   if (!/^pub-/.test(rota())){ jnRenderPublico(root, keep); return; }
-  const slug = rota().slice(4);
-  if (!PUB || PUB.slug !== slug){ PUB = {slug, estado:"carregando", resp:{}, mem:{}, tmp:{}, ident:{}, etapa:"intro"}; pubCarregar(slug); }
+  const rawPub = rota().slice(4);
+  const qIdx = rawPub.indexOf("?");
+  const slug = qIdx >= 0 ? rawPub.slice(0, qIdx) : rawPub;
+  const qp = qIdx >= 0 ? new URLSearchParams(rawPub.slice(qIdx + 1)) : null;
+  const qEmail = qp ? (qp.get("e") || "").trim().toLowerCase() : "";
+  const qCode = qp ? (qp.get("c") || "").trim().toUpperCase() : "";
+  if (!PUB || PUB.slug !== slug){
+    PUB = {slug, estado:"carregando", resp:{}, mem:{}, tmp:{}, ident: qEmail ? {email:qEmail} : {}, etapa:"intro", accessEmail:qEmail, accessCode:qCode, codeValid:false, codeUsed:false, codeErr:""};
+    pubCarregar(slug);
+  }
   const y = window.scrollY; root.innerHTML = pubHtml();
   if (keep) window.scrollTo(0, y); else window.scrollTo(0, 0);
   document.title = PUB.d ? PUB.d.nome + " · " + (PUB.d.empresa&&PUB.d.empresa.nome||"NexusConsulting") : "NexusConsulting";
 };
+async function pubValidarCodigo(slug, email, code){
+  const em = String(email||"").trim().toLowerCase();
+  const cd = String(code||"").trim().toUpperCase();
+  if (!em || !cd) return {ok:false, reason:"invalid", message:"Informe seu e-mail e o código único enviado por e-mail."};
+  if (SB.client){
+    try {
+      const {data, error} = await SB.client.rpc("validate_evaluation_code", {p_slug:slug, p_email:em, p_code:cd});
+      if (!error && data && typeof data.ok === "boolean") return data;
+    } catch(_){}
+  }
+  const local = (S.evalCodes || []).find(x => x && x.slug === slug && String(x.email||"").toLowerCase() === em && String(x.code||"").toUpperCase() === cd);
+  if (!local) return {ok:false, reason:"invalid", message:"E-mail ou código de acesso inválido."};
+  if (local.usedAt) return {ok:false, reason:"used", message:"Este código de acesso já foi utilizado. Cada código permite apenas um acesso."};
+  return {ok:true, email:local.email, nome:local.nome||"", code:local.code};
+}
+async function pubConsumirCodigo(slug, email, code, nome){
+  const em = String(email||"").trim().toLowerCase();
+  const cd = String(code||"").trim().toUpperCase();
+  const nm = String(nome||"").trim();
+  if (!em || !cd) return;
+  if (SB.client){
+    try { await SB.client.rpc("consume_evaluation_code", {p_slug:slug, p_email:em, p_code:cd, p_nome:nm || null}); } catch(_){}
+  }
+  const local = (S.evalCodes || []).find(x => x && x.slug === slug && String(x.email||"").toLowerCase() === em && String(x.code||"").toUpperCase() === cd);
+  if (local){ local.usedAt = new Date().toISOString(); if (nm && !local.nome) local.nome = nm; }
+  if (nm && Array.isArray(S.usuarios)){
+    const u = S.usuarios.find(x => String(x.email||"").toLowerCase() === em);
+    if (u && (!u.nome || u.nome.toLowerCase() === em || u.nome === "Convite pendente")) u.nome = nm;
+  }
+}
 async function pubCarregar(slug){
   try {
     let d = null;
     if (SB.client){ const {data, error} = await SB.client.rpc("public_instrument", {p_slug:slug}); if (!error && data) d = {...data, fonte:"db"}; else if (error) PUB.erroDb = error.message; }
-    if (!d){ const f = (S.formularios||[]).find(x=>x.link && x.link.slug===slug);
-      if (f){ cfgDe(f); d = {slug, nome:f.nome, ativo:f.link.ativo!==false, snapshot:snapPub(f), config:cfgPub(f), empresa:{nome:S.tenant.nome, logo_url:S.tenant.logo||""}, fonte:"local", ref:f.id}; } }
+    if (!d){
+      const f = (S.formularios||[]).find(x=>x.link && x.link.slug===slug);
+      if (f){ cfgDe(f); d = {slug, nome:f.nome, ativo:f.link.ativo!==false, snapshot:snapPub(f), config:cfgPub(f), empresa:{nome:S.tenant.nome, logo_url:S.tenant.logoUrl||S.tenant.logo||""}, fonte:"local", ref:f.id}; }
+      else if (typeof uxCicloParaForm === "function"){
+        const cy = (S.ciclos||[]).find(x=>x.link && x.link.slug===slug);
+        if (cy){ const cf = uxCicloParaForm(cy); cfgDe(cf); d = {slug, nome:cf.nome, ativo:cy.link.ativo!==false, snapshot:snapPub(cf), config:cfgPub(cf), empresa:{nome:S.tenant.nome, logo_url:S.tenant.logoUrl||S.tenant.logo||""}, fonte:"local", ref:cf.id}; }
+      }
+    }
     if (!PUB || PUB.slug !== slug) return;
     if (!d) PUB.estado = "nao";
-    else { PUB.d = d; PUB.I = d.snapshot ? prepInst(d.snapshot) : null; PUB.estado = "ok"; }
+    else {
+      PUB.d = d; PUB.I = d.snapshot ? prepInst(d.snapshot) : null; PUB.estado = "ok";
+      if (d.config && d.config.exige_codigo_unico && PUB.accessEmail && PUB.accessCode){
+        const val = await pubValidarCodigo(slug, PUB.accessEmail, PUB.accessCode);
+        if (val.ok){
+          PUB.codeValid = true;
+          PUB.ident.email = val.email;
+          if (val.nome && !PUB.ident.nome) PUB.ident.nome = val.nome;
+        } else if (val.reason === "used"){
+          PUB.codeUsed = true;
+          PUB.codeErr = val.message;
+        } else {
+          PUB.codeErr = val.message;
+        }
+      }
+    }
   } catch(e){ if (PUB){ PUB.estado = "erro"; PUB.erro = String(e.message||e); } }
   if (isPubRoute()) render(true);
 }
@@ -448,17 +508,33 @@ function pubHtml(){
   if (!d.ativo || !I) return pubMsg("Diagnóstico indisponível", "Este diagnóstico não está recebendo respostas no momento.", "lock");
   if (c.data_inicio && hoje < c.data_inicio) return pubMsg("Ainda não começou", `Este diagnóstico abre em ${fd(c.data_inicio)}. Volte nessa data para responder.`, "cal");
   if (c.data_limite && hoje > c.data_limite) return pubMsg("Prazo encerrado", `O prazo para responder terminou em ${fd(c.data_limite)}.`, "cal");
+  if (c.exige_codigo_unico && PUB.codeUsed) return pubMsg("Código de acesso já utilizado", PUB.codeErr || "Este link/código único já foi utilizado para responder. Cada código permite apenas um acesso.", "lock");
   const ident = (c.identificacao||{}).modo === "identificado", campos = ident ? (c.identificacao.campos||[]) : [];
   if (PUB.etapa==="intro"){
     const nq = qsDe(I).length;
     const chip = (i, l, v) => `<div class="pub-chip">${ico(i,16)}<div><div class="xs muted">${esc(l)}</div><b class="small">${esc(v)}</b></div></div>`;
     const inp = cp => { const safeK = String(cp.k||"").replace(/[^a-zA-Z0-9_-]/g, ""); const v = PUB.ident[safeK] ?? "", id = "pid_" + safeK, req = cp.obrig ? "required" : "";
-      const el = cp.t==="textarea" ? `<textarea id="${esc(id)}" data-pid="${esc(safeK)}" ${req}>${esc(v)}</textarea>` : cp.t==="select" ? `<select id="${esc(id)}" data-pid="${esc(safeK)}" ${req}><option value="">Selecione</option>${(cp.opcoes||[]).map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select>` : `<input id="${esc(id)}" data-pid="${esc(safeK)}" type="${["email","tel","date","number"].includes(cp.t)?cp.t:"text"}" value="${esc(v)}" ${req} ${safeK==="email"?'autocomplete="email"':safeK==="nome"?'autocomplete="name"':""}>`;
+      const ro = (c.exige_codigo_unico && PUB.codeValid && safeK === "email") ? "readonly" : "";
+      const el = cp.t==="textarea" ? `<textarea id="${esc(id)}" data-pid="${esc(safeK)}" ${req}>${esc(v)}</textarea>` : cp.t==="select" ? `<select id="${esc(id)}" data-pid="${esc(safeK)}" ${req}><option value="">Selecione</option>${(cp.opcoes||[]).map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select>` : `<input id="${esc(id)}" data-pid="${esc(safeK)}" type="${["email","tel","date","number"].includes(cp.t)?cp.t:"text"}" value="${esc(v)}" ${req} ${ro} ${safeK==="email"?'autocomplete="email"':safeK==="nome"?'autocomplete="name"':""}>`;
       return `<div class="field ${["textarea","endereco"].includes(cp.t)||safeK==="endereco"?"full":""}"><label for="${esc(id)}">${esc(cp.l)}${cp.obrig?" *":' <span class="muted">(opcional)</span>'}</label>${el}</div>`; };
+    const codeSection = c.exige_codigo_unico
+      ? (PUB.codeValid
+          ? `<div class="banner ok" style="margin-top:18px"><span><b>✓ Acesso único validado</b> para <b>${esc(PUB.ident.email||PUB.accessEmail)}</b> (código <code>${esc(PUB.accessCode)}</code>).</span></div>`
+          : `<div class="card flat" style="margin-top:18px;border-color:var(--accent)">
+               <h3 style="margin-bottom:4px">${ico("lock",15)} Validação de acesso único</h3>
+               <p class="xs muted" style="margin-bottom:12px">Informe o seu e-mail e o código único que chegou no seu e-mail (ou abra diretamente pelo botão recebido no e-mail).</p>
+               <div class="fgrid">
+                 <div class="field"><label for="pubAccEmail">E-mail *</label><input id="pubAccEmail" type="email" required value="${esc(PUB.accessEmail||PUB.ident.email||"")}" placeholder="seu@email.com" autocomplete="email"></div>
+                 <div class="field"><label for="pubAccCode">Código único *</label><input id="pubAccCode" type="text" required value="${esc(PUB.accessCode||"")}" placeholder="XXXX-XXXX" style="text-transform:uppercase;font-family:monospace;letter-spacing:.08em"></div>
+               </div>
+               ${PUB.codeErr?`<div class="small" style="color:var(--crit);margin-top:8px">${esc(PUB.codeErr)}</div>`:""}
+             </div>`)
+      : "";
     return pubShell(`<div class="card fade-up pub-card"><span class="pill p-acc">${esc(I.tipo||"Diagnóstico")}</span><h1 class="pub-h1">${esc(d.nome)}</h1>
       ${c.descricao?`<p class="pub-desc">${esc(c.descricao)}</p>`:""}
-      <div class="pub-chips">${+c.tempo_minutos?chip("clock","Tempo de preenchimento",`cerca de ${+c.tempo_minutos} min`):""}${chip("form","Perguntas",`${nq} pergunta${nq===1?"":"s"}`)}${c.data_inicio||c.data_limite?chip("cal","Período",`${c.data_inicio?fd(c.data_inicio):"já aberto"} até ${c.data_limite?fd(c.data_limite):"sem data limite"}`):""}${chip(ident?"users":"lock","Participação",ident?"Identificada":"Anônima")}</div>
+      <div class="pub-chips">${+c.tempo_minutos?chip("clock","Tempo de preenchimento",`cerca de ${+c.tempo_minutos} min`):""}${chip("form","Perguntas",`${nq} pergunta${nq===1?"":"s"}`)}${c.data_inicio||c.data_limite?chip("cal","Período",`${c.data_inicio?fd(c.data_inicio):"já aberto"} até ${c.data_limite?fd(c.data_limite):"sem data limite"}`):""}${chip(ident?"users":"lock","Participação",c.exige_codigo_unico?"Acesso único por e-mail":ident?"Identificada":"Anônima")}</div>
       ${c.objetivo?`<div class="pub-obj"><b class="small">Objetivo do preenchimento</b><p class="small" style="margin-top:4px">${esc(c.objetivo)}</p></div>`:""}
+      ${codeSection}
       ${ident?`<h3 style="margin:22px 0 4px">Seus dados</h3><p class="xs muted" style="margin-bottom:12px">Campos com * são obrigatórios.</p><div class="fgrid">${campos.map(inp).join("")}</div>`
        :`<p class="small muted" style="margin-top:18px">${ico("shield",14)} Suas respostas são anônimas: não pedimos nome nem e-mail.</p>`}
       <label class="row nowrap small pub-consent"><input type="checkbox" id="pubConsent" ${PUB.consent?"checked":""}> <span>Li e concordo com o tratamento dos meus dados para ${esc(c.finalidade||"a finalidade deste diagnóstico")}${c.termo?` (termo ${esc(c.termo)})`:""}, conforme a LGPD.</span></label>
@@ -472,8 +548,29 @@ function pubHtml(){
    <div class="card fade-up" style="padding:26px"><h2 style="margin-bottom:18px">${esc(q.t)}${q.obrig?"":' <span class="xs muted">(opcional)</span>'}</h2>${qInput(q, PUB.resp[q.id] ?? PUB.mem[q.id], "pub", PUB.tmp[q.id])}</div>
    <div class="row between" style="margin-top:14px"><button class="btn" data-act="pub-back">${ico("back")} Anterior</button><button class="btn primary" data-act="pub-next">Próxima ${ico("arrow")}</button></div></div>`);
 }
-function pubIniciar(){
+async function pubIniciar(){
   const c = PUB.d.config || {}, ident = (c.identificacao||{}).modo === "identificado";
+  if (c.exige_codigo_unico && !PUB.codeValid){
+    const eEl = $("#pubAccEmail"), cEl = $("#pubAccCode");
+    const em = (eEl ? eEl.value : PUB.accessEmail || "").trim().toLowerCase();
+    const cd = (cEl ? cEl.value : PUB.accessCode || "").trim().toUpperCase();
+    PUB.accessEmail = em; PUB.accessCode = cd;
+    if (!em || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast("Informe o e-mail que recebeu o convite", "warn"); if (eEl) eEl.focus(); return; }
+    if (!cd){ toast("Informe o código único recebido por e-mail", "warn"); if (cEl) cEl.focus(); return; }
+    const val = await pubValidarCodigo(PUB.slug, em, cd);
+    if (!val.ok){
+      PUB.codeErr = val.message || "E-mail ou código inválido.";
+      if (val.reason === "used") PUB.codeUsed = true;
+      toast(PUB.codeErr, "err");
+      render(true);
+      return;
+    }
+    PUB.codeValid = true; PUB.codeErr = "";
+    PUB.ident.email = val.email;
+    if (val.nome && !PUB.ident.nome) PUB.ident.nome = val.nome;
+    if ($("#pid_email")) $("#pid_email").value = val.email;
+    if (val.nome && $("#pid_nome") && !$("#pid_nome").value.trim()) $("#pid_nome").value = val.nome;
+  }
   if (ident){
     for (const cp of c.identificacao.campos||[]){ const safeK = String(cp.k||"").replace(/[^a-zA-Z0-9_-]/g, ""); const el = $("#pid_"+safeK); const v = (el ? el.value : PUB.ident[safeK] || "").trim(); PUB.ident[safeK] = v;
       if (cp.obrig && !v){ toast("Preencha: " + cp.l); if (el){ el.classList.add("inv"); el.focus(); } return; }
@@ -508,6 +605,10 @@ async function pubEnviar(){
       if (f) logX("Resposta recebida pelo link público","Instrumento",f.nome,"",ident.nome ? ident.nome : "anônima");
       save(); PUB.envio = {local:true, emails:ident.email ? 2 : 1}; PUB.res = resLocal;
     }
+    if (c.exige_codigo_unico && PUB.accessEmail && PUB.accessCode){
+      await pubConsumirCodigo(PUB.slug, PUB.accessEmail, PUB.accessCode, ident.nome || "");
+      PUB.codeUsed = true;
+    }
     PUB.etapa = "fim";
   } catch(e){ PUB.erroEnvio = "Não foi possível enviar: " + (e.message || String(e)); }
   PUB.enviando = false; render();
@@ -523,7 +624,7 @@ function pubFim(){
     ${(c.identificacao||{}).modo==="identificado" && email ? `<p class="xs muted" style="margin-top:10px">Enviamos uma confirmação para ${esc(email)}${c.resultado_email?" com o seu resultado":""}.</p>` : ""}</div>
     ${c.resultado_exibir && r && (showIdx || showDims) ? `<div style="margin-top:24px"><div class="row between"><h3>Seu resultado</h3>${showIdx&&r.geral!=null?`<span class="pill p-acc">Índice geral ${r.geral}</span>`:""}</div>${showDims?(r.dims||[]).map(x=>`<div style="padding:9px 0"><div class="row between small"><b>${esc(x.d)}</b><b class="num">${x.pct}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2,x.pct)}%;animation:none;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div></div>`).join(""):""}<p class="xs muted" style="margin-top:8px">Escala de 0 a 100. O resultado apoia a conversa de desenvolvimento e não é critério único de decisão.</p></div>` : ""}
     ${PUB.d.fonte!=="db" ? `<p class="xs muted" style="margin-top:18px;text-align:center">Modo demonstração: resposta e e-mails registrados apenas neste navegador.</p>` : ""}
-    <div class="row" style="justify-content:center;margin-top:20px"><button class="btn" data-act="pub-novo">Responder novamente</button></div></div>`);
+    ${c.exige_codigo_unico ? `<p class="xs muted" style="margin-top:18px;text-align:center">Seu código de acesso único foi utilizado e encerrado com segurança.</p>` : `<div class="row" style="justify-content:center;margin-top:20px"><button class="btn" data-act="pub-novo">Responder novamente</button></div>`}</div>`);
 }
 
 /* ---------- estilos ---------- */

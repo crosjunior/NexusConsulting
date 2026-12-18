@@ -216,7 +216,17 @@ const monoCli = (c, sz="") => {
 };
 
 /* ================= UI ================= */
-function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("show"), 2300); }
+function toast(m, tipo){
+  const t = $("#toast"); if (!t) return;
+  t.textContent = m;
+  t.classList.remove("toast-ok","toast-warn","toast-err");
+  if (tipo==="ok") t.classList.add("toast-ok");
+  else if (tipo==="warn") t.classList.add("toast-warn");
+  else if (tipo==="err") t.classList.add("toast-err");
+  t.classList.add("show");
+  clearTimeout(t._t);
+  t._t = setTimeout(()=>t.classList.remove("show","toast-ok","toast-warn","toast-err"), tipo==="ok" ? 4500 : 2600);
+}
 function modal(html, wide){ const m = $("#modal"); m.className = "modal"+(wide?" wide":""); m.innerHTML = html; $("#modalBg").classList.add("show"); setTimeout(()=>{ const f = m.querySelector("input,select,textarea"); f && f.focus(); }, 50); }
 function closeModal(){ $("#modalBg").classList.remove("show"); }
 $("#modalBg").addEventListener("mousedown", e => { if (e.target.id==="modalBg") closeModal(); });
