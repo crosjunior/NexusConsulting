@@ -3,14 +3,23 @@
 const ROUTES = {painel:vPainel,analytics:vAnalytics,clientes:vClientes,crm:vCRM,catalogo:vCatalogo,contratos:vContratos,financeiro:vFinanceiro,projetos:vProjetos,agenda:vAgenda,formularios:vFormularios,diagnosticos:vDiagnosticos,nr01:vNR,avaliacoes:vAvaliacoes,ninebox:vNinebox,disc:vDisc,competencias:vCompetencias,td:vTD,ia:vIA,portal:vPortal,admin:vAdmin,mais:vMais};
 function rota(){ const h = decodeURIComponent((location.hash||"").slice(1)); return h || (S.perfil==="RH Cliente"?"portal":"painel"); }
 function render(keep){
-  let r = rota(); if (S.perfil==="RH Cliente" && !r.startsWith("portal")) r = "portal";
+  let r = rota(); if (S.perfil==="RH Cliente" && !/^(portal|gestao-acessos|aprovacoes|resultados|res|respub|relatorios|planos|trilhas|trilha|ajuda)/.test(r)) r = "portal";
   if (S.perfil==="Respondente" && !/^(minhas|r-)/.test(r)) r = "minhas";
+  if (S.perfil==="Profissional"){
+    const rClean = r.split("?")[0];
+    if (!["prof-home","prof-auto","prof-pdi","prof-resultados","acesso-bloqueado","primeiro-acesso"].includes(rClean)){
+      r = (typeof AP_STATE!=="undefined" && AP_STATE.bloqueioMsg) ? "acesso-bloqueado" : "prof-home";
+    }
+  }
   if (S.perfil==="Gestor" && r==="painel") r = "dashdiag";
   renderNav(r); renderTop();
-  const [b, a, c] = r.split("-");
+  const rBase = r.split("?")[0];
+  const [b, a, c] = rBase.split("-");
+  const permKey = ROUTES[rBase] ? rBase : b;
   let html;
   try {
-    if (!podeVer(b)){ html = sem403(b); if (!keep){ logA("Acesso negado", b, "", "Navegação"); save(); } }
+    if (!podeVer(permKey)){ html = sem403(permKey); if (!keep){ logA("Acesso negado", permKey, "", "Navegação"); save(); } }
+    else if (ROUTES[rBase]) html = ROUTES[rBase]();
     else if (b==="cliente") html = vCliente(r.slice(8));
     else if (b==="contrato") html = vContrato(r.slice(9));
     else if (b==="projeto") html = vProjeto(r.slice(8));

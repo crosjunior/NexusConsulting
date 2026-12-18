@@ -2,7 +2,7 @@
 /* =====================================================================
    ESTÚDIO DE DIAGNÓSTICOS + CONFORMIDADE (Diagnostica RH) — NÚCLEO
    ===================================================================== */
-const PERFIS_UI = ["Dono","Consultor","Analista","Professor","Gestor","Respondente","RH Cliente"];
+const PERFIS_UI = ["Dono","Consultor","Analista","Professor","Gestor","Profissional","Respondente","RH Cliente"];
 const CAPS = [["editar","Editar diagnósticos"],["publicar","Publicar versões"],["exportar","Exportar relatórios"],["ver_resultados","Visualizar resultados"],["ver_relatorios","Visualizar relatórios"],["acessos","Gerenciar acessos"]];
 const PERM_PADRAO = {
   Dono:{editar:1,publicar:1,exportar:1,ver_resultados:1,ver_relatorios:1,acessos:1},
@@ -61,9 +61,10 @@ function canViewDiagResult(f, tipo){
 /* telas visíveis por perfil (null = todas) */
 const TELAS_PERFIL = {
   Analista: r => !["financeiro","permissoes","governanca"].includes(r),
-  Gestor: r => ["dashdiag","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","trilhas","trilha","conformidade","minhas","r","ajuda"].includes(r),
+  Gestor: r => ["dashdiag","aprovacoes","resultados","res","respub","relatorios","rel","planos","notificacoes","td","pdi","trilhas","trilha","conformidade","minhas","r","ajuda"].includes(r),
+  Profissional: r => ["prof-home","prof-auto","prof-pdi","prof-resultados","acesso-bloqueado","primeiro-acesso"].includes(r),
   Respondente: r => ["minhas","r","trilhas","trilha","ajuda"].includes(r),
-  "RH Cliente": r => ["portal","resultados","res","respub","relatorios","planos","trilhas","trilha","ajuda"].includes(r)
+  "RH Cliente": r => ["portal","gestao-acessos","aprovacoes","resultados","res","respub","relatorios","planos","trilhas","trilha","ajuda"].includes(r)
 };
 function podeVer(r){ const f = TELAS_PERFIL[perfilEfetivo()]; return !f || f(r); }
 const sem403 = r => `<div class="card" style="max-width:560px;margin:40px auto;text-align:center"><div style="display:grid;place-items:center;margin-bottom:12px"><span class="grid h-14 w-14 place-items-center rounded-full bg-error-50 text-error-600 dark:bg-error-500/15">${ico("lock",26)}</span></div><h2>Acesso restrito</h2><p class="small muted" style="margin-top:6px">O perfil <b>${esc(perfilEfetivo())}</b> não tem permissão para abrir esta tela. A tentativa foi registrada na auditoria.</p><div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#${perfilEfetivo()==="Respondente"?"minhas":perfilEfetivo()==="RH Cliente"?"portal":perfilEfetivo()==="Gestor"?"dashdiag":"painel"}">Voltar ao início</a></div></div>`;

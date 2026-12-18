@@ -451,7 +451,7 @@
   if (typeof ALIAS === "object") ALIAS.trilha = "trilhas";
 
   const menuP = MENU.find(([g]) => g === "Menu");
-  const pessoasItem = menuP && (menuP[1] || []).find(x => x.n === "Pessoas");
+  const pessoasItem = menuP && (menuP[1] || []).find(x => x.n === "Clientes" || x.n === "Pessoas");
   if (pessoasItem && Array.isArray(pessoasItem.sub) && !pessoasItem.sub.some(x => x[0] === "trilhas")){
     pessoasItem.sub.push(["trilhas", "Trilhas e Avaliações"]);
   }

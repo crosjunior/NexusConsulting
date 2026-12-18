@@ -1257,16 +1257,11 @@
   ROUTES.respub = vResPub;
   if (typeof ALIAS === "object"){
     ALIAS.respub = "resultados";
-    ALIAS.assistente = "assistente";
+    ALIAS.assistente = "biblioteca";
+    ALIAS["assistente-diag"] = "biblioteca";
   }
 
-  /* Insere "Assistente passo a passo" logo após "Novo Diagnóstico" no submenu Diagnósticos */
-  const menuPrincipal = MENU.find(([g]) => g === "Menu");
-  const diagItem = menuPrincipal && (menuPrincipal[1] || []).find(x => x.n === "Diagnósticos");
-  if (diagItem && Array.isArray(diagItem.sub) && !diagItem.sub.some(x => x[0] === "assistente")){
-    const idxBib = diagItem.sub.findIndex(x => x[0] === "biblioteca");
-    diagItem.sub.splice(idxBib >= 0 ? idxBib + 1 : 0, 0, ["assistente", "Assistente passo a passo"]);
-  }
+  /* "Assistente passo a passo" agora é acessado diretamente pelo botão na página Diagnósticos */
 
   /* CSS limpo e responsivo para stepper, onboarding, cards selecionáveis e impressão A4 */
   const st = document.createElement("style");

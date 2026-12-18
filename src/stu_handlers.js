@@ -9,9 +9,9 @@ MENU.push(
   {n:"Painel",i:"home",sub:[["painel","Visão geral"],["dashdiag","Diagnósticos"],["analytics","Indicadores"]]},
   {n:"Comercial",i:"building",sub:[["clientes","Clientes"],["crm","CRM e Funil"],["catalogo","Serviços"]]},
   {n:"Contratos",i:"file",sub:[["contratos","Contratos"],["financeiro","Financeiro"]]},
-  {n:"Projetos",i:"kanban",sub:[["projetos","Projetos"],["agenda","Agenda e Horas"]]},
-  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Novo Diagnóstico"],["campanhas","Campanhas"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
-  {n:"Pessoas",i:"users",sub:[["avaliacoes","Avaliação 180/360"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]},
+  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
+  {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]},
+  {n:"Clientes",i:"users",sub:[["andamento","Visão geral"],["avaliacoes","Avaliação 180/360"],["aprovacoes","Aprovações"],["gestao-acessos","Gestão de acessos"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]},
   {n:"Conformidade",i:"shield",sub:[["nr01","NR-01 e Clima"],["conformidade","Controles"],["planos","Planos de ação"],["notificacoes","Notificações"]]}
  ]],
  ["Outros",[
@@ -30,7 +30,7 @@ function navBadge(n){
   if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length;
   return 0;
 }
-Object.assign(ALIAS, {form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
+Object.assign(ALIAS, {form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", diagdash:"biblioteca", assistente:"biblioteca", "assistente-diag":"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
 Object.assign(ROUTES, {
   formularios:vBiblioteca, biblioteca:vBiblioteca, builder:()=>{ const f = instSel(); return f ? vForm(f.id) : vBiblioteca(); },
   regras:vRegras, testes:vTestes, simulador:vSimulador, versoes:vVersoes,

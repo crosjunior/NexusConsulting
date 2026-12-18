@@ -53,8 +53,26 @@ async function sbOnLogin(session){
     }
     if (!data){ SB.erro = "Usuário sem consultoria vinculada"; SB.status = SB.erro; sbRefreshBadge(); return; }
     SB.ctx = data; SB.ok = true; SB.erro = ""; SB.status = "Conectado";
-    const mapa = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",respondente:"Respondente",rh_cliente:"RH Cliente"};
+    const mapa = {dono:"Dono",consultor:"Consultor",analista:"Analista",gestor:"Gestor",profissional:"Profissional",respondente:"Respondente",rh_cliente:"RH Cliente"};
     if (mapa[data.perfil]) S.perfil = mapa[data.perfil];
+    if (data.perfil === "profissional" && typeof AP_STATE !== "undefined"){
+      try {
+        const vr = await SB.client.rpc("verificar_meu_acesso_profissional");
+        if (vr && vr.data && vr.data.liberado){
+          AP_STATE.meuAcesso = vr.data;
+          AP_STATE.bloqueioMsg = "";
+          if (!/^prof-/.test(rota())) location.hash = "prof-home";
+        } else {
+          AP_STATE.meuAcesso = null;
+          AP_STATE.bloqueioMsg = (vr && vr.data && vr.data.mensagem) || "Seu período de acesso expirou";
+          location.hash = "acesso-bloqueado";
+        }
+      } catch(e){
+        AP_STATE.meuAcesso = null;
+        AP_STATE.bloqueioMsg = "Seu período de acesso expirou";
+        location.hash = "acesso-bloqueado";
+      }
+    }
     S.tenant.consultor = data.nome || S.tenant.consultor; S.tenant.nome = data.consultoria || S.tenant.nome;
     if (!SB.tipos) await sbLoadTipos();
     await sbPull();

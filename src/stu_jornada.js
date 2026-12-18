@@ -455,7 +455,7 @@ Object.assign(HANDLERS, {
 /* ---------- rotas, menu e orientação ---------- */
 ROUTES.jornadas = vJornadas;
 ROUTES.jornada = () => vJornada(rota().slice(8));
-{ const g = MENU.find(([n,items]) => items.some(it => it.n==="Diagnósticos")); if (g){ const it = g[1].find(x=>x.n==="Diagnósticos"); if (it && it.sub && !it.sub.some(s=>s[0]==="jornadas")) it.sub.unshift(["jornadas","Jornadas"]); } }
+/* Jornadas agora possui item próprio no menu principal junto com Campanhas */
 if (typeof UX_PAI!=="undefined") UX_PAI.jornada = "jornadas";
 if (typeof GUIAS!=="undefined") Object.assign(GUIAS, {
   jornadas:{t:"Jornadas", o:"Programas de diagnóstico por empresa: quem participa, quais diagnósticos em sequência, convites, resultados, 9 Box e PDI.", c:"Clique em “Nova jornada”: escolha o cliente, cole a lista de e-mails, monte a trilha e envie. Convites, próxima etapa, lembretes e confirmações são automáticos.", obj:"Aplicar diagnósticos na empresa inteira com o mínimo de trabalho manual e acompanhar tudo num só lugar."},
