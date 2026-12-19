@@ -99,13 +99,8 @@ html.dark .nx-guia-x{color:#f5e6b3}`;
   document.head.appendChild(st);
 })();
 function guiaInserir(){
-  if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
-  const v = $("#view"); if (!v || v.querySelector(".nx-guia")) return;
-  const k = guiaChave(rota()); if (!k || guiaFechada(k)) return;
-  const col = v.querySelector(".ux-360 > div:last-child");
-  if (col){ const back = col.querySelector(".ux-pageback"); (back || col).insertAdjacentHTML(back ? "afterend" : "afterbegin", guiaHtml(k, true)); return; }
-  const ap = [...v.querySelectorAll(":scope > .ux-syncwarn, :scope > .ux-tabs, :scope > .ux-pageback")].pop();
-  if (ap) ap.insertAdjacentHTML("afterend", guiaHtml(k, true)); else v.insertAdjacentHTML("afterbegin", guiaHtml(k, true));
+  // Banners amarelos de orientação desativados nas páginas (disponíveis apenas via "Me ajude").
+  return;
 }
 { const _r = render; render = function(keep){ _r(keep); try { guiaInserir(); } catch(e){ console.error(e); } }; }
 
@@ -116,7 +111,6 @@ function ajudaContexto(){
   const F = typeof toursFeitos==="function" ? toursFeitos() : {};
   const html = uxCabecalho("Me ajude", GUIAS[k] ? "Você está em: " + esc(GUIAS[k].t) : "Ajuda da plataforma")
    + `<div style="margin-top:14px">${k ? guiaHtml(k, false) : '<p class="small muted">Ainda não há orientação específica para esta tela.</p>'}</div>`
-   + (k && guiaFechada(k) ? `<button class="btn sm" data-act="guia-reabrir" data-k="${k}">${ico("search")} Mostrar a orientação no topo desta página</button>` : "")
    + `<h3 style="margin:18px 0 8px">Passo a passo guiado ${tours.length?"para esta página":""}</h3>`
    + (tours.length ? tours.map(t => `<button class="card aj-card" data-act="tour" data-id="${t.id}" style="width:100%;margin-bottom:8px"><span class="aj-ico">${ico(t.i,18)}</span><div style="flex:1;min-width:0;text-align:left"><b>${esc(t.t)}</b><p class="xs muted" style="margin-top:4px">${esc(t.d)}</p><div class="xs" style="margin-top:6px">${t.passos.length} passos${F[t.id]?' · <span style="color:var(--ok)">concluído</span>':""}</div></div></button>`).join("")
       : '<p class="small muted">Não há tour específico para esta tela. Veja todos na central de ajuda.</p>')
