@@ -878,7 +878,7 @@ begin
 end $$;
 
 do $$ begin
-  perform cron.schedule('expirar-acessos', '0 3 * * *', $$select public.expirar_acessos_diario();$$);
+  perform cron.schedule('expirar-acessos', '0 3 * * *', 'select public.expirar_acessos_diario();');
 exception when undefined_table or invalid_schema_name or undefined_function then
   null;
 end $$;
