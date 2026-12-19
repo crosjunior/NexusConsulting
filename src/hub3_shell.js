@@ -72,11 +72,13 @@ function chartDonut(segs, o={}){
 }
 function chartRadar(labels, series, o={}){
   if (!window.ApexCharts) return svg_chartRadar(labels, series, o);
-  const max = o.max||5;
-  return apx(merge(baseOpts(), {chart:{type:"radar",height:340,dropShadow:{enabled:false}},series:series.map(s=>({name:s.name||"Atual",data:s.vals.map(v=>+(+v).toFixed(2))})),labels,
-    colors:series.map(s=>cssv(s.c)),stroke:{width:2,dashArray:series.map(s=>s.dash?5:0)},fill:{opacity:series.map(s=>s.dash?0:.2)},markers:{size:series.map(s=>s.dash?0:4),strokeWidth:0},
-    yaxis:{min:0,max,tickAmount:max===5?5:4,labels:{formatter:v=>Math.round(v)}},xaxis:{labels:{style:{fontSize:"11px",fontWeight:500}}},legend:{show:series.length>1,position:"bottom"},
-    plotOptions:{radar:{polygons:{strokeColors:isDark()?"#1d2939":"#e4e7ec",connectorColors:isDark()?"#1d2939":"#e4e7ec",fill:{colors:["transparent"]}}}}}), 340);
+  const max = o.max||5, h = o.h||340;
+  const radarPlot = {polygons:{strokeColors:isDark()?"#1d2939":"#e4e7ec",connectorColors:isDark()?"#1d2939":"#e4e7ec",fill:{colors:["transparent"]}}};
+  if (o.size) radarPlot.size = o.size;
+  return apx(merge(baseOpts(), {chart:{type:"radar",height:h,dropShadow:{enabled:false}},series:series.map(s=>({name:s.name||"Atual",data:s.vals.map(v=>+(+v).toFixed(2))})),labels,
+    colors:series.map(s=>cssv(s.c)),stroke:{width:2.5,dashArray:series.map(s=>s.dash?5:0)},fill:{opacity:series.map(s=>s.dash?0:.22)},markers:{size:series.map(s=>s.dash?0:4.5),strokeWidth:0},
+    yaxis:{min:0,max,tickAmount:max===5?5:4,labels:{formatter:v=>Math.round(v)}},xaxis:{labels:{style:{fontSize:o.fontSize||"12px",fontWeight:600,colors:labels.map(()=>isDark()?"#cbd5e1":"#344054")}}},legend:{show:series.length>1,position:"bottom"},
+    plotOptions:{radar:radarPlot}}), h);
 }
 function chartLine(pts, o={}){
   if (!window.ApexCharts) return svg_chartLine(pts, o);

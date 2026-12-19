@@ -2960,11 +2960,13 @@ function chartDonut(segs, o={}){
 }
 function chartRadar(labels, series, o={}){
   if (!window.ApexCharts) return svg_chartRadar(labels, series, o);
-  const max = o.max||5;
-  return apx(merge(baseOpts(), {chart:{type:"radar",height:340,dropShadow:{enabled:false}},series:series.map(s=>({name:s.name||"Atual",data:s.vals.map(v=>+(+v).toFixed(2))})),labels,
-    colors:series.map(s=>cssv(s.c)),stroke:{width:2,dashArray:series.map(s=>s.dash?5:0)},fill:{opacity:series.map(s=>s.dash?0:.2)},markers:{size:series.map(s=>s.dash?0:4),strokeWidth:0},
-    yaxis:{min:0,max,tickAmount:max===5?5:4,labels:{formatter:v=>Math.round(v)}},xaxis:{labels:{style:{fontSize:"11px",fontWeight:500}}},legend:{show:series.length>1,position:"bottom"},
-    plotOptions:{radar:{polygons:{strokeColors:isDark()?"#1d2939":"#e4e7ec",connectorColors:isDark()?"#1d2939":"#e4e7ec",fill:{colors:["transparent"]}}}}}), 340);
+  const max = o.max||5, h = o.h||340;
+  const radarPlot = {polygons:{strokeColors:isDark()?"#1d2939":"#e4e7ec",connectorColors:isDark()?"#1d2939":"#e4e7ec",fill:{colors:["transparent"]}}};
+  if (o.size) radarPlot.size = o.size;
+  return apx(merge(baseOpts(), {chart:{type:"radar",height:h,dropShadow:{enabled:false}},series:series.map(s=>({name:s.name||"Atual",data:s.vals.map(v=>+(+v).toFixed(2))})),labels,
+    colors:series.map(s=>cssv(s.c)),stroke:{width:2.5,dashArray:series.map(s=>s.dash?5:0)},fill:{opacity:series.map(s=>s.dash?0:.22)},markers:{size:series.map(s=>s.dash?0:4.5),strokeWidth:0},
+    yaxis:{min:0,max,tickAmount:max===5?5:4,labels:{formatter:v=>Math.round(v)}},xaxis:{labels:{style:{fontSize:o.fontSize||"12px",fontWeight:600,colors:labels.map(()=>isDark()?"#cbd5e1":"#344054")}}},legend:{show:series.length>1,position:"bottom"},
+    plotOptions:{radar:radarPlot}}), h);
 }
 function chartLine(pts, o={}){
   if (!window.ApexCharts) return svg_chartLine(pts, o);
@@ -9746,10 +9748,14 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         </tr>`), {empty:"Nenhum relatório salvo ainda. Clique em <b>Relatório</b> em qualquer diagnóstico acima para gerar o primeiro."})}</div>` : "");
   }
 
-  function vResPub(){
-    const linkId = rota().slice(7);
+  const RP_ST = {
+    linkId: "", empresa: "", depto: "", cargo: "", prof: "",
+    sortBy: "data", sortDir: "desc"
+  };
+
+  function rpResolveDetail(linkId){
     let d = RES_HUB.detail[linkId];
-    if (linkId.startsWith("loc_")){
+    if (linkId && linkId.startsWith("loc_")){
       const loc = localPubSources().find(x => x.id === linkId);
       if (loc){
         const dimsMap = {}, dailyMap = {};
@@ -9759,7 +9765,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           if (dia) dailyMap[dia] = (dailyMap[dia]||0)+1;
         });
         d = {
-          fonte:"public_link", id:loc.id, instrument_id:loc.instrument_id, slug:loc.slug, nome:loc.nome,
+          fonte:"public_link", id:loc.id, client_id:loc.client_id, instrument_id:loc.instrument_id, slug:loc.slug, nome:loc.nome,
           ativo:loc.ativo, anonimo:loc.anonimo, k:S.politicas.k||5, total:loc.total, indice:loc.indice,
           favorabilidade:null, enps:null,
           dimensoes:Object.entries(dimsMap).map(([dm,vs])=>({d:dm,pct:Math.round(avg(vs)),n:vs.length})),
@@ -9768,54 +9774,423 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         };
       }
     }
+    return d;
+  }
+
+  function rpTone(v){ return v == null ? "mut" : (v >= 70 ? "ok" : v >= 55 ? "warn" : "crit"); }
+  function rpColor(v){ return v == null ? "var(--muted)" : (v >= 70 ? "var(--ok)" : v >= 55 ? "var(--warn)" : "var(--crit)"); }
+  function rpFaixaLabel(v){ return v == null ? "—" : (v >= 70 ? "Saudável" : v >= 55 ? "Atenção" : "Crítico"); }
+
+  function rpCompute(linkId){
+    const d = rpResolveDetail(linkId);
+    if (!d || d.loading || d.erro) return { d };
+    const inst = instByRef(d.instrument_id, d.instrument_id);
+    const cols = S.colaboradores || [];
+    const sets = S.setores || [];
+    const defaultCid = d.client_id || (inst && inst.cliente) || "";
+
+    const enriched = (Array.isArray(d.respostas) ? d.respostas : []).map((r, idx) => {
+      const ident = r.ident || {};
+      const emailLow = String(ident.email || "").trim().toLowerCase();
+      const nomeLow = String(ident.nome || "").trim().toLowerCase();
+      let col = null;
+      if (!r.anon){
+        if (emailLow) col = cols.find(p => String(p.email || "").trim().toLowerCase() === emailLow) || null;
+        if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase() === nomeLow) || null;
+        if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase().startsWith(nomeLow + " ")) || null;
+      }
+      const setorObj = col && col.setor ? sets.find(s => s.id === col.setor || s.nome === col.setor) : null;
+      const empId = (col && col.cliente) || ident.cliente_id || defaultCid || "";
+      const empObj = empId ? CLI(empId) : null;
+      const empresaNome = (empObj && empObj.fantasia) || ident.empresa || "Geral";
+      const depto = (setorObj && setorObj.nome) || (col && col.setor && !col.setor.includes("_s") ? col.setor : "") || ident.setor || ident.departamento || "Não informado";
+      const cargo = (col && col.cargo) || ident.cargo || "Não informado";
+      const nomeCompleto = r.anon
+        ? "Participante anônimo"
+        : ((col && col.nome) || ident.nome || (can("verIdent") ? "Participante identificado" : "Protegido (LGPD)"));
+      const foto = (col && col.foto) || ident.foto || "";
+      const dimsRow = (Array.isArray(r.dims) ? r.dims : []).map(dm => ({ d: dm.d, pct: Math.round(Number(dm.pct || 0)) }));
+      const geral = r.geral != null ? Math.round(Number(r.geral)) : (dimsRow.length ? Math.round(avg(dimsRow.map(x => x.pct))) : null);
+      const dataMs = r.data ? (new Date(r.data).getTime() || 0) : 0;
+      const personKey = r.anon ? ("anon_" + idx) : (col ? ("col_" + col.id) : (emailLow || nomeCompleto.toLowerCase()));
+      return {
+        idx, raw: r, anon: !!r.anon, col, personKey,
+        nomeCompleto, foto, depto, cargo, empresaId: empId, empresaNome,
+        data: r.data, dataMs, geral, dims: dimsRow
+      };
+    });
+
+    const optEmps = [...new Set(enriched.map(x => x.empresaNome))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    const optDeptos = [...new Set(enriched.map(x => x.depto))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    const optCargos = [...new Set(enriched.map(x => x.cargo))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    const optProfs = [...new Set(enriched.map(x => x.nomeCompleto))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+
+    const hasFilter = !!(RP_ST.empresa || RP_ST.depto || RP_ST.cargo || RP_ST.prof);
+    const qProf = (RP_ST.prof || "").trim().toLowerCase();
+    const filtered = enriched.filter(x =>
+      (!RP_ST.empresa || x.empresaNome === RP_ST.empresa) &&
+      (!RP_ST.depto || x.depto === RP_ST.depto) &&
+      (!RP_ST.cargo || x.cargo === RP_ST.cargo) &&
+      (!qProf || x.nomeCompleto.toLowerCase().includes(qProf))
+    );
+
+    // Dimensões recalculadas conforme recorte
+    let dims = [];
+    if (!hasFilter && Array.isArray(d.dimensoes) && d.dimensoes.length){
+      dims = d.dimensoes.map(x => ({ d: x.d, pct: Math.round(Number(x.pct || 0)), n: Number(x.n || 0) }));
+    } else {
+      const dmMap = {};
+      filtered.forEach(r => r.dims.forEach(dm => (dmMap[dm.d] = dmMap[dm.d] || []).push(dm.pct)));
+      dims = Object.entries(dmMap).map(([dm, vs]) => ({ d: dm, pct: Math.round(avg(vs)), n: vs.length }));
+    }
+    dims.sort((a,b) => a.pct - b.pct);
+
+    const gerals = filtered.map(x => x.geral).filter(v => v != null);
+    const total = hasFilter ? filtered.length : (d.total != null ? Number(d.total) : enriched.length);
+    const indice = !hasFilter && d.indice != null ? Math.round(Number(d.indice)) : (gerals.length ? Math.round(avg(gerals)) : null);
+    const favorabilidade = !hasFilter && d.favorabilidade != null
+      ? Number(d.favorabilidade)
+      : (dims.length ? Math.round(dims.filter(x => x.pct >= 70).length / dims.length * 100) : null);
+    const enps = !hasFilter ? d.enps : null;
+
+    // Diário
+    const dayMap = {};
+    filtered.forEach(r => { const k = String(r.data || "").slice(0,10); if (k) dayMap[k] = (dayMap[k] || 0) + 1; });
+    const diario = (!hasFilter && Array.isArray(d.diario) && d.diario.length)
+      ? d.diario.map(x => ({ l: String(x.dia || "").slice(5), v: Number(x.n || 0) }))
+      : Object.entries(dayMap).sort((a,b)=>a[0].localeCompare(b[0])).slice(-14).map(([k,v]) => ({ l: k.slice(5), v }));
+
+    // Ordenação
+    const mul = RP_ST.sortDir === "asc" ? 1 : -1;
+    const sorted = filtered.slice().sort((a, b) => {
+      switch (RP_ST.sortBy){
+        case "prof": return a.nomeCompleto.localeCompare(b.nomeCompleto) * mul;
+        case "depto": return a.depto.localeCompare(b.depto) * mul;
+        case "cargo": return a.cargo.localeCompare(b.cargo) * mul;
+        case "geral": return ((a.geral ?? -1) - (b.geral ?? -1)) * mul;
+        case "dims": {
+          const avA = a.dims.length ? avg(a.dims.map(x=>x.pct)) : -1;
+          const avB = b.dims.length ? avg(b.dims.map(x=>x.pct)) : -1;
+          return (avA - avB) * mul;
+        }
+        case "data":
+        default: return (a.dataMs - b.dataMs) * mul;
+      }
+    });
+
+    return { d, inst, enriched, filtered, sorted, dims, total, indice, favorabilidade, enps, diario, hasFilter, optEmps, optDeptos, optCargos, optProfs };
+  }
+
+  function rpOpenKpiDrawer(linkId, kind){
+    const st = rpCompute(linkId);
+    if (!st.d) return;
+    const { d, filtered, dims, total, indice, favorabilidade, enps, hasFilter } = st;
+    const recorteTxt = hasFilter ? `Recorte filtrado (${filtered.length} de ${st.enriched.length} participações)` : `Visão completa (${total} participações)`;
+    let body = "";
+    if (kind === "respostas"){
+      const byEmp = {}, byDep = {}, byCar = {};
+      filtered.forEach(r => {
+        byEmp[r.empresaNome] = (byEmp[r.empresaNome] || 0) + 1;
+        byDep[r.depto] = (byDep[r.depto] || 0) + 1;
+        byCar[r.cargo] = (byCar[r.cargo] || 0) + 1;
+      });
+      const mkGrp = (tit, obj) => `<div class="card flat" style="margin-bottom:12px"><b class="small" style="display:block;margin-bottom:8px">${tit}</b>
+        ${Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div style="margin-bottom:7px"><div class="row between xs"><span>${esc(k)}</span><b>${n} (${filtered.length?Math.round(n/filtered.length*100):0}%)</b></div><div class="bar" style="height:6px;margin-top:3px"><i style="width:${filtered.length?Math.round(n/filtered.length*100):0}%;background:var(--accent)"></i></div></div>`).join("") || '<span class="xs muted">Sem registros.</span>'}</div>`;
+      body = `<div class="grid g2" style="margin-bottom:14px">
+        <div class="card flat"><div class="xs muted">Total no recorte</div><div style="font-size:26px;font-weight:700">${total}</div></div>
+        <div class="card flat"><div class="xs muted">Modo de coleta</div><div style="font-size:15px;font-weight:600;margin-top:6px">${d.anonimo ? `Anônimo (k ≥ ${d.k||5})` : "Identificado"}</div></div>
+      </div>` + mkGrp("Participações por empresa", byEmp) + mkGrp("Participações por departamento", byDep) + mkGrp("Participações por cargo", byCar);
+    } else if (kind === "indice"){
+      const gs = filtered.map(r => r.geral).filter(v => v != null).sort((a,b)=>a-b);
+      const med = gs.length ? gs[Math.floor(gs.length/2)] : null;
+      const minV = gs.length ? gs[0] : null, maxV = gs.length ? gs[gs.length-1] : null;
+      const fOk = gs.filter(v=>v>=70).length, fWarn = gs.filter(v=>v>=55&&v<70).length, fCrit = gs.filter(v=>v<55).length;
+      body = `<div class="grid g3" style="margin-bottom:14px">
+        <div class="card flat"><div class="xs muted">Média geral</div><div style="font-size:24px;font-weight:700;color:${rpColor(indice)}">${indice ?? "—"}</div></div>
+        <div class="card flat"><div class="xs muted">Mediana</div><div style="font-size:24px;font-weight:700">${med ?? "—"}</div></div>
+        <div class="card flat"><div class="xs muted">Amplitude</div><div style="font-size:18px;font-weight:700;margin-top:4px">${minV!=null?`${minV} – ${maxV}`:"—"}</div></div>
+      </div>
+      <div class="card flat" style="margin-bottom:14px"><b class="small" style="display:block;margin-bottom:10px">Distribuição por faixa de desempenho</b>
+        ${[["Saudável (70–100)", fOk, "var(--ok)"],["Atenção (55–69)", fWarn, "var(--warn)"],["Crítico (0–54)", fCrit, "var(--crit)"]].map(([l,n,c])=>`<div style="margin-bottom:8px"><div class="row between xs"><span>${l}</span><b>${n} profissional(is)</b></div><div class="bar" style="height:7px;margin-top:3px"><i style="width:${gs.length?Math.round(n/gs.length*100):0}%;background:${c}"></i></div></div>`).join("")}
+      </div>
+      <div class="card flat"><b class="small" style="display:block;margin-bottom:10px">Ranking de dimensões</b>
+        ${dims.slice().sort((a,b)=>b.pct-a.pct).map(x=>`<div class="row between small" style="padding:5px 0;border-top:1px solid var(--line)"><span>${esc(x.d)}</span><span class="pill p-${rpTone(x.pct)}">${x.pct}/100</span></div>`).join("") || '<span class="xs muted">Sem dimensões.</span>'}
+      </div>`;
+    } else if (kind === "fav"){
+      const favDims = dims.filter(x=>x.pct>=70), atenDims = dims.filter(x=>x.pct>=55&&x.pct<70), critDims = dims.filter(x=>x.pct<55);
+      body = `<div class="card flat" style="margin-bottom:14px"><div class="xs muted">Índice de favorabilidade</div>
+        <div style="font-size:30px;font-weight:700;color:var(--accent)">${favorabilidade != null ? pct(favorabilidade) : "—"}</div>
+        <p class="xs muted" style="margin-top:6px">Representa a proporção de avaliações em zona favorável (respostas 4–5 ou dimensões ≥ 70).</p></div>
+        <div class="grid g3" style="margin-bottom:14px">
+          <div class="card flat"><div class="xs muted">Dimensões favoráveis</div><div style="font-size:20px;font-weight:700;color:var(--ok)">${favDims.length}</div></div>
+          <div class="card flat"><div class="xs muted">Em atenção</div><div style="font-size:20px;font-weight:700;color:var(--warn)">${atenDims.length}</div></div>
+          <div class="card flat"><div class="xs muted">Críticas</div><div style="font-size:20px;font-weight:700;color:var(--crit)">${critDims.length}</div></div>
+        </div>
+        <div class="card flat"><b class="small" style="display:block;margin-bottom:8px">Dimensões por favorabilidade</b>
+          ${dims.slice().sort((a,b)=>b.pct-a.pct).map(x=>`<div style="margin-bottom:7px"><div class="row between xs"><span>${esc(x.d)}</span><b>${x.pct}%</b></div><div class="bar" style="height:6px;margin-top:3px"><i style="width:${x.pct}%;background:${rpColor(x.pct)}"></i></div></div>`).join("") || '<span class="xs muted">Sem dados.</span>'}
+        </div>`;
+    } else {
+      const zona = enps == null ? "Não coletado neste instrumento" : (enps >= 50 ? "Zona de Excelência" : enps >= 30 ? "Zona de Qualidade" : enps >= 0 ? "Zona de Aperfeiçoamento" : "Zona Crítica");
+      body = `<div class="card flat" style="margin-bottom:14px"><div class="xs muted">eNPS (Employee Net Promoter Score)</div>
+        <div style="font-size:32px;font-weight:700;color:${enps==null?"var(--muted)":enps>=30?"var(--ok)":"var(--warn)"}">${enps != null ? Math.round(enps) : "—"}</div>
+        <div class="small" style="margin-top:6px"><b>${zona}</b></div>
+        <p class="xs muted" style="margin-top:6px">Calculado pela diferença entre % de promotores (notas 9–10) e % de detratores (notas 0–6) quando o instrumento inclui pergunta eNPS.</p></div>`;
+    }
+    const titMap = { respostas:"Detalhes · Respostas válidas", indice:"Detalhes · Índice geral", fav:"Detalhes · Favorabilidade", enps:"Detalhes · eNPS" };
+    uxDrawer(`<div class="row between" style="margin-bottom:12px"><div><div class="xs muted">${esc(d.nome)}</div><h2 style="margin:2px 0 0">${titMap[kind]||"Detalhes do indicador"}</h2><div class="xs muted" style="margin-top:2px">${esc(recorteTxt)}</div></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>${body}`, false);
+  }
+
+  function rpOpenDimDrawer(linkId, dimName){
+    const st = rpCompute(linkId);
+    if (!st.d) return;
+    const dimObj = st.dims.find(x => x.d === dimName);
+    const items = st.filtered.map(r => {
+      const hit = r.dims.find(dm => dm.d === dimName);
+      return hit ? { r, pct: hit.pct } : null;
+    }).filter(Boolean).sort((a,b) => a.pct - b.pct);
+    const html = `<div class="row between" style="margin-bottom:14px">
+      <div><div class="xs muted">Dimensão · ${esc(st.d.nome)}</div><h2 style="margin:2px 0 0">${esc(dimName)}</h2></div>
+      <button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button>
+    </div>
+    <div class="grid g3" style="margin-bottom:14px">
+      <div class="card flat"><div class="xs muted">Média</div><div style="font-size:26px;font-weight:700;color:${rpColor(dimObj&&dimObj.pct)}">${dimObj?dimObj.pct:"—"}</div></div>
+      <div class="card flat"><div class="xs muted">Classificação</div><div style="margin-top:6px"><span class="pill p-${rpTone(dimObj&&dimObj.pct)}">${rpFaixaLabel(dimObj&&dimObj.pct)}</span></div></div>
+      <div class="card flat"><div class="xs muted">Avaliações</div><div style="font-size:24px;font-weight:700">${items.length}</div></div>
+    </div>
+    ${can("editar") ? `<div class="row" style="margin-bottom:14px"><button class="btn sm primary" data-act="plano-de-dim" data-t="${esc(dimName + " — " + st.d.nome)}">${ico("plus",14)} Criar plano de ação para esta dimensão</button></div>` : ""}
+    <div class="card flat"><b class="small" style="display:block;margin-bottom:10px">Resultados por participante (clique para abrir o perfil)</b>
+      ${items.map(it => `<button type="button" class="rp-dim-row" style="width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);cursor:pointer" data-act="rp-prof-drawer" data-link="${esc(linkId)}" data-idx="${it.r.idx}" data-dim="${esc(dimName)}">
+        <div class="row between nowrap" style="gap:10px">
+          <div class="row nowrap" style="gap:8px;min-width:0">${avatar(it.r.nomeCompleto,"sm",it.r.foto)}<div style="min-width:0"><div class="small b" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.r.nomeCompleto)}</div><div class="xs muted">${esc(it.r.depto)} · ${esc(it.r.cargo)}</div></div></div>
+          <span class="pill p-${rpTone(it.pct)}">${it.pct}/100</span>
+        </div>
+        <div class="bar" style="height:6px;margin-top:6px"><i style="width:${it.pct}%;background:${rpColor(it.pct)}"></i></div>
+      </button>`).join("") || '<p class="xs muted">Nenhum participante com pontuação nesta dimensão.</p>'}
+    </div>`;
+    uxDrawer(html, false);
+  }
+
+  function rpOpenProfDrawer(linkId, respIdx, focusDim){
+    const st = rpCompute(linkId);
+    if (!st.d) return;
+    const item = st.enriched.find(x => x.idx === Number(respIdx));
+    if (!item) return;
+    const mesmas = st.enriched.filter(x => x.personKey === item.personKey).sort((a,b) => b.dataMs - a.dataMs);
+    const dimMediaMap = {};
+    st.dims.forEach(dm => { dimMediaMap[dm.d] = dm.pct; });
+    const selDim = focusDim || (item.dims[0] ? item.dims[0].d : "");
+    const selDimObj = item.dims.find(x => x.d === selDim) || null;
+    const mediaGrupoDim = selDimObj && dimMediaMap[selDimObj.d] != null ? dimMediaMap[selDimObj.d] : null;
+    const deltaDim = selDimObj && mediaGrupoDim != null ? (selDimObj.pct - mediaGrupoDim) : null;
+
+    const radarHtml = item.dims.length >= 3
+      ? `<div class="card flat" style="margin-bottom:14px"><b class="small" style="display:block;margin-bottom:4px">Radar individual × Média do grupo</b>
+          ${chartRadar(item.dims.map(x=>x.d), [
+            { name: item.nomeCompleto.split(" ")[0], vals: item.dims.map(x=>x.pct), c: "#465fff" },
+            { name: "Média do grupo", vals: item.dims.map(x=>dimMediaMap[x.d] ?? 0), c: "#94a3b8", dash: true }
+          ], { max: 100, h: 320, size: 115, fontSize: "11px" })}</div>`
+      : "";
+
+    const dimDetailHtml = selDimObj ? `<div class="card flat" style="margin-bottom:14px;border-left:4px solid ${rpColor(selDimObj.pct)}">
+      <div class="row between" style="gap:8px;margin-bottom:8px">
+        <div><div class="xs muted">Detalhes do resultado selecionado</div><h3 style="margin:2px 0 0">${esc(selDimObj.d)}</h3></div>
+        <span class="pill p-${rpTone(selDimObj.pct)}" style="font-size:13px">${selDimObj.pct}/100 · ${rpFaixaLabel(selDimObj.pct)}</span>
+      </div>
+      <div class="grid g3" style="margin-bottom:10px">
+        <div class="card flat" style="padding:10px"><div class="xs muted">Nota individual</div><div style="font-size:20px;font-weight:700;color:${rpColor(selDimObj.pct)}">${selDimObj.pct}</div></div>
+        <div class="card flat" style="padding:10px"><div class="xs muted">Média do recorte</div><div style="font-size:20px;font-weight:700">${mediaGrupoDim != null ? mediaGrupoDim : "—"}</div></div>
+        <div class="card flat" style="padding:10px"><div class="xs muted">Diferença (Δ)</div><div style="font-size:20px;font-weight:700;color:${deltaDim==null?"var(--muted)":deltaDim>=0?"var(--ok)":"var(--crit)"}">${deltaDim==null?"—":(deltaDim>=0?"+":"")+deltaDim}</div></div>
+      </div>
+      <p class="xs muted" style="margin:0 0 10px">${selDimObj.pct >= 70 ? "Ponto forte consolidado neste recorte. Recomenda-se potencializar e compartilhar boas práticas." : selDimObj.pct >= 55 ? "Desempenho em faixa de atenção. Recomenda-se alinhamento com a liderança e ações direcionadas no PDI." : "Oportunidade prioritária de desenvolvimento. Recomenda-se plano de ação imediato e acompanhamento próximo."}</p>
+      ${can("editar") ? `<button class="btn sm" data-act="plano-de-dim" data-t="${esc(selDimObj.d + " — " + item.nomeCompleto)}">${ico("plus",13)} Criar ação para ${esc(selDimObj.d)}</button>` : ""}
+    </div>` : "";
+
+    const html = `<div class="row between" style="align-items:flex-start;margin-bottom:14px">
+      <div class="row nowrap" style="gap:12px;align-items:center">
+        ${avatar(item.nomeCompleto, "lg", item.foto)}
+        <div>
+          <h2 style="margin:0;font-size:20px">${esc(item.nomeCompleto)}</h2>
+          <div class="xs muted" style="margin-top:3px">${esc(item.cargo)} · ${esc(item.depto)}</div>
+          <div class="row" style="gap:6px;margin-top:6px">
+            <span class="pill p-g">${ico("building",11)} ${esc(item.empresaNome)}</span>
+            <span class="pill p-mut">${ico("cal",11)} ${item.data ? new Date(item.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}) : "—"}</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button>
+    </div>
+    ${mesmas.length > 1 ? `<div style="margin-bottom:12px"><div class="xs muted" style="margin-bottom:6px">Participações deste profissional (${mesmas.length}):</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${mesmas.map(m => `<button type="button" class="btn sm ${m.idx===item.idx?"primary":""}" data-act="rp-prof-drawer" data-link="${esc(linkId)}" data-idx="${m.idx}">${m.data?new Date(m.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"Execução"} · ${m.geral??"—"}</button>`).join("")}</div></div>` : ""}
+    <div class="grid g2" style="margin-bottom:14px">
+      <div class="card flat"><div class="xs muted">Índice geral individual</div><div style="font-size:28px;font-weight:700;color:${rpColor(item.geral)}">${item.geral != null ? item.geral : "—"} <span class="xs muted" style="font-weight:500">/ 100</span></div></div>
+      <div class="card flat"><div class="xs muted">Classificação</div><div style="margin-top:8px"><span class="pill p-${rpTone(item.geral)}" style="font-size:13px">${rpFaixaLabel(item.geral)}</span></div></div>
+    </div>
+    ${dimDetailHtml}
+    <div class="card flat" style="margin-bottom:14px">
+      <div class="row between" style="margin-bottom:8px"><b class="small">Todos os resultados por dimensão</b><span class="xs muted">Clique em uma dimensão para detalhar</span></div>
+      ${item.dims.length ? item.dims.slice().sort((a,b)=>a.pct-b.pct).map(dm => {
+        const mg = dimMediaMap[dm.d];
+        const dl = mg != null ? dm.pct - mg : null;
+        const on = dm.d === selDim;
+        return `<button type="button" class="rp-prof-dim ${on?"on":""}" data-act="rp-prof-drawer" data-link="${esc(linkId)}" data-idx="${item.idx}" data-dim="${esc(dm.d)}">
+          <div class="row between small" style="gap:8px">
+            <span class="b">${esc(dm.d)}</span>
+            <span class="row nowrap" style="gap:6px">
+              ${dl!=null?`<span class="xs" style="color:${dl>=0?"var(--ok)":"var(--crit)"}">${dl>=0?"+":""}${dl} vs grupo</span>`:""}
+              <b class="num" style="color:${rpColor(dm.pct)}">${dm.pct}</b>
+            </span>
+          </div>
+          <div class="bar" style="height:7px;margin-top:5px"><i style="width:${Math.min(100,Math.max(0,dm.pct))}%;background:${rpColor(dm.pct)}"></i></div>
+        </button>`;
+      }).join("") : '<p class="xs muted">Sem dimensões registradas nesta participação.</p>'}
+    </div>
+    ${radarHtml}`;
+
+    uxDrawer(html, true);
+  }
+
+  function vResPub(){
+    const linkId = rota().slice(7);
+    if (RP_ST.linkId !== linkId){
+      RP_ST.linkId = linkId; RP_ST.empresa = ""; RP_ST.depto = ""; RP_ST.cargo = ""; RP_ST.prof = "";
+      RP_ST.sortBy = "data"; RP_ST.sortDir = "desc";
+    }
+    const st = rpCompute(linkId);
+    const d = st.d;
     if (!d && SB.ok){ setTimeout(() => ensureResPubDetail(linkId, false), 30); return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Buscando respostas e indicadores no banco de dados…</div>`; }
     if (!d || d.loading) return head("Resultados","Carregando diagnóstico…","","") + `<div class="card small muted" style="padding:28px;text-align:center">Calculando indicadores…</div>`;
     if (d.erro) return head("Resultados","Não foi possível carregar","","") + `<div class="empty">${esc(d.erro)} <a href="#resultados">Voltar</a></div>`;
 
-    const inst = instByRef(d.instrument_id, d.instrument_id);
+    const inst = st.inst;
     if (!canViewDiagResult(inst, "resultado")){
       return head("Resultados","Acesso restrito","","") + `<div class="empty">O administrador restringiu a visualização dos resultados deste diagnóstico. <a href="#resultados">Voltar</a></div>`;
     }
     const rc = (inst && inst.resultConfig) || {};
     const showIdx = rc.mostrar_indice !== false && rc.formato !== "qualitativo";
     const showDims = rc.mostrar_dimensoes !== false && rc.formato !== "resumo" && rc.formato !== "qualitativo";
-    const dims = Array.isArray(d.dimensoes) ? d.dimensoes : [];
-    const diario = (d.diario || []).map(x => ({l: String(x.dia || "").slice(5), v: Number(x.n || 0)}));
-    const resps = Array.isArray(d.respostas) ? d.respostas : [];
+    const { dims, total, indice, favorabilidade, enps, diario, sorted, enriched, hasFilter, optEmps, optDeptos, optCargos } = st;
     const base = typeof PUB_BASE !== "undefined" ? PUB_BASE : (location.origin + location.pathname);
     const pubUrl = d.slug ? base + "#pub-" + d.slug : "";
 
+    const kpiBtn = (kind, label, val, sub, icn, tone) => {
+      const t = TONE[tone];
+      return `<button type="button" class="card kpi fade-up rp-kpi-click" data-act="rp-kpi" data-link="${esc(linkId)}" data-k="${kind}" title="Clique para ver detalhes de ${esc(label)}">
+        <div class="row between" style="width:100%"><div class="ic" style="${t?`color:var(--${t})`:""}">${ico(icn,22)}</div><span class="xs muted rp-kpi-hint">Detalhes →</span></div>
+        <span class="small muted">${esc(label)}</span>
+        <span class="v num">${val}</span>
+        ${sub?`<span class="xs muted" style="margin-top:4px">${sub}</span>`:""}
+      </button>`;
+    };
+
+    const sortTh = (col, label, right) => {
+      const active = RP_ST.sortBy === col;
+      const arrow = active ? (RP_ST.sortDir === "asc" ? "↑" : "↓") : "⇅";
+      return `<th class="${right?"r":""}"><button type="button" class="rp-sort-th ${active?"on":""}" data-act="rp-sort" data-col="${col}">${esc(label)} <span class="rp-sort-ic">${arrow}</span></button></th>`;
+    };
+
+    const melhorDim = dims.length ? dims[dims.length - 1] : null;
+    const menorDim = dims.length ? dims[0] : null;
+
+    const miniBarsHtml = (rDims) => {
+      if (!showDims) return '<span class="xs muted">Oculto pela configuração</span>';
+      if (!rDims || !rDims.length) return '<span class="xs muted">—</span>';
+      const top = rDims.slice(0, 4);
+      return `<div class="rp-mini-bars">${top.map(dm => {
+        const curto = dm.d.length > 22 ? dm.d.slice(0, 20) + "…" : dm.d;
+        return `<div class="rp-mini-row" title="${esc(dm.d)}: ${dm.pct}/100">
+          <span class="rp-mini-lbl">${esc(curto)}</span>
+          <div class="bar rp-mini-track"><i style="width:${Math.min(100,Math.max(0,dm.pct))}%;background:${rpColor(dm.pct)}"></i></div>
+          <b class="num rp-mini-val" style="color:${rpColor(dm.pct)}">${dm.pct}</b>
+        </div>`;
+      }).join("")}${rDims.length > 4 ? `<div class="xs muted" style="margin-top:2px">+${rDims.length - 4} dimensão(ões) no painel</div>` : ""}</div>`;
+    };
+
     return `<div class="crumbs" style="margin-bottom:8px"><a href="#resultados">Resultados</a> / ${esc(d.nome)}</div>`
-    + head("Resultados · Link público", esc(d.nome), `${d.total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"} · Formato: ${esc(rc.formato||"completo")}`,
+    + head("Resultados · Link público", esc(d.nome), `${total} resposta(s) válidas · ${d.anonimo ? "Participação anônima (k ≥ " + (d.k||5) + ")" : "Participação identificada"} · Formato: ${esc(rc.formato||"completo")}`,
       `<button class="btn" data-act="respub-refresh" data-id="${esc(linkId)}">${ico("search",14)} Atualizar</button>${pubUrl?`<button class="btn" data-act="copy-txt" data-v="${esc(pubUrl)}">${ico("link",14)} Copiar link</button>`:""}${can("ver_relatorios")?`<button class="btn primary" data-act="rel-abrir-fonte" data-src="link:${esc(linkId)}">${ico("doc",14)} Gerar relatório</button>`:""}`)
     + (d.anonimo && d.total > 0 && d.total < (d.k || 5) ? `<div class="banner info"><span><b>Proteção LGPD (k-anonimato):</b> este diagnóstico tem ${d.total} resposta(s), abaixo do limiar k=${d.k||5}. Aguarde mais participações antes de compartilhar recortes por área.</span></div>` : "")
-    + `<div class="grid g4" style="margin-bottom:20px">
-        ${kpi("Respostas válidas", d.total, "coletadas pelo link", "users", d.total >= (d.k||5) ? "ok" : "warn")}
-        ${showIdx ? kpi("Índice geral", d.indice != null ? Math.round(d.indice) : "—", "média 0–100 das dimensões", "chart", d.indice >= 70 ? "ok" : d.indice >= 55 ? "warn" : "crit") : ""}
-        ${showIdx ? kpi("Favorabilidade", d.favorabilidade != null ? pct(d.favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc") : ""}
-        ${showIdx ? kpi("eNPS", d.enps != null ? Math.round(d.enps) : "—", "promotores − detratores", "star", d.enps == null ? "" : d.enps >= 30 ? "ok" : "warn") : ""}
-      </div>`
-    + (showDims ? `<div class="grid g2" style="margin-bottom:20px">
-        <div class="card"><div class="card-h"><h3>Resultado por dimensão</h3><span class="xs muted">menor para maior</span></div>
-          ${dims.length ? dims.map(x => `<div style="padding:9px 0;border-top:1px solid var(--line)">
-            <div class="row between small"><b>${esc(x.d)}</b><div class="row" style="gap:8px"><b class="num">${Math.round(x.pct)}</b>${can("editar") && x.pct < 65 ? `<button class="btn sm ghost" data-act="plano-de-dim" data-t="${esc(x.d + " — " + d.nome)}" title="Criar plano de ação">${ico("plus",12)} Ação</button>` : ""}</div></div>
-            <div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,Math.max(0,x.pct))}%;background:${x.pct>=70?"var(--ok)":x.pct>=55?"var(--warn)":"var(--crit)"}"></i></div>
-            <div class="xs muted" style="margin-top:3px">${x.n} avaliação(ões)</div>
-          </div>`).join("") : `<p class="small muted">Sem perguntas pontuáveis com respostas ainda.</p>`}
+    + `<div class="card" style="padding:14px 16px;margin-bottom:18px">
+        <div class="row between" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
+          <div class="row" style="gap:8px">${ico("filter",16)}<b class="small">Filtros da visão completa</b><span class="pill p-g">${sorted.length} de ${enriched.length} participação(ões)</span></div>
+          ${hasFilter ? `<button type="button" class="btn sm ghost" data-act="rp-clear-filters">Limpar filtros</button>` : `<span class="xs muted">Filtre por empresa, departamento, cargo ou profissional</span>`}
         </div>
-        <div class="card"><div class="card-h"><h3>${dims.length >= 3 ? "Radar das dimensões" : "Evolução de respostas (14 dias)"}</h3></div>
-          ${dims.length >= 3 ? chartRadar(dims.map(x => x.d), [{name:"Atual", vals:dims.map(x => Math.round(x.pct)), c:"#465fff"}], {max:100})
-            : (diario.length ? chartCols(diario, {h:220, name:"Respostas"}) : `<p class="small muted">Aguardando mais respostas para exibir o gráfico.</p>`)}
+        <div class="grid g4" style="gap:10px">
+          <div class="field" style="margin:0"><label for="rpFiltEmp" class="xs muted">Empresa</label>
+            <select id="rpFiltEmp"><option value="">Todas as empresas (${optEmps.length})</option>${optEmps.map(e=>`<option value="${esc(e)}" ${RP_ST.empresa===e?"selected":""}>${esc(e)}</option>`).join("")}</select>
+          </div>
+          <div class="field" style="margin:0"><label for="rpFiltDep" class="xs muted">Departamento</label>
+            <select id="rpFiltDep"><option value="">Todos os departamentos (${optDeptos.length})</option>${optDeptos.map(dp=>`<option value="${esc(dp)}" ${RP_ST.depto===dp?"selected":""}>${esc(dp)}</option>`).join("")}</select>
+          </div>
+          <div class="field" style="margin:0"><label for="rpFiltCar" class="xs muted">Cargo</label>
+            <select id="rpFiltCar"><option value="">Todos os cargos (${optCargos.length})</option>${optCargos.map(cg=>`<option value="${esc(cg)}" ${RP_ST.cargo===cg?"selected":""}>${esc(cg)}</option>`).join("")}</select>
+          </div>
+          <div class="field" style="margin:0"><label for="rpFiltProf" class="xs muted">Profissional</label>
+            <input id="rpFiltProf" type="search" value="${esc(RP_ST.prof)}" placeholder="Buscar por nome completo…">
+          </div>
+        </div>
+      </div>`
+    + `<div class="grid g4" style="margin-bottom:18px">
+        ${kpiBtn("respostas", "Respostas válidas", total, hasFilter ? "no recorte filtrado" : "coletadas pelo link", "users", total >= (d.k||5) ? "ok" : "warn")}
+        ${showIdx ? kpiBtn("indice", "Índice geral", indice != null ? indice : "—", "média 0–100 das dimensões", "chart", indice == null ? "" : (indice >= 70 ? "ok" : indice >= 55 ? "warn" : "crit")) : ""}
+        ${showIdx ? kpiBtn("fav", "Favorabilidade", favorabilidade != null ? pct(favorabilidade) : "—", "respostas favoráveis (4–5)", "heart", "acc") : ""}
+        ${showIdx ? kpiBtn("enps", "eNPS", enps != null ? Math.round(enps) : "—", "promotores − detratores", "star", enps == null ? "" : (enps >= 30 ? "ok" : "warn")) : ""}
+      </div>`
+    + (showDims ? `<div class="grid g2" style="margin-bottom:18px;align-items:stretch">
+        <div class="card" style="display:flex;flex-direction:column">
+          <div class="card-h"><h3>${ico("chart",17)} Resultado por dimensão</h3><span class="xs muted">horizontal · menor → maior</span></div>
+          ${dims.length ? `<div style="flex:1;display:flex;flex-direction:column;gap:6px">${dims.map(x => `<div class="rp-dim-row" data-act="rp-dim-drawer" data-link="${esc(linkId)}" data-d="${esc(x.d)}" title="Clique para detalhar ${esc(x.d)}">
+            <div class="row between nowrap" style="gap:8px;margin-bottom:4px">
+              <div class="row nowrap" style="gap:6px;min-width:0"><b class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.d)}</b><span class="xs muted">(${x.n})</span></div>
+              <div class="row nowrap" style="gap:6px">
+                <span class="pill p-${rpTone(x.pct)}" style="padding:1px 8px;font-size:12px">${x.pct}</span>
+                ${can("editar") && x.pct < 65 ? `<button type="button" class="btn sm ghost" style="padding:2px 7px;font-size:11px" data-act="plano-de-dim" data-t="${esc(x.d + " — " + d.nome)}" title="Criar plano de ação">${ico("plus",11)} Ação</button>` : ""}
+              </div>
+            </div>
+            <div class="bar" style="height:9px"><i style="width:${Math.min(100,Math.max(0,x.pct))}%;background:${rpColor(x.pct)}"></i></div>
+          </div>`).join("")}</div>` : `<p class="small muted">Sem perguntas pontuáveis com respostas neste recorte.</p>`}
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+          <div class="card-h"><h3>${ico("target",17)} ${dims.length >= 3 ? "Radar das dimensões" : "Evolução de respostas (14 dias)"}</h3>${dims.length>=3?`<span class="xs muted">escala 0–100</span>`:""}</div>
+          <div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:410px">
+            ${dims.length >= 3
+              ? `<div style="width:100%">${chartRadar(dims.map(x => x.d), [{name:"Média do recorte", vals:dims.map(x => Math.round(x.pct)), c:"#465fff"}], {max:100, h:430, size:155, fontSize:"12px"})}</div>`
+              : (diario.length ? `<div style="width:100%">${chartCols(diario, {h:280, name:"Respostas"})}</div>` : `<p class="small muted">Aguardando mais respostas para exibir o gráfico.</p>`)}
+          </div>
+          ${melhorDim && menorDim && dims.length >= 3 ? `<div class="row between" style="gap:10px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap">
+            <span class="xs">${ico("check",13)} <b>Destaque:</b> ${esc(melhorDim.d)} <span class="pill p-ok">${melhorDim.pct}</span></span>
+            <span class="xs">${ico("alert",13)} <b>Prioridade:</b> ${esc(menorDim.d)} <span class="pill p-${rpTone(menorDim.pct)}">${menorDim.pct}</span></span>
+          </div>` : ""}
         </div>
       </div>` : "")
-    + (showDims && dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:180, name:"Respostas"})}</div>` : "")
-    + `<div class="card"><div class="card-h"><h3>Participações recentes</h3><span class="xs muted">${d.anonimo ? "Modo anônimo — nomes não coletados" : (can("verIdent") ? "Identificação visível pelo seu perfil" : "Identificação protegida pelo seu perfil")}</span></div>
-        ${tbl(["Data","Participante", ...(showIdx?[">Índice geral"]:[]),"Resumo das dimensões"], resps.slice(0, 30).map(r => `<tr>
-          <td class="num small">${new Date(r.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
-          <td class="small">${r.anon ? '<span class="muted">Anônimo</span>' : (r.ident && (r.ident.nome || r.ident.email) ? `<b>${esc(r.ident.nome||"")}</b> <span class="xs muted">${esc(r.ident.email||"")}</span>` : '<span class="muted">Protegido (LGPD)</span>')}</td>
-          ${showIdx?`<td class="r num b">${r.geral != null ? Math.round(r.geral) : "—"}</td>`:""}
-          <td class="xs muted">${showDims ? ((r.dims || []).slice(0, 4).map(dm => `${esc(dm.d)}: ${Math.round(dm.pct)}`).join(" · ") || "—") : "Oculto pela configuração do diagnóstico"}</td>
-        </tr>`), {empty:"Nenhuma resposta recebida neste link ainda."})}
+    + (showDims && dims.length >= 3 && diario.length ? `<div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${ico("cal",16)} Respostas por dia</h3><span class="xs muted">Últimos 14 dias</span></div>${chartCols(diario, {h:170, name:"Respostas"})}</div>` : "")
+    + `<div class="card">
+        <div class="card-h">
+          <div><h3 style="margin:0">${ico("users",17)} Participantes (${sorted.length})</h3><div class="xs muted" style="margin-top:2px">Clique em qualquer profissional para abrir o painel lateral com todos os resultados detalhados</div></div>
+          <span class="pill p-g">${d.anonimo ? "Modo anônimo" : (can("verIdent") ? "Identificação ativa" : "Protegido (LGPD)")}</span>
+        </div>
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr>
+            ${sortTh("prof","Profissional")}
+            ${sortTh("depto","Departamento")}
+            ${sortTh("cargo","Cargo")}
+            ${sortTh("data","Data e hora")}
+            ${showIdx ? sortTh("geral","Índice geral", true) : ""}
+            ${sortTh("dims","Resumo das dimensões")}
+            <th class="r">Ações</th>
+          </tr></thead>
+          <tbody>${sorted.length ? sorted.map(r => `<tr class="click" data-act="rp-prof-drawer" data-link="${esc(linkId)}" data-idx="${r.idx}">
+            <td><div class="row nowrap" style="gap:10px;align-items:center">
+              ${avatar(r.nomeCompleto, "sm", r.foto)}
+              <div style="min-width:0"><div class="small b" style="color:var(--ink)">${esc(r.nomeCompleto)}</div><div class="xs muted">${esc(r.empresaNome)}</div></div>
+            </div></td>
+            <td><span class="tag">${esc(r.depto)}</span></td>
+            <td class="small">${esc(r.cargo)}</td>
+            <td class="num small" style="white-space:nowrap">${r.data ? new Date(r.data).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}) : "—"}</td>
+            ${showIdx ? `<td class="r"><span class="pill p-${rpTone(r.geral)}" style="font-weight:700;min-width:44px;justify-content:center">${r.geral != null ? r.geral : "—"}</span></td>` : ""}
+            <td style="min-width:230px">${miniBarsHtml(r.dims)}</td>
+            <td class="r"><button type="button" class="btn sm" data-act="rp-prof-drawer" data-link="${esc(linkId)}" data-idx="${r.idx}">${ico("eye",13)} Visualizar</button></td>
+          </tr>`).join("") : `<tr><td colspan="${showIdx?7:6}" class="small muted" style="text-align:center;padding:24px">Nenhuma participação encontrada para os filtros selecionados.</td></tr>`}</tbody>
+        </table></div>
       </div>`;
   }
 
@@ -10268,6 +10643,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     "res-refresh": () => { ensureResHub(true); toast("Atualizando dados do banco…"); },
     "respub-refresh": el => { ensureResPubDetail(el.dataset.id, true); toast("Atualizando respostas…"); },
     "plano-de-dim": el => novoPlano({titulo:"Plano de melhoria: " + el.dataset.t}),
+    "rp-clear-filters": () => { RP_ST.empresa = ""; RP_ST.depto = ""; RP_ST.cargo = ""; RP_ST.prof = ""; render(true); },
+    "rp-sort": el => {
+      const col = el.dataset.col || "data";
+      if (RP_ST.sortBy === col) RP_ST.sortDir = RP_ST.sortDir === "asc" ? "desc" : "asc";
+      else { RP_ST.sortBy = col; RP_ST.sortDir = (col === "data" || col === "geral") ? "desc" : "asc"; }
+      render(true);
+    },
+    "rp-kpi": el => rpOpenKpiDrawer(el.dataset.link, el.dataset.k),
+    "rp-dim-drawer": el => rpOpenDimDrawer(el.dataset.link, el.dataset.d),
+    "rp-prof-drawer": el => rpOpenProfDrawer(el.dataset.link, el.dataset.idx, el.dataset.dim || ""),
 
     /* Assistente de Relatórios */
     "rel-abrir-fonte": el => {
@@ -10509,12 +10894,26 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       return;
     }
     if (t.id === "minhasPesSel"){ minhasPesId = t.value; render(true); return; }
-    if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); }
+    if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); return; }
+    if (t.id === "rpFiltEmp"){ RP_ST.empresa = t.value; render(true); return; }
+    if (t.id === "rpFiltDep"){ RP_ST.depto = t.value; render(true); return; }
+    if (t.id === "rpFiltCar"){ RP_ST.cargo = t.value; render(true); return; }
   });
 
-  let _rgwT = null;
+  let _rgwT = null, _rpT = null;
   document.addEventListener("input", ev => {
     const t = ev.target;
+    if (t.id === "rpFiltProf"){
+      RP_ST.prof = t.value;
+      const pos = t.selectionStart;
+      clearTimeout(_rpT);
+      _rpT = setTimeout(() => {
+        if (!rota().startsWith("respub-")) return;
+        render(true);
+        const n = $("#rpFiltProf"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} }
+      }, 180);
+      return;
+    }
     if (t.id === "rgwTit" || t.id === "rgwNota"){
       if (t.id === "rgwTit") RGW.titulo = t.value;
       if (t.id === "rgwNota") RGW.nota = t.value;
@@ -10569,6 +10968,23 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
 .nx-model-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s;width:100%;font:inherit;color:inherit}
 .nx-model-card:hover{border-color:var(--accent,#465fff)}
 .nx-model-card.on{border-color:var(--accent,#465fff);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#465fff) 18%,transparent)}
+.rp-kpi-click{text-align:left;cursor:pointer;transition:border-color .15s,transform .12s,box-shadow .15s;width:100%;font:inherit;color:inherit}
+.rp-kpi-click:hover{border-color:var(--accent,#465fff);transform:translateY(-1px);box-shadow:0 6px 18px rgba(16,24,40,.08)}
+.rp-kpi-hint{opacity:.6;transition:opacity .15s,color .15s}
+.rp-kpi-click:hover .rp-kpi-hint{opacity:1;color:var(--accent,#465fff)}
+.rp-dim-row{padding:8px 10px;border-radius:10px;cursor:pointer;transition:background .15s}
+.rp-dim-row:hover{background:var(--surface-2,#f9fafb)}
+.rp-sort-th{border:0;background:transparent;font:inherit;font-weight:600;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:2px 0}
+.rp-sort-th:hover,.rp-sort-th.on{color:var(--accent,#465fff)}
+.rp-sort-ic{font-size:11px;opacity:.65}
+.rp-sort-th.on .rp-sort-ic{opacity:1}
+.rp-mini-bars{display:flex;flex-direction:column;gap:4px}
+.rp-mini-row{display:grid;grid-template-columns:118px 1fr 26px;align-items:center;gap:6px;font-size:11px}
+.rp-mini-lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted,#667085)}
+.rp-mini-track{height:6px!important;margin:0!important}
+.rp-mini-val{text-align:right;font-size:11px}
+.rp-prof-dim{display:block;width:100%;text-align:left;background:transparent;border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:9px 11px;margin-bottom:7px;cursor:pointer;font:inherit;color:inherit;transition:border-color .15s,background .15s}
+.rp-prof-dim:hover,.rp-prof-dim.on{border-color:var(--accent,#465fff);background:var(--accent-soft,#ecf3ff)}
 @media(max-width:1100px){.nx-onb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.nx-onb-grid{grid-template-columns:1fr}}
 @media print{
