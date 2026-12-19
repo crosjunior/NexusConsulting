@@ -130,7 +130,7 @@ renderNav = function(r){
 };
 UX.nav = [rota()];
 window.addEventListener("hashchange", () => { const r = rota(); if (UX.nav[UX.nav.length-1] !== r) UX.nav.push(r); if (UX.nav.length > 40) UX.nav.shift(); });
-const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", servico:"catalogo", diag:"diagnosticos", ciclo:"avaliacoes", aval:"avaliacoes", camp:"campanhas", res:"resultados", form:"biblioteca", trilha:"trilhas", respub:"resultados"};
+const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", servico:"catalogo", diag:"diagnosticos", diagdash:"biblioteca", ciclo:"avaliacoes", aval:"avaliacoes", camp:"campanhas", res:"resultados", form:"biblioteca", trilha:"trilhas", respub:"resultados"};
 function uxPosRender(){
   if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
   const v = $("#view"); if (!v) return;

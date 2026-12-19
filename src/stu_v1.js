@@ -447,7 +447,6 @@ function vDiagDash(id){
   + corpoVisao;
 }
 ROUTES.diagdash = () => vDiagDash(rota().slice(9));
-if (typeof UX_PAI !== "undefined") UX_PAI.diagdash = "biblioteca";
 
 function abrirModalNovoDiag(){
   modal(`<div class="row between"><h2>Criar novo diagnóstico</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
@@ -749,12 +748,6 @@ function vAndamentoClientes(){
       </div>`;
 }
 ROUTES.andamento = vAndamentoClientes;
-if (typeof GUIAS !== "undefined") GUIAS.andamento = {
-  t: "Clientes — Andamento dos serviços",
-  o: "Visão geral dos serviços, diagnósticos, campanhas, avaliações 180°/360° e entregas em andamento em cada empresa cliente.",
-  c: "Selecione uma empresa no filtro acima (ou clique em um cartão) para ver tudo que está ativo, prazos e atalhos diretos.",
-  obj: "Acompanhar rapidamente o status de cada cliente em um só lugar."
-};
 
 document.addEventListener("change", ev => {
   const t = ev.target; if (!t) return;
