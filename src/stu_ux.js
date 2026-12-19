@@ -29,7 +29,6 @@ const UX = {stack:[], cur:"", wide:false, drawer:false, restorable:false, next:n
 .ux-tabs a.on{background:var(--card,#fff);opacity:1;box-shadow:0 1px 3px rgba(16,24,40,.12);font-weight:600}
 html.dark .ux-tabs a.on{background:#1d2939}
 .ux-360{display:grid;grid-template-columns:1fr;gap:20px;align-items:start}
-@media (min-width:1280px){.ux-360{grid-template-columns:250px minmax(0,1fr)}}
 .ux-rail{display:none;position:sticky;top:90px;max-height:calc(100vh - 110px);overflow:auto;padding:12px}
 @media (min-width:1280px){.ux-rail{display:block}}
 .ux-rail a{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;text-decoration:none;color:inherit;font-size:14px}
@@ -214,10 +213,10 @@ vCliente = function(id){
   const camps = (S.campanhas||[]).filter(x=>x.cliente===id);
   if (camps.length){ const d = secs.find(s=>s[0]==="diag"); if (d) d[2] += `<h3 style="margin:18px 0 8px">Campanhas de coleta</h3><div class="grid g3">${camps.map(x=>{ const n = x.respostas.filter(r=>r.ok).length; return `<a class="card flat hov" href="#camp-${x.id}" style="text-decoration:none;color:inherit"><div class="row between">${campPill(x.status)}<span class="xs muted">${n}/${x.volume}</span></div><b class="small" style="display:block;margin-top:6px">${esc(x.nome)}</b><div class="xs muted">prazo ${fd(x.prazo)}</div></a>`; }).join("")}</div>`; }
   const aberto = k => (UX.open[id+":"+k] != null ? UX.open[id+":"+k] : UX_SEC_ABERTA[k]);
-  const troca = `<select id="uxTrocaCli" style="width:auto;max-width:260px" aria-label="Trocar de cliente">${S.clientes.map(x=>`<option value="${x.id}" ${x.id===id?"selected":""}>${esc(x.fantasia)}</option>`).join("")}</select>`;
+  const troca = `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn sm" href="#clientes">${ico("grid",15)} Visão da carteira</a><select id="uxTrocaCli" style="width:auto;max-width:260px" aria-label="Trocar de cliente">${S.clientes.map(x=>`<option value="${x.id}" ${x.id===id?"selected":""}>${esc(x.fantasia)}</option>`).join("")}</select></div>`;
   const nav = `<div class="ux-secnav" role="navigation" aria-label="Seções do cliente">${secs.map(([k,l])=>`<button type="button" data-act="ux-sec" data-v="${k}">${esc(l)}${cnt[k]?` · ${cnt[k]}`:""}</button>`).join("")}</div>`;
   const corpo = secs.map(([k,l,body]) => `<section class="card ux-sec" id="uxsec-${k}"><details data-uxsec="${id}:${k}" ${aberto(k)?"open":""}><summary><span class="row nowrap" style="gap:10px"><span class="chev">${ico("arrow",16)}</span><h3>${esc(l)}</h3>${cnt[k]!=null?`<span class="ux-cnt">${cnt[k]}</span>`:""}</span></summary><div class="ux-body">${body}</div></details></section>`).join("");
-  return `<div class="ux-360">${uxRail(id)}<div style="min-width:0">${topo.replace('<div class="crumbs"', `<div class="row between" style="margin-bottom:8px;gap:10px"><div class="crumbs"`).replace("</div>", `</div>${troca}</div>`)}${nav}${corpo}</div></div>`;
+  return `<div class="ux-360"><div style="min-width:0">${topo.replace('<div class="crumbs"', `<div class="row between" style="margin-bottom:8px;gap:10px;flex-wrap:wrap"><div class="crumbs"`).replace("</div>", `</div>${troca}</div>`)}${nav}${corpo}</div></div>`;
 };
 document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.uxsec) UX.open[d.dataset.uxsec] = d.open ? 1 : 0; }, true);
 document.addEventListener("input", e => { if (e.target && e.target.id==="uxRailQ"){ UX.railQ = e.target.value; const pos = e.target.selectionStart; render(true); const n = $("#uxRailQ"); if (n){ n.focus(); try { n.setSelectionRange(pos,pos); } catch(_){} } } });

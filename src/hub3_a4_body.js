@@ -671,7 +671,7 @@ function vPerfilConsultoria(){
 
   const logoHtml = (t.logoUrl || brand.logoUrl)
     ? `<img src="${esc(t.logoUrl || brand.logoUrl)}" alt="Logo" style="width:76px;height:76px;border-radius:16px;object-fit:cover;border:3px solid #fff;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.18)">`
-    : `<div style="width:76px;height:76px;border-radius:16px;border:3px solid #fff;background:${cor1};color:#fff;display:grid;place-items:center;font-weight:800;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.18)">${esc(iniciais(t.nome||"NC"))}</div>`;
+    : `<div style="width:76px;height:76px;border-radius:16px;border:3px solid #fff;background:${cor1};color:#fff;display:grid;place-items:center;font-weight:800;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.18)">${esc(ini(t.nome||"NC"))}</div>`;
 
   let tabBody = "";
   if (PC_TAB === "dados"){
@@ -759,8 +759,8 @@ function vPerfilConsultoria(){
     </div>`;
   }
 
-  return head("Consultoria", "Perfil da consultoria", "Dados completos, endereço, identidade da marca, contatos e equipe de consultores da sua empresa.")
-  + `<div class="card" style="padding:0;overflow:hidden;margin-bottom:20px">
+  return head("Consultoria", "Perfil da consultoria", "Dados completos, endereço, identidade da marca, contatos e equipe de consultores da empresa de consultoria de RH logada.")
+  + `<div class="card" style="padding:0;overflow:hidden;margin-bottom:18px">
       <div style="${bannerBg};height:128px;position:relative"></div>
       <div style="padding:0 22px 20px;margin-top:-38px;position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;justify-content:space-between">
         <div class="row" style="gap:16px;align-items:flex-end">
@@ -775,6 +775,12 @@ function vPerfilConsultoria(){
           ${t.consultor?`<span class="pill p-acc">${ico("user",12)} ${esc(t.consultor)}</span>`:""}
         </div>
       </div>
+    </div>`
+  + `<div class="grid g4" style="margin-bottom:18px">
+      ${kpi("Clientes vinculados", (S.clientes||[]).length, (S.clientes||[]).filter(c=>c.status==="Ativo").length+" ativo(s)", "building")}
+      ${kpi("Contratos", (S.contratos||[]).length, (S.contratos||[]).filter(c=>c.status==="Assinado").length+" assinado(s)", "file", "g")}
+      ${kpi("Equipe / Consultores", equipeToda.length, consultores.length+" consultor(es)", "users")}
+      ${kpi("Diagnósticos e ciclos", (S.formularios||[]).length + (S.ciclos||[]).length, (S.campanhas||[]).length+" campanha(s)", "pulse")}
     </div>`
   + `<div class="tabs" style="margin-bottom:18px">${[
       ["dados","Dados e endereço"],
