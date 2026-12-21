@@ -58,6 +58,10 @@ html.dark .ux-secnav button{background:#101828;border-color:#1d2939}
 #toast.toast-ok{background:#059669!important;color:#fff!important;font-weight:600;padding:13px 20px;border-radius:12px;box-shadow:0 12px 30px rgba(5,150,105,.38);font-size:14px}
 #toast.toast-err{background:#dc2626!important;color:#fff!important;font-weight:600}
 .ux-hist-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e4e7ec);font-size:13px}
+.kpi-click{cursor:pointer;position:relative;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.kpi-click:hover,.kpi-click:focus-visible{transform:translateY(-2px);border-color:var(--accent,#465fff);box-shadow:0 8px 22px rgba(70,95,255,.12);outline:none}
+.kpi-click .kpi-hint{margin-top:8px;font-size:12px;font-weight:600;color:var(--accent,#465fff);display:inline-flex;align-items:center;gap:4px;opacity:.85}
+.kpi-click:hover .kpi-hint{opacity:1}
 `;
   document.head.appendChild(st);
 })();
@@ -112,6 +116,8 @@ $("#modalBg").addEventListener("mousedown", e => { if (e.target.id==="modalBg"){
 window.addEventListener("keydown", e => { if (e.key==="Escape" && $("#modalBg").classList.contains("show")){ e.stopImmediatePropagation(); uxFecharUsuario(); } }, true);
 
 /* ---------- navegação: menu por área + abas + voltar ---------- */
+const UX_CONF_SUB = [["conformidade","Controles"],["nr01","NR-01 e Clima"],["planos","Planos de ação"],["notificacoes","Notificações"]];
+const uxAreaCur = cur => UX_CONF_SUB.some(s => s[0] === cur) ? "conformidade" : cur;
 const uxGrupos = () => menuVisivel().flatMap(([g,items]) => items.filter(it=>it.sub && it.sub.length));
 const _uxRenderNav = renderNav;
 renderNav = function(r){
@@ -119,10 +125,10 @@ renderNav = function(r){
   const orig = menuVisivel;
   menuVisivel = () => orig().map(([g,items]) => [g, items.map(it => it.sub ? {n:it.n, i:it.i, r:it.sub[0][0], badge:it.badge} : it)]);
   try { _uxRenderNav(r); } finally { menuVisivel = orig; }
-  const cur = curRoute(r);
+  const cur = curRoute(r), areaCur = uxAreaCur(cur);
   uxGrupos().forEach(it => {
     const a = document.querySelector(`#sidebar a[href="#${it.sub[0][0]}"]`); if (!a) return;
-    const on = it.sub.some(s=>s[0]===cur);
+    const on = it.sub.some(s=>s[0]===areaCur);
     a.classList.toggle("menu-item-active", on); a.classList.toggle("menu-item-inactive", !on);
     const sp = a.querySelector("span"); if (sp){ sp.classList.toggle("menu-item-icon-active", on); sp.classList.toggle("menu-item-icon-inactive", !on); }
   });
@@ -133,16 +139,44 @@ const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", se
 function uxPosRender(){
   if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
   const v = $("#view"); if (!v) return;
-  const r = rota(), b = r.split("-")[0], cur = curRoute(r);
+  const r = rota(), b = r.split("-")[0], cur = curRoute(r), areaCur = uxAreaCur(cur);
+  const isConfSub = UX_CONF_SUB.some(s => s[0] === cur);
   // aviso de falha de gravação na nuvem
   if (typeof SB!=="undefined" && SB.erro && /Falha ao gravar/.test(SB.erro)){
     v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível gravar na base de dados.</b> A plataforma está tentando novamente — não feche esta página até a mensagem sumir. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
   }
   if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return;
   // abas da área
-  const g = uxGrupos().find(it => it.sub.length > 1 && it.sub.some(s=>s[0]===cur));
-  if (g && r === cur){
-    v.insertAdjacentHTML("afterbegin", `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===cur?"on":""}">${esc(l)}</a>`).join("")}</nav>`);
+  const g = uxGrupos().find(it => it.sub.length > 1 && it.sub.some(s=>s[0]===areaCur));
+  if (g && (r === cur || (r === "andamento" && cur === "clientes"))){
+    const tabsHtml = `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===areaCur?"on":""}">${esc(l)}</a>`).join("")}</nav>`;
+    if (g.n === "Clientes"){
+      if (cur === "clientes"){
+        v.insertAdjacentHTML("afterbegin", tabsHtml);
+      } else {
+        const activeSub = g.sub.find(s => s[0] === cur);
+        const activeLabel = activeSub ? activeSub[1] : "";
+        const ph = v.querySelector(".page-head");
+        if (ph){
+          const crumb = ph.querySelector(".crumb");
+          if (crumb) crumb.remove();
+          const h1 = ph.querySelector("h1");
+          if (h1 && activeLabel){
+            h1.textContent = activeLabel;
+            h1.style.marginTop = "0";
+            h1.style.fontSize = "22px";
+          }
+        }
+        const ctxHtml = typeof clientesCtxHeaderHtml === "function" ? clientesCtxHeaderHtml(cur) : "";
+        v.insertAdjacentHTML("afterbegin", ctxHtml + tabsHtml);
+      }
+    } else if (isConfSub){
+      const subVis = UX_CONF_SUB.filter(([k]) => typeof podeVer !== "function" || podeVer(k));
+      const subHtml = subVis.length > 1 ? `<div class="chips" role="navigation" aria-label="Conformidade" style="margin:-6px 0 16px">${subVis.map(([k,l])=>`<a href="#${k}" class="chip ${k===cur?"on":""}" style="text-decoration:none">${esc(l)}</a>`).join("")}</div>` : "";
+      v.insertAdjacentHTML("afterbegin", tabsHtml + subHtml);
+    } else {
+      v.insertAdjacentHTML("afterbegin", tabsHtml);
+    }
   }
   // voltar em páginas de detalhe
   if (r.includes("-") && UX_PAI[b]){
@@ -191,6 +225,8 @@ function uxRail(id){
 const _uxVCliente = vCliente;
 vCliente = function(id){
   const c = CLI(id); if (!c) return _uxVCliente(id);
+  if (S.clienteSel !== id) S.clienteSel = id;
+  if (typeof AND_CLI !== "undefined" && AND_CLI.cid !== id) AND_CLI.cid = id;
   const MARK = "<!--NXTABS-->", tb = tabsBar, salvo = tab360; let lista = [], topo = "", secs = [];
   tabsBar = (cur, list) => { lista = list; return MARK; };
   try {
@@ -226,7 +262,7 @@ document.addEventListener("change", e => { if (e.target && e.target.id==="uxTroc
 const _uxVClientes = vClientes;
 vClientes = function(){
   const h = _uxVClientes();
-  const tog = `<div class="chips" style="margin-bottom:14px"><button class="chip ${UX.cliView==="tabela"?"on":""}" data-act="ux-cliview" data-v="tabela">Visão geral</button><button class="chip ${UX.cliView==="cards"?"on":""}" data-act="ux-cliview" data-v="cards">Cartões</button></div>`;
+  const tog = `<div class="chips" style="margin-bottom:14px"><button class="chip ${UX.cliView==="tabela"?"on":""}" data-act="ux-cliview" data-v="tabela">Tabela</button><button class="chip ${UX.cliView==="cards"?"on":""}" data-act="ux-cliview" data-v="cards">Cartões</button></div>`;
   const i = h.indexOf('<div class="grid g3">'); if (i < 0) return h;
   if (UX.cliView === "cards") return h.slice(0, i) + tog + h.slice(i);
   const q = (typeof fCli!=="undefined" ? fCli : {q:"",st:"",seg:""});
@@ -526,25 +562,37 @@ async function uxEnviarEmails(btn){
 }
 
 /* ---------- respondente: minhas pesquisas reais ---------- */
+function uxColabsAtivosConsultoria(){
+  const cliIds = new Set((S.clientes||[]).map(c => c.id));
+  return (S.colaboradores||[]).filter(p => p.status !== "Inativo" && p.cliente && cliIds.has(p.cliente));
+}
 function uxEu(){
   const em = uxMeuEmail();
-  if (UX.prevPes) return PES(UX.prevPes) || null;
-  return em ? S.colaboradores.find(p => (p.email||"").toLowerCase() === em) || null : null;
+  const ativos = uxColabsAtivosConsultoria();
+  if (UX.prevPes){
+    const hit = ativos.find(p => p.id === UX.prevPes) || null;
+    if (!hit) UX.prevPes = "";
+    return hit;
+  }
+  return em ? ativos.find(p => (p.email||"").toLowerCase() === em) || null : null;
 }
 function vMinhasUX(){
   const preview = uxEhStaffReal() || !(typeof SB!=="undefined" && SB.ok);
+  const ativos = uxColabsAtivosConsultoria();
   const eu = uxEu();
-  const sel = preview ? `<div class="banner info" style="margin-bottom:14px"><span><b>Pré-visualização do respondente.</b> Escolha uma pessoa para ver exatamente o que ela recebe: <select id="uxPrevPes" style="width:auto;max-width:280px;margin-left:6px"><option value="">Selecione</option>${S.colaboradores.filter(p=>p.status!=="Inativo").map(p=>`<option value="${p.id}" ${UX.prevPes===p.id?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select></span></div>` : "";
+  const sel = preview ? `<div class="banner info" style="margin-bottom:14px"><span><b>Pré-visualização do respondente.</b> ${ativos.length ? `Escolha uma pessoa da consultoria ativa para ver exatamente o que ela recebe: <select id="uxPrevPes" style="width:auto;max-width:280px;margin-left:6px"><option value="">Selecione</option>${ativos.map(p=>`<option value="${p.id}" ${UX.prevPes===p.id?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select>` : `Nenhum profissional ativo cadastrado nos clientes de <b>${esc((S.tenant&&S.tenant.nome)||"sua consultoria")}</b>.`}</span></div>` : "";
   const cab = head("Respondente","Minhas pesquisas", eu ? `Olá, ${esc(eu.nome.split(" ")[0])}! Aqui estão as pesquisas e avaliações abertas para você.` : "Pesquisas e avaliações abertas para você.", "");
-  if (!eu) return cab + sel + `<div class="empty">${preview ? "Selecione uma pessoa acima para visualizar." : "Seu e-mail ainda não está vinculado a um colaborador. Peça à consultoria para cadastrar o seu e-mail."}</div>`;
+  if (!eu) return cab + sel + `<div class="empty">${preview ? (ativos.length ? "Selecione uma pessoa acima para visualizar." : "Cadastre clientes e profissionais nesta consultoria para pré-visualizar a tela do respondente.") : "Seu e-mail ainda não está vinculado a um colaborador. Peça à consultoria para cadastrar o seu e-mail."}</div>`;
   const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!c.cliente || c.cliente===eu.cliente));
   const itens = [];
   C.forEach(c => { const f = formById(c.form), d = (S.rascCamp||{})[c.id]; const url = f && f.link && f.link.slug ? "#pub-"+f.link.slug : "#r-"+c.id;
     itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Pesquisa"}</span><h3>${esc(c.nome)}</h3><p class="xs muted">${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p><a class="btn primary" href="${url}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder"} ${ico("arrow")}</a></div>`); });
-  S.ciclos.filter(cy => cy.status==="Em andamento" && cy.cliente===eu.cliente).forEach(cy => {
-    if (cy.participantes.includes(eu.id) && cy.pesos.auto > 0){ const feito = !!(cy.av[eu.id] && cy.av[eu.id].auto);
+  (S.ciclos||[]).filter(cy => cy.status==="Em andamento" && cy.cliente===eu.cliente).forEach(cy => {
+    const parts = Array.isArray(cy.participantes) ? cy.participantes : [];
+    const av = cy.av || {};
+    if (parts.includes(eu.id) && cy.pesos && cy.pesos.auto > 0){ const feito = !!(av[eu.id] && av[eu.id].auto);
       itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-acc"}">${feito?"Enviada":"Autoavaliação"}</span><h3>${esc(cy.nome)}</h3><p class="xs muted">Sua autoavaliação · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${eu.id}" data-m="auto" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Responder"} ${ico("arrow")}</button></div>`); }
-    cy.participantes.map(PES).filter(p => p && p.gestor === eu.id).forEach(p => { const feito = !!(cy.av[p.id] && cy.av[p.id].gestor);
+    parts.map(PES).filter(p => p && p.cliente===eu.cliente && p.gestor === eu.id).forEach(p => { const feito = !!(av[p.id] && av[p.id].gestor);
       itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-warn"}">${feito?"Enviada":"Avaliar liderado"}</span><h3>${esc(p.nome)}</h3><p class="xs muted">${esc(cy.nome)} · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${p.id}" data-m="gestor" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Avaliar"} ${ico("arrow")}</button></div>`); });
   });
   return cab + sel + (itens.length ? `<div class="grid g3">${itens.join("")}</div>` : `<div class="empty">Nenhuma pesquisa ou avaliação aberta para você no momento.</div>`);
@@ -619,5 +667,23 @@ Object.assign(HANDLERS, {
   "ux-aval": el => uxAvalForm(el.dataset.cy, el.dataset.p, el.dataset.m),
   "ux-aval-salvar": el => uxAvalSalvar(el),
   "ux-aval-escolher": el => uxAvalEscolher(el.dataset.cy),
-  "ux-go": el => { closeModal(); go(el.dataset.r); }
+  "ux-go": el => { closeModal(); go(el.dataset.r); },
+  "ct-kpi": el => { if (typeof abrirDrawerKpiContratos === "function") abrirDrawerKpiContratos(el.dataset.k); },
+  "ct-kpi-filter": el => { fCt = el.dataset.v || ""; closeModal(); render(true); },
+  "ct-kpi-assinar": async el => {
+    if (HANDLERS.assinar) await HANDLERS.assinar(el);
+    if (typeof abrirDrawerKpiContratos === "function") abrirDrawerKpiContratos("assinatura", true);
+  },
+  "fin-kpi": el => { if (typeof abrirDrawerKpiFinanceiro === "function") abrirDrawerKpiFinanceiro(el.dataset.k); },
+  "fin-parc-pagar": el => {
+    if (HANDLERS["parc-pagar"]) HANDLERS["parc-pagar"](el);
+    if (typeof abrirDrawerKpiFinanceiro === "function") abrirDrawerKpiFinanceiro(el.dataset.k || "receber", true);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const kpiEl = e.target && e.target.closest && e.target.closest(".kpi-click[data-act]");
+  if (!kpiEl) return;
+  e.preventDefault();
+  kpiEl.click();
 });

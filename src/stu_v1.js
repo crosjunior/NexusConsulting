@@ -521,11 +521,51 @@ Object.assign(HANDLERS, {
   },
   "ddash-vis": el => { DDASH.visao = el.dataset.v || "geral"; render(true); },
   "ddash-emp": el => { DDASH.cli = el.dataset.v || ""; DDASH.visao = "profissional"; render(true); },
-  "and-sel-cli": el => { AND_CLI.cid = el.dataset.id || ""; render(true); }
+  "and-sel-cli": el => { setClienteContexto(el.dataset.id || ""); render(true); },
+  "and-go-diag": () => { const cid = syncAndCli(); if (typeof nxSyncRelatorioCliente === "function") nxSyncRelatorioCliente(cid); go("biblioteca"); }
 });
 
 /* ================= VISÃO GERAL DE CLIENTES (ANDAMENTO DOS SERVIÇOS) ================= */
 const AND_CLI = {cid:"", st:""};
+function setClienteContexto(cid){
+  const val = (cid && S.clientes.some(c => c.id === cid)) ? cid : "";
+  AND_CLI.cid = val;
+  S.clienteSel = val;
+  if (typeof clearAlertasCache === "function") clearAlertasCache();
+  if (typeof nxSyncRelatorioCliente === "function") nxSyncRelatorioCliente(val);
+  if (typeof DB !== "undefined" && DB.savePrefs) DB.savePrefs(null, {clienteSel: val});
+  save();
+}
+function syncAndCli(){
+  const cur = AND_CLI.cid || S.clienteSel || "";
+  const valid = (cur && S.clientes.some(c => c.id === cur)) ? cur : "";
+  AND_CLI.cid = valid;
+  if (S.clienteSel !== valid) S.clienteSel = valid;
+  return valid;
+}
+function clientesCtxHeaderHtml(curRouteKey){
+  const cid = syncAndCli();
+  const cli = cid ? CLI(cid) : null;
+  const h = cli && typeof saudeCliente === "function" ? saudeCliente(cli) : {s:0, cor:"var(--accent)"};
+  const filtroBar = `<div class="card" style="margin-bottom:14px;padding:14px 16px"><div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+    <div class="row" style="gap:10px;flex-wrap:wrap;flex:1">
+      <div class="f" style="min-width:260px;flex:1;max-width:380px"><label for="andCliSel">Empresa (Cliente)</label>
+        <select id="andCliSel"><option value="">Todas as empresas (${S.clientes.length})</option>${S.clientes.map(c=>`<option value="${c.id}" ${cid===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}</select>
+      </div>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      ${cid ? `<a class="btn" href="#cliente-${cid}">${ico("building")} Ficha 360°</a>` : ""}
+      <button type="button" class="btn" data-act="and-go-diag">${ico("pulse")} Diagnósticos</button>
+    </div>
+  </div></div>`;
+  const cliCard = cli ? `<div class="card" style="margin-bottom:14px;padding:16px">
+    <div class="row between" style="gap:12px;flex-wrap:wrap">
+      <div class="row nowrap" style="gap:12px">${monoCli(cli,"width:48px;height:48px;font-size:16px;border-radius:12px")}<div><div class="row" style="gap:8px"><h3 style="margin:0;font-size:18px">${esc(cli.fantasia)}</h3><span class="pill ${cli.status==="Ativo"?"p-ok":"p-mut"}">${esc(cli.status||"Ativo")}</span></div><div class="xs muted" style="margin-top:2px">${esc(cli.razao||"")}${cli.cnpj?" · "+esc(cli.cnpj):""} · ${esc(cli.segmento||"Sem segmento")} · ${S.colaboradores.filter(p=>p.cliente===cid).length} colaboradores cadastrados</div></div></div>
+      <div class="row" style="gap:8px"><span class="pill p-acc">Saúde ${h.s}</span></div>
+    </div>
+  </div>` : "";
+  return filtroBar + cliCard;
+}
 function statusAtivoAnd(st){
   const s = String(st||"").toLowerCase();
   return !/encerrad|conclu|cancel|arquiv|fechad/.test(s);
@@ -592,18 +632,20 @@ function coletarServicosCliente(cid){
       dash: ""
     });
   });
-  const ciclos = (S.avaliacoes||[]).filter(a => !cid || a.cliente === cid).map(a => {
-    const tot = (a.itens||[]).length * 2;
-    const ok = (a.itens||[]).reduce((acc, it) => acc + (it.auto ? 1 : 0) + (it.gestor ? 1 : 0), 0);
+  const rawCiclos = (S.ciclos && S.ciclos.length) ? S.ciclos : (S.avaliacoes || []);
+  const ciclos = rawCiclos.filter(a => !cid || a.cliente === cid).map(a => {
+    const e = (typeof engajCiclo === "function" && Array.isArray(a.participantes)) ? engajCiclo(a) : null;
+    const tot = e ? e.esp : (a.itens||[]).length * 2;
+    const ok = e ? e.rec : (a.itens||[]).reduce((acc, it) => acc + (it.auto ? 1 : 0) + (it.gestor ? 1 : 0), 0);
     return {
       id: a.id,
       nome: a.nome || "Ciclo 180°/360°",
       cliente: a.cliente,
       modelo: a.modelo || "180°",
-      part: (a.itens||[]).length,
+      part: Array.isArray(a.participantes) ? a.participantes.length : (a.itens||[]).length,
       inicio: a.inicio || "",
       fim: a.prazo || "",
-      pct: tot ? Math.round(ok / tot * 100) : 0,
+      pct: e ? Math.round(e.pct) : (tot ? Math.round(ok / tot * 100) : 0),
       status: a.status || "Em andamento",
       ativo: statusAtivoAnd(a.status || "Em andamento")
     };
@@ -618,25 +660,8 @@ function coletarServicosCliente(cid){
 }
 
 function vAndamentoClientes(){
-  if (!AND_CLI.cid && S.clienteSel) AND_CLI.cid = S.clienteSel;
-  if (AND_CLI.cid && !S.clientes.some(c => c.id === AND_CLI.cid)) AND_CLI.cid = "";
-  const cid = AND_CLI.cid;
+  const cid = syncAndCli();
   const stF = AND_CLI.st;
-  const filtroBar = `<div class="card" style="margin-bottom:16px;padding:14px 16px"><div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
-    <div class="row" style="gap:10px;flex-wrap:wrap;flex:1">
-      <div class="f" style="min-width:260px;flex:1;max-width:380px"><label for="andCliSel">Empresa (Cliente)</label>
-        <select id="andCliSel"><option value="">Todas as empresas (${S.clientes.length})</option>${S.clientes.map(c=>`<option value="${c.id}" ${cid===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}</select>
-      </div>
-      <div class="f" style="min-width:170px"><label for="andStSel">Situação</label>
-        <select id="andStSel"><option value="" ${!stF?"selected":""}>Todos os itens</option><option value="ativos" ${stF==="ativos"?"selected":""}>Somente em andamento</option><option value="concluidos" ${stF==="concluidos"?"selected":""}>Somente concluídos</option></select>
-      </div>
-    </div>
-    <div class="row" style="gap:8px;flex-wrap:wrap">
-      ${cid ? `<a class="btn" href="#cliente-${cid}">${ico("building")} Ficha 360°</a>` : ""}
-      <a class="btn" href="#biblioteca">${ico("pulse")} Diagnósticos</a>
-      <a class="btn primary" href="#avaliacoes">${ico("plus")} Novo ciclo</a>
-    </div>
-  </div></div>`;
 
   if (!cid){
     const all = coletarServicosCliente("");
@@ -667,8 +692,7 @@ function vAndamentoClientes(){
         </div>
       </div>`;
     }).join("");
-    return head("Clientes", "Andamento dos serviços por cliente", "Selecione uma empresa abaixo para acompanhar diagnósticos em andamento, ciclos de avaliação, prazos e entregas.", `<button class="btn primary" data-act="cli-novo">${ico("plus")} Novo cliente</button>`)
-      + filtroBar
+    return `<div class="page-head" style="margin-bottom:16px"><div><h1 style="margin:0;font-size:22px">Visão geral</h1><p>Selecione uma empresa acima ou abaixo para acompanhar diagnósticos em andamento, ciclos de avaliação, prazos e entregas.</p></div><div class="row"><button class="btn primary" data-act="cli-novo">${ico("plus")} Novo cliente</button></div></div>`
       + `<div class="grid g4" style="margin-bottom:16px">
           ${kpi("Clientes na carteira", S.clientes.length, `${S.clientes.filter(c=>c.status==="Ativo").length} ativos`, "building")}
           ${kpi("Diagnósticos em andamento", diagsAtivos, `${all.diags.length} no total`, "pulse", diagsAtivos?"acc":"")}
@@ -678,22 +702,13 @@ function vAndamentoClientes(){
       + (S.clientes.length ? `<div class="grid g3" style="gap:14px">${cards}</div>` : `<div class="card"><div class="empty">Nenhum cliente cadastrado ainda. <button class="btn sm primary" data-act="cli-novo">Cadastrar cliente</button></div></div>`);
   }
 
-  const cli = CLI(cid);
   const d = coletarServicosCliente(cid);
   const fil = arr => stF === "ativos" ? arr.filter(x => x.ativo) : stF === "concluidos" ? arr.filter(x => !x.ativo) : arr;
   const diags = fil(d.diags);
   const ciclos = fil(d.ciclos);
   const svcsNomes = [...new Set(d.contratos.flatMap(c => c.servicos || []))].map(sid => (SERV(sid)||{}).nome).filter(Boolean);
-  const h = typeof saudeCliente === "function" ? saudeCliente(cli) : {s:0,cor:"var(--accent)"};
 
-  return head("Clientes", esc(cli.fantasia), "Visão geral do andamento de diagnósticos, avaliações, contratos e ações neste cliente.", `<button class="btn" data-act="and-sel-cli" data-id="">← Todas as empresas</button><a class="btn primary" href="#cliente-${cli.id}">${ico("building")} Ficha 360°</a>`)
-    + filtroBar
-    + `<div class="card" style="margin-bottom:16px;padding:16px">
-        <div class="row between" style="gap:12px;flex-wrap:wrap">
-          <div class="row nowrap" style="gap:12px">${monoCli(cli,"width:48px;height:48px;font-size:16px;border-radius:12px")}<div><div class="row" style="gap:8px"><h3 style="margin:0">${esc(cli.fantasia)}</h3><span class="pill ${cli.status==="Ativo"?"p-ok":"p-mut"}">${esc(cli.status||"Ativo")}</span></div><div class="xs muted" style="margin-top:2px">${esc(cli.razao||"")}${cli.cnpj?" · "+esc(cli.cnpj):""} · ${esc(cli.segmento||"Sem segmento")} · ${S.colaboradores.filter(p=>p.cliente===cid).length} colaboradores cadastrados</div></div></div>
-          <div class="row" style="gap:8px"><span class="pill p-acc">Saúde ${h.s}</span></div>
-        </div>
-      </div>`
+  return `<div class="page-head" style="margin-bottom:16px"><div><h1 style="margin:0;font-size:22px">Visão geral</h1><p>Visão geral do andamento de diagnósticos, avaliações, contratos e ações neste cliente.</p></div><div class="row"></div></div>`
     + `<div class="grid g4" style="margin-bottom:16px">
         ${kpi("Diagnósticos em andamento", d.diags.filter(x=>x.ativo).length, `${d.diags.length} no total`, "pulse", "acc")}
         ${kpi("Ciclos 180°/360°", d.ciclos.filter(x=>x.ativo).length, `${d.ciclos.length} no total`, "users", "ok")}
@@ -747,7 +762,10 @@ function vAndamentoClientes(){
         </div>
       </div>`;
 }
-ROUTES.andamento = vAndamentoClientes;
+ROUTES.andamento = () => {
+  try { if (typeof history !== "undefined" && history.replaceState && typeof location !== "undefined" && location.hash === "#andamento") history.replaceState(null, "", "#clientes"); } catch(e){}
+  return typeof vClientes === "function" ? vClientes() : "";
+};
 
 document.addEventListener("change", ev => {
   const t = ev.target; if (!t) return;
@@ -755,7 +773,7 @@ document.addEventListener("change", ev => {
   if (t.id === "deSetor"){ DIAG_ENV.setor = t.value; abrirModalEnviarDiag(DIAG_ENV.fid); }
   if (t.id === "ddashCli"){ DDASH.cli = t.value; DDASH.setor = ""; render(true); }
   if (t.id === "ddashSetor"){ DDASH.setor = t.value; render(true); }
-  if (t.id === "andCliSel"){ AND_CLI.cid = t.value; render(true); }
+  if (t.id === "andCliSel"){ setClienteContexto(t.value); render(true); }
   if (t.id === "andStSel"){ AND_CLI.st = t.value; render(true); }
 });
 document.addEventListener("input", ev => {

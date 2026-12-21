@@ -139,7 +139,8 @@ function vRunner(){
 }
 let minhasPesId = null;
 function vMinhas(){
-  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo");
+  const cliIds = new Set((S.clientes||[]).map(c => c.id));
+  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo" && p.cliente && cliIds.has(p.cliente));
   if (!minhasPesId || !colabs.some(p => p.id === minhasPesId)) minhasPesId = colabs[0] ? colabs[0].id : "";
   const pes = PES(minhasPesId) || null;
   const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!pes || c.cliente===pes.cliente));

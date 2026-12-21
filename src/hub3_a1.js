@@ -68,7 +68,7 @@ async function pushRemote(){
   try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
   writing = false; if (pending){ pending = false; pushRemote(); }
 }
-function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
+function setSync(ok, t){ const d = $("#syncDot"), tx = $("#syncTxt"); if (d) d.className = "dot"+(ok?" ok":""); if (tx) tx.textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
 let AI = null;
 (async () => {
   try {
@@ -101,8 +101,20 @@ const pesNome = id => (PES(id)||{}).nome || "—";
 const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
-const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
-const fcCargos = arr => S.clienteSel ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === S.clienteSel) : (arr||[]);
+const CLIENT_SCOPED_ROUTES = new Set(["avaliacoes","aprovacoes","gestao-acessos","ninebox","disc","competencias","td","trilhas","portal"]);
+function fcAtivo(){
+  if (!S || !S.clienteSel) return "";
+  if (!CLI(S.clienteSel)) return "";
+  if (typeof rota === "function"){
+    const r = String(rota() || "").split("?")[0];
+    if (CLIENT_SCOPED_ROUTES.has(r) || /^(cliente-|ciclo-|aval-|trilha-)/.test(r)) return S.clienteSel;
+    if (typeof document !== "undefined" && document.getElementById("selCliente")) return S.clienteSel;
+    return "";
+  }
+  return S.clienteSel;
+}
+const fc = arr => { const cid = fcAtivo(); return cid ? (arr||[]).filter(x => x.cliente === cid) : (arr||[]); };
+const fcCargos = arr => { const cid = fcAtivo(); return cid ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === cid) : (arr||[]); };
 const NIVEIS_CARGO = ["Executivo", "Estratégico", "Tático", "Operacional"];
 const SEGMENTOS_15 = [
   "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
@@ -604,7 +616,8 @@ function saudeCliente(c){
 let _alCache = null, _alTs = 0, _alKey = "";
 function clearAlertasCache(){ _alCache = null; _alTs = 0; }
 function alertas(){
-  const key = (S.clienteSel||"") + "|" + (S.updatedAt||0);
+  const cidAtivo = fcAtivo();
+  const key = (cidAtivo||"") + "|" + (S.updatedAt||0);
   const now = Date.now();
   if (_alCache && _alKey === key && now - _alTs < 400) return _alCache;
   const A = [];
@@ -619,7 +632,7 @@ function alertas(){
   (S.treinamentos||[]).filter(t=>t.obrig&&t.validade&&dias(t.validade)<=45).forEach(t=>A.push({t:"warn",i:"grad",cid:t.cliente,m:`Treinamento obrigatório vence em ${dias(t.validade)} dias: ${t.tema}`,r:"td"}));
   (S.pdis||[]).filter(p=>dias(p.revisao)<0).slice(0,3).forEach(p=>A.push({t:"acc",i:"route",cid:p.cliente,m:`PDI de ${pesNome(p.colab)} com revisão trimestral vencida`,r:"pdi"}));
   const ord = {crit:0,warn:1,acc:2};
-  _alCache = A.filter(a => !S.clienteSel || !a.cid || a.cid === S.clienteSel).sort((a,b)=>ord[a.t]-ord[b.t]);
+  _alCache = A.filter(a => !cidAtivo || !a.cid || a.cid === cidAtivo).sort((a,b)=>ord[a.t]-ord[b.t]);
   _alTs = now; _alKey = key;
   return _alCache;
 }

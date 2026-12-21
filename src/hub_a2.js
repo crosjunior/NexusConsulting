@@ -524,21 +524,82 @@ function vServico(id){
 
 /* ================= CONTRATOS ================= */
 let fCt = "";
+function contratosConsultoria(){
+  return (S.contratos || []).filter(c => !c.cliente || CLI(c.cliente));
+}
 function contratosTbl(L){ return tbl(["Número","Cliente","Serviços","Tipo",">Valor","Vigência","Horas","Status",""], L.map(c=>{ const d = dias(c.fim), hp = c.horasPrev ? c.horasUsadas/c.horasPrev*100 : 0;
-  return `<tr class="click" data-act="go" data-r="contrato-${c.id}"><td class="b">${esc(c.numero)}</td><td>${esc(cliNome(c.cliente))}</td><td class="small">${c.servicos.map(s=>esc((SERV(s)||{}).codigo||s)).join(", ")}</td><td>${esc(c.tipo)}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)} ${c.status==="Assinado"&&d<=90?`<span class="pill ${d<0?"p-crit":d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d<0?"vencido":d+"d"}</span>`:""}</td><td style="min-width:90px"><div class="bar"><i style="width:${Math.min(100,hp)}%;background:${hp>=80?"var(--crit)":"var(--accent)"}"></i></div><span class="xs muted num">${c.horasUsadas}/${c.horasPrev}h</span></td><td><span class="pill ${c.status==="Assinado"?"p-ok":c.status==="Em assinatura"?"p-warn":"p-mut"}">${c.status}</span></td><td>${ico("arrow")}</td></tr>`; })); }
+  return `<tr class="click" data-act="go" data-r="contrato-${c.id}"><td class="b">${esc(c.numero)}</td><td>${esc(cliNome(c.cliente))}</td><td class="small">${(c.servicos||[]).map(s=>esc((SERV(s)||{}).codigo||s)).join(", ")}</td><td>${esc(c.tipo)}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)} ${c.status==="Assinado"&&d<=90?`<span class="pill ${d<0?"p-crit":d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d<0?"vencido":d+"d"}</span>`:""}</td><td style="min-width:90px"><div class="bar"><i style="width:${Math.min(100,hp)}%;background:${hp>=80?"var(--crit)":"var(--accent)"}"></i></div><span class="xs muted num">${c.horasUsadas||0}/${c.horasPrev||0}h</span></td><td><span class="pill ${c.status==="Assinado"?"p-ok":c.status==="Em assinatura"?"p-warn":"p-mut"}">${c.status}</span></td><td>${ico("arrow")}</td></tr>`; })); }
 function vContratos(){
-  const L = fc(S.contratos).filter(c => !fCt || (fCt==="vencer" ? c.status==="Assinado"&&dias(c.fim)<=90 : c.status===fCt));
-  const vig = S.contratos.filter(contratoVigente);
-  return head("Contratos e financeiro","Contratos","Regras ativas: alertas 90/60/30 dias (R-C2), aditivo preserva versão (R-C3), consumo acima de 80% gera alerta (R-C4).",`<button class="btn primary" data-act="contrato-novo">${ico("plus")} Contrato</button>`)
-  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file")}${kpi("MRR",brlK(mrr()),"contratos recorrentes","money","g")}${kpi("A vencer em 90 dias",vig.filter(c=>dias(c.fim)<=90).length,"gere a proposta de renovação","bell","warn")}${kpi("Aguardando assinatura",S.contratos.filter(c=>c.status==="Em assinatura").length,"projetos só ativam após assinatura (R-C1)","lock")}</div>
+  const allCts = contratosConsultoria();
+  const L = allCts.filter(c => !fCt || (fCt==="vencer" ? contratoVigente(c)&&dias(c.fim)<=90 : c.status===fCt));
+  const vig = allCts.filter(contratoVigente);
+  const aVencer = vig.filter(c=>dias(c.fim)<=90);
+  const aguard = allCts.filter(c=>c.status==="Em assinatura");
+  return head("Contratos e financeiro","Contratos","Regras ativas: alertas 90/60/30 dias (R-C2), aditivo preserva versão (R-C3), consumo acima de 80% gera alerta (R-C4). Clique em um indicador para ver os detalhes.",`<button class="btn primary" data-act="contrato-novo">${ico("plus")} Contrato</button>`)
+  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file","",{act:"ct-kpi",k:"vigentes"})}${kpi("MRR",brlK(mrr(allCts)),"contratos recorrentes","money","g",{act:"ct-kpi",k:"mrr"})}${kpi("A vencer em 90 dias",aVencer.length,"gere a proposta de renovação","bell","warn",{act:"ct-kpi",k:"vencer"})}${kpi("Aguardando assinatura",aguard.length,"projetos só ativam após assinatura (R-C1)","lock","",{act:"ct-kpi",k:"assinatura"})}</div>
   <div class="chips" style="margin-bottom:12px">${[["","Todos"],["vencer","A vencer"],...STATUS_CONTRATO.map(s=>[s,s])].map(([k,l])=>`<button class="chip ${fCt===k?"on":""}" data-act="fct" data-v="${k}">${l}</button>`).join("")}</div>` + contratosTbl(L);
+}
+function abrirDrawerKpiContratos(tipo, replace){
+  const allCts = contratosConsultoria();
+  const vig = allCts.filter(contratoVigente);
+  const abrir = (html) => { if (replace && typeof UX !== "undefined") { UX.next = {restorable:true, drawer:true, replace:true, keepStack:true}; modal(html, true); } else if (typeof uxDrawer === "function") uxDrawer(html, true); else modal(html, true); };
+  const cab = (t, s) => typeof uxCabecalho === "function" ? uxCabecalho(t, s) : `<div class="row between"><div><h2>${t}</h2><p class="xs muted">${s}</p></div><button class="btn icon ghost" data-act="close">✕</button></div>`;
+  const rowHoras = c => { const hp = c.horasPrev ? Math.round((c.horasUsadas||0)/c.horasPrev*100) : 0; return `<span class="xs num">${c.horasUsadas||0}/${c.horasPrev||0}h${c.horasPrev?` (${hp}%)`:""}</span>`; };
+  const empNome = esc((S.tenant && S.tenant.nome) || "Consultoria ativa");
+
+  if (tipo === "vigentes"){
+    const tot = sum(vig, c => c.valor);
+    const linhas = vig.map(c => {
+      const d = dias(c.fim);
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)}${d<=90?` <span class="pill ${d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d}d</span>`:""}</td><td>${rowHoras(c)}</td><td class="r"><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir ${ico("arrow",13)}</button></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos vigentes", `${empNome} · ${vig.length} contrato(s) assinado(s) dentro da vigência`)}
+      <div class="banner info" style="margin:12px 0"><span><b>${vig.length} contrato(s) vigente(s)</b> somando <b>${brl(tot)}</b> em carteira${mrr(allCts)?` · MRR de <b>${brl(mrr(allCts))}/mês</b>`:""}.</span></div>
+      ${tbl(["Contrato","Cliente",">Valor","Vigência","Horas",""], linhas, {empty:"Nenhum contrato vigente cadastrado nesta consultoria."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="Assinado">Filtrar tabela por Assinado</button><button class="btn primary" data-act="contrato-novo">${ico("plus",14)} Novo contrato</button></div></div>`);
+  }
+
+  if (tipo === "mrr"){
+    const rec = vig.filter(c => c.tipo === "Recorrente");
+    const mrrTot = mrr(allCts);
+    const linhas = rec.map(c => `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.reajuste||"Sem reajuste")}${c.renovAuto?" · renovação auto":""}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.mensal)}/mês</td><td class="r num muted">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)}</td><td class="r"><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir ${ico("arrow",13)}</button></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab("Receita Recorrente Mensal (MRR)", `${empNome} · contratos recorrentes vigentes`)}
+      <div class="banner ok" style="margin:12px 0"><span><b>MRR atual: ${brl(mrrTot)}/mês</b> (ARR estimado: <b>${brl(mrrTot*12)}/ano</b>) distribuído em <b>${rec.length} contrato(s) recorrente(s)</b>.</span></div>
+      ${tbl(["Contrato","Cliente",">Mensalidade",">Valor total","Vigência",""], linhas, {empty:"Nenhum contrato recorrente vigente no momento."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="contrato-novo">${ico("plus",14)} Novo contrato</button></div></div>`);
+  }
+
+  if (tipo === "vencer"){
+    const venc = vig.filter(c => dias(c.fim) <= 90).sort((a,b) => String(a.fim||"").localeCompare(String(b.fim||"")));
+    const crit = venc.filter(c => dias(c.fim) <= 30).length;
+    const linhas = venc.map(c => {
+      const d = dias(c.fim);
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="small">${fd(c.fim)} <span class="pill ${d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d}d</span></td><td class="r num b">${brl(c.valor)}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm primary" data-act="renovar" data-id="${esc(c.id)}">Renovar</button><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir</button></div></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos a vencer em até 90 dias", `${empNome} · regra R-C2 (alertas 90/60/30 dias)`)}
+      <div class="banner ${crit?"crit":"warn"}" style="margin:12px 0"><span><b>${venc.length} contrato(s)</b> vencem nos próximos 90 dias${crit?` (<b>${crit} em até 30 dias</b>)`:""}. Gere a proposta de renovação com antecedência para não interromper entregas.</span></div>
+      ${tbl(["Contrato","Cliente","Vencimento",">Valor","Ações"], linhas, {empty:"Nenhum contrato vigente vencendo nos próximos 90 dias."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="vencer">Filtrar tabela por A vencer</button><button class="btn" data-act="close">Fechar</button></div></div>`);
+  }
+
+  if (tipo === "assinatura"){
+    const ag = allCts.filter(c => c.status === "Em assinatura");
+    const linhas = ag.map(c => {
+      const pend = (c.signatarios||[]).filter(s => s.status !== "Assinado").map(s => s.nome).join(", ") || "Pendente";
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${esc(pend)}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm green" data-act="ct-kpi-assinar" data-id="${esc(c.id)}">${ico("check",13)} Assinar</button><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir</button></div></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos aguardando assinatura", `${empNome} · regra R-C1 (projetos ativam após assinatura)`)}
+      <div class="banner warn" style="margin:12px 0"><span><b>${ag.length} contrato(s)</b> aguardando assinatura, totalizando <b>${brl(sum(ag,c=>c.valor))}</b>. Projetos vinculados ficam em planejamento até o registro da assinatura.</span></div>
+      ${tbl(["Contrato","Cliente",">Valor","Signatários pendentes","Ações"], linhas, {empty:"Nenhum contrato aguardando assinatura no momento."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="Em assinatura">Filtrar tabela por Em assinatura</button><button class="btn" data-act="close">Fechar</button></div></div>`);
+  }
 }
 const SERV_OPTS_UNIQ = () => {
   const seen = new Set();
   return (S.servicos||[]).filter(s => { const k = String(s.nome||"").trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).map(s => [s.id, s.nome]);
 };
 const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"brl",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"brl"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas (HH:mm:ss)",t:"hms"},{k:"horasUsadas",l:"Horas consumidas (HH:mm:ss)",t:"hms"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços contratados",t:"multi_combo",o:SERV_OPTS_UNIQ(),ph:"Buscar serviço por nome e clicar para adicionar...",help:"Digite para buscar ou selecione um ou mais serviços. Cada clique adiciona à lista abaixo."}];
-function parcelasTbl(cts){ const P = cts.flatMap(c=>c.parcelas.map(p=>({...p,ct:c}))).sort((a,b)=>a.data.localeCompare(b.data));
+function parcelasTbl(cts){ const P = (cts||[]).flatMap(c=>(c.parcelas||[]).map(p=>({...p,ct:c}))).sort((a,b)=>String(a.data||"").localeCompare(String(b.data||"")));
   return tbl(["Vencimento","Contrato","Marco",">Valor","NF","Status",""], P.map(p=>`<tr><td>${fd(p.data)}</td><td>${esc(p.ct.numero)}</td><td>${esc(p.marco)}</td><td class="r num b">${brl(p.valor)}</td><td>${esc(p.nf||"—")}</td><td><span class="pill ${p.status==="Pago"?"p-ok":p.status==="Atrasado"?"p-crit":"p-mut"}">${p.status}</span></td><td>${p.status!=="Pago"?`<button class="btn sm" data-act="parc-pagar" data-ct="${p.ct.id}" data-id="${p.id}">Marcar pago</button>`:""}</td></tr>`)); }
 function vContrato(id){
   const c = S.contratos.find(x=>x.id===id); if (!c) return `<div class="empty">Contrato não encontrado.</div>`;
@@ -556,14 +617,47 @@ function vContrato(id){
 
 /* ================= FINANCEIRO ================= */
 function vFinanceiro(){
-  const P = fc(S.contratos).flatMap(c=>c.parcelas.map(p=>({...p,ct:c})));
+  const allCts = contratosConsultoria();
+  const P = allCts.flatMap(c=>(c.parcelas||[]).map(p=>({...p,ct:c})));
   const rec = sum(P.filter(p=>p.status==="Pago"),p=>p.valor), aR = sum(P.filter(p=>p.status==="A vencer"),p=>p.valor), atr = sum(P.filter(p=>p.status==="Atrasado"),p=>p.valor);
   const rent = S.clientes.filter(c=>c.status==="Ativo").map(c=>{ const r = receitaCliente(c.id), cu = custoHorasCliente(c.id); return {c, r, cu, m: r ? (r-cu)/r*100 : 0}; });
-  return head("Contratos e financeiro","Financeiro do consultor","A receber, recebido, inadimplência e rentabilidade por cliente.","")
-  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Recebido",brlK(rec),"","check","ok")}${kpi("A receber",brlK(aR),"","money")}${kpi("Inadimplência",brlK(atr),pct(atr/(rec+atr||1)*100)+" do faturado","alert",atr?"crit":"ok")}${kpi("Margem média",pct(avg(rent.filter(x=>x.r).map(x=>x.m))),"receita − custo de horas","chart","g")}</div>
+  return head("Contratos e financeiro","Financeiro do consultor","A receber, recebido, inadimplência e rentabilidade por cliente. Clique em um indicador para ver os detalhes.","")
+  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Recebido",brlK(rec),"","check","ok",{act:"fin-kpi",k:"recebido"})}${kpi("A receber",brlK(aR),"","money","",{act:"fin-kpi",k:"receber"})}${kpi("Inadimplência",brlK(atr),pct(atr/(rec+atr||1)*100)+" do faturado","alert",atr?"crit":"ok",{act:"fin-kpi",k:"inadimplencia"})}${kpi("Margem média",pct(avg(rent.filter(x=>x.r).map(x=>x.m))),"receita − custo de horas","chart","g",{act:"fin-kpi",k:"margem"})}</div>
   <div class="grid g2" style="margin-bottom:14px"><div class="card"><h3 style="margin-bottom:10px">Rentabilidade por cliente</h3>${chartBars(rent.map(x=>({l:x.c.fantasia,v:Math.max(0,Math.round(x.m)),c:x.m>=50?"var(--ok)":x.m>=30?"var(--warn)":"var(--crit)"})),{max:100,fmt:v=>v+"%",aria:"Margem por cliente"})}</div>
   <div class="card"><h3 style="margin-bottom:10px">Situação das parcelas</h3>${chartDonut([{l:"Pago",v:rec,c:"var(--ok)"},{l:"A vencer",v:aR,c:"var(--accent)"},{l:"Atrasado",v:atr,c:"var(--crit)"}],{fmt:brlK,center:brlK(rec+aR+atr).replace("R$ ",""),sub:"total"})}</div></div>`
-  + `<h3 style="margin-bottom:8px">Parcelas</h3>` + parcelasTbl(fc(S.contratos));
+  + `<h3 style="margin-bottom:8px">Parcelas</h3>` + parcelasTbl(allCts);
+}
+function abrirDrawerKpiFinanceiro(tipo, replace){
+  const allCts = contratosConsultoria();
+  const P = allCts.flatMap(c => (c.parcelas||[]).map(p => ({...p, ct:c}))).sort((a,b) => String(a.data||"").localeCompare(String(b.data||"")));
+  const abrir = (html) => { if (replace && typeof UX !== "undefined") { UX.next = {restorable:true, drawer:true, replace:true, keepStack:true}; modal(html, true); } else if (typeof uxDrawer === "function") uxDrawer(html, true); else modal(html, true); };
+  const cab = (t, s) => typeof uxCabecalho === "function" ? uxCabecalho(t, s) : `<div class="row between"><div><h2>${t}</h2><p class="xs muted">${s}</p></div><button class="btn icon ghost" data-act="close">✕</button></div>`;
+  const empNome = esc((S.tenant && S.tenant.nome) || "Consultoria ativa");
+
+  if (tipo === "recebido" || tipo === "receber" || tipo === "inadimplencia"){
+    const map = {
+      recebido: { st:"Pago", tit:"Parcelas recebidas", tone:"ok", empty:"Nenhuma parcela marcada como paga ainda." },
+      receber: { st:"A vencer", tit:"Parcelas a receber", tone:"info", empty:"Nenhuma parcela a vencer cadastrada." },
+      inadimplencia: { st:"Atrasado", tit:"Parcelas em inadimplência", tone:"crit", empty:"Nenhuma parcela em atraso nesta consultoria." }
+    }[tipo];
+    const list = P.filter(p => p.status === map.st);
+    const tot = sum(list, p => p.valor);
+    const linhas = list.map(p => `<tr><td>${fd(p.data)}</td><td><b>${esc(p.ct.numero)}</b><div class="xs muted">${esc(cliNome(p.ct.cliente))}</div></td><td class="small">${esc(p.marco||"—")}</td><td class="r num b">${brl(p.valor)}</td><td class="small">${esc(p.nf||"—")}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px">${p.status!=="Pago"?`<button class="btn sm green" data-act="fin-parc-pagar" data-ct="${esc(p.ct.id)}" data-id="${esc(p.id)}" data-k="${esc(tipo)}">Marcar pago</button>`:""}<button class="btn sm" data-act="ux-go" data-r="contrato-${esc(p.ct.id)}">Contrato</button></div></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab(map.tit, `${empNome} · ${list.length} parcela(s)`)}
+      <div class="banner ${map.tone}" style="margin:12px 0"><span><b>${list.length} parcela(s)</b> totalizando <b>${brl(tot)}</b>.</span></div>
+      ${tbl(["Vencimento","Contrato / Cliente","Marco",">Valor","NF","Ações"], linhas, {empty:map.empty})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn" data-act="ux-go" data-r="contratos">Ir para Contratos</button></div></div>`);
+  }
+
+  if (tipo === "margem"){
+    const rent = S.clientes.filter(c => c.status === "Ativo").map(c => { const r = receitaCliente(c.id), cu = custoHorasCliente(c.id); return {c, r, cu, liq:r-cu, m: r ? (r-cu)/r*100 : 0}; }).sort((a,b) => b.m - a.m);
+    const med = avg(rent.filter(x => x.r).map(x => x.m));
+    const linhas = rent.map(x => `<tr><td><b>${esc(x.c.fantasia)}</b><div class="xs muted">${esc(x.c.segmento||"—")}</div></td><td class="r num">${brl(x.r)}</td><td class="r num muted">${brl(x.cu)}</td><td class="r num b">${brl(x.liq)}</td><td class="r"><span class="pill ${x.m>=50?"p-ok":x.m>=30?"p-warn":"p-crit"}">${pct(x.m)}</span></td><td class="r"><button class="btn sm" data-act="ux-go" data-r="cliente-${esc(x.c.id)}">Ficha 360°</button></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab("Rentabilidade e margem por cliente", `${empNome} · receita recebida menos custo de horas apontadas`)}
+      <div class="banner info" style="margin:12px 0"><span><b>Margem média: ${pct(med)}</b> · Receita recebida: <b>${brl(sum(rent,x=>x.r))}</b> · Custo de horas: <b>${brl(sum(rent,x=>x.cu))}</b>.</span></div>
+      ${tbl(["Cliente",">Receita",">Custo horas",">Líquido",">Margem",""], linhas, {empty:"Nenhum cliente ativo nesta consultoria."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn" data-act="ux-go" data-r="agenda">Ver apontamento de horas</button></div></div>`);
+  }
 }
 
 /* ================= PROJETOS ================= */

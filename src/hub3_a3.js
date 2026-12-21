@@ -129,7 +129,8 @@ let nbCiclo = null, nbCut = [2.5,3.75];
 function nbPos(cy, pid){ const r = idsPessoa(cy,pid); if (!r) return null; const ov = S.ninebox.filter(n=>n.ciclo===cy.id&&n.colab===pid).pop(); if (ov) return {row:ov.row,col:ov.col,ov:true,r};
   const col = r.final<nbCut[0]?0:r.final<nbCut[1]?1:2, pot = cy.av[pid].potencial||2; return {row:3-pot,col,r}; }
 function vNinebox(){
-  const cys = fc(S.ciclos); if (!cys.length) return `<div class="empty">Nenhum ciclo de avaliação para este filtro.</div>`;
+  const cys = fc(S.ciclos);
+  if (!cys.length) return head("Talentos","Matriz 9 Box",`Eixo X: desempenho (IDS do ciclo). Eixo Y: potencial (comitê). Posição é apoio à conversa, não rótulo nem critério de promoção ou desligamento.`,"") + `<div class="empty">Nenhum ciclo de avaliação para este filtro.</div>`;
   const cy = cys.find(c=>c.id===nbCiclo) || cys[0]; nbCiclo = cy.id;
   const pos = cy.participantes.map(pid=>({p:PES(pid),pos:nbPos(cy,pid)})).filter(x=>x.pos&&x.p);
   const cell = (r,c) => pos.filter(x=>x.pos.row===r&&x.pos.col===c);

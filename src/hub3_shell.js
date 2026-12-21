@@ -34,7 +34,7 @@ avatarSm = n => { const im = imgFor(n); return im ? `<span class="av" style="wid
 
 /* KPI = EcommerceMetrics · Head = PageBreadCrumb */
 TONE = {g:"ok",acc:"accent",ok:"ok",crit:"crit",warn:"warn"};
-kpi = (l, v, sub, icn, tone) => { const t = TONE[tone]; return `<div class="card kpi fade-up"><div class="ic" style="${t?`color:var(--${t})`:""}">${ico(icn,24)}</div><span class="small muted">${esc(l)}</span><span class="v num">${v}</span>${sub?`<span class="xs muted" style="margin-top:6px">${sub}</span>`:""}</div>`; };
+kpi = (l, v, sub, icn, tone, click) => { const t = TONE[tone]; const cls = click ? "card kpi fade-up kpi-click" : "card kpi fade-up"; const attrs = click ? ` role="button" tabindex="0" data-act="${esc(click.act)}" data-k="${esc(click.k||"")}" aria-label="${esc(l)}: abrir detalhes"` : ""; const hint = click ? `<span class="kpi-hint">${esc(click.hint||"Ver detalhes")} ${ico("arrow",13)}</span>` : ""; return `<div class="${cls}"${attrs}><div class="ic" style="${t?`color:var(--${t})`:""}">${ico(icn,24)}</div><span class="small muted">${esc(l)}</span><span class="v num">${v}</span>${sub?`<span class="xs muted" style="margin-top:6px">${sub}</span>`:""}${hint}</div>`; };
 head = (eb, t, p, actions="") => `<div class="page-head"><div><nav class="crumb" aria-label="Trilha"><a href="#painel" style="color:inherit;text-decoration:none">Início</a><svg width="17" height="16" viewBox="0 0 17 16" fill="none"><path d="M6.0765 12.667L10.2432 8.50033L6.0765 4.33366" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>${eb}</b></nav><h1 style="margin-top:6px">${t}</h1>${p?`<p>${p}</p>`:""}</div><div class="row">${actions}</div></div>`;
 
 /* ================= APEXCHARTS ================= */
@@ -137,8 +137,7 @@ function renderNav(r){
   <div class="sb-widget pb-10"><div class="mx-auto w-full max-w-60 rounded-2xl bg-gray-50 px-4 py-5 text-center dark:bg-white/[0.03]">
    <h3 class="mb-2 font-semibold text-gray-900 dark:text-white" style="font-size:16px">Relatório da carteira</h3>
    <p class="mb-4 text-theme-sm text-gray-500 dark:text-gray-400">Gere a devolutiva executiva dos clientes com o Copiloto de IA.</p>
-   <a href="#ia" class="flex items-center justify-center rounded-lg bg-brand-500 p-3 text-theme-sm font-medium text-white hover:bg-brand-600" style="text-decoration:none">Abrir Copiloto</a>
-   <div id="syncBox" class="mt-4 flex flex-col items-center justify-center gap-1 text-theme-xs text-gray-500 dark:text-gray-400">${syncHtml()}</div></div></div></div>`;
+   <a href="#ia" class="flex items-center justify-center rounded-lg bg-brand-500 p-3 text-theme-sm font-medium text-white hover:bg-brand-600" style="text-decoration:none">Abrir Copiloto</a></div></div></div>`;
   applySidebar();
 }
 function applySidebar(){
@@ -169,6 +168,21 @@ function renderSearchDD(){
     ? `<div class="absolute top-12 left-0 z-50 w-full rounded-2xl border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">${R.map(x=>`<a href="#${x[2]}" data-act="search-go" class="flex items-center gap-3 rounded-lg px-3 py-2 text-theme-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5" style="text-decoration:none"><span class="text-gray-400">${ico(x[3],18)}</span><span class="truncate">${esc(x[1])}</span><span class="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-theme-xs text-gray-500 dark:bg-white/5">${esc(x[0])}</span></a>`).join("")}</div>`
     : "";
 }
+function consultoriaBrandHtml(pEf){
+  const t = (S && S.tenant) || {};
+  const brand = t.marca || {};
+  const nome = t.nome || (typeof SB!=="undefined" && SB.ctx && SB.ctx.consultoria) || "Consultoria";
+  const rawLogo = t.logoUrl || brand.logoUrl || "";
+  const logo = typeof safeLogoUrl==="function" ? safeLogoUrl(rawLogo) : "";
+  const cor = safeHex(brand.corPrimaria || "#465fff");
+  const logoBox = logo
+    ? `<span class="flex h-10 w-10 flex-none items-center justify-center overflow-hidden border border-gray-200 bg-white shadow-theme-xs dark:border-gray-700" style="border-radius:10px"><img src="${esc(logo)}" alt="${esc(nome)}" style="width:100%;height:100%;object-fit:cover;display:block"></span>`
+    : `<span class="grid h-10 w-10 flex-none place-items-center text-sm font-bold text-white shadow-theme-xs" style="border-radius:10px;background:${cor}">${esc(ini(nome)||"NC")}</span>`;
+  const inner = `${logoBox}<span class="flex min-w-0 flex-col leading-tight"><span class="truncate text-sm font-semibold text-gray-900 dark:text-white" style="max-width:210px">${esc(nome)}</span>${t.segmento?`<span class="hidden truncate text-[11px] font-normal text-gray-500 sm:block dark:text-gray-400" style="max-width:210px">${esc(t.segmento)}</span>`:""}</span>`;
+  const canEdit = !["Respondente","Profissional","RH Cliente"].includes(pEf);
+  if (canEdit) return `<a href="#perfil-consultoria" id="topConsultoriaBrand" title="${esc(nome)}" class="flex min-w-0 items-center gap-2.5 rounded-xl py-1 pr-2 transition-colors hover:bg-gray-100/80 xl:mr-1 xl:border-r xl:border-gray-200 xl:pr-4 dark:hover:bg-white/5 dark:xl:border-gray-800" style="text-decoration:none">${inner}</a>`;
+  return `<div id="topConsultoriaBrand" class="flex min-w-0 items-center gap-2.5 py-1 pr-2 xl:mr-1 xl:border-r xl:border-gray-200 xl:pr-4 dark:xl:border-gray-800">${inner}</div>`;
+}
 function renderTop(){
   const t = $("#topbar"), A = alertas(), crit = A.filter(a=>a.t==="crit").length, R = searchResults(searchQ);
   const iconBtn = "relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white";
@@ -183,11 +197,11 @@ function renderTop(){
     <button class="z-[99999] flex h-10 w-10 items-center justify-center rounded-lg border-gray-200 text-gray-500 lg:h-11 lg:w-11 xl:border dark:border-gray-800 dark:text-gray-400 ${sbMobile?"bg-gray-100 dark:bg-white/[0.03]":""}" data-act="sb-menu" aria-label="Abrir ou recolher o menu">
      ${sbMobile?`<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M6.21967 7.28131C5.92678 6.98841 5.92678 6.51354 6.21967 6.22065C6.51256 5.92775 6.98744 5.92775 7.28033 6.22065L11.999 10.9393L16.7176 6.22078C17.0105 5.92789 17.4854 5.92788 17.7782 6.22078C18.0711 6.51367 18.0711 6.98855 17.7782 7.28144L13.0597 12L17.7782 16.7186C18.0711 17.0115 18.0711 17.4863 17.7782 17.7792C17.4854 18.0721 17.0105 18.0721 16.7176 17.7792L11.999 13.0607L7.28033 17.7794C6.98744 18.0722 6.51256 18.0722 6.21967 17.7794C5.92678 17.4865 5.92678 17.0116 6.21967 16.7187L10.9384 12L6.21967 7.28131Z" fill="currentColor"/></svg>`
       :`<svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.583252 1C0.583252 0.585788 0.919038 0.25 1.33325 0.25H14.6666C15.0808 0.25 15.4166 0.585786 15.4166 1C15.4166 1.41421 15.0808 1.75 14.6666 1.75L1.33325 1.75C0.919038 1.75 0.583252 1.41422 0.583252 1ZM0.583252 11C0.583252 10.5858 0.919038 10.25 1.33325 10.25L14.6666 10.25C15.0808 10.25 15.4166 10.5858 15.4166 11C15.4166 11.4142 15.0808 11.75 14.6666 11.75L1.33325 11.75C0.919038 11.75 0.583252 11.4142 0.583252 11ZM1.33325 5.25C0.919038 5.25 0.583252 5.58579 0.583252 6C0.583252 6.41421 0.919038 6.75 1.33325 6.75L7.99992 6.75C8.41413 6.75 8.74992 6.41421 8.74992 6C8.74992 5.58579 8.41413 5.25 7.99992 5.25L1.33325 5.25Z" fill="currentColor"/></svg>`}</button>
-    <span class="xl:hidden">${LOGO(true)}</span>
+    ${consultoriaBrandHtml(pEf)}
     <button class="z-[99999] flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 hover:bg-gray-100 xl:hidden dark:text-gray-400 dark:hover:bg-gray-800" data-act="app-menu" aria-label="Mais opções">${ico("more",24)}</button>
     ${showSearch ? `<div class="relative hidden xl:block" data-dd="search">
      <span class="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-gray-500 dark:text-gray-400">${ico("search",20)}</span>
-     <input id="hubSearch" type="text" value="${esc(searchQ)}" autocomplete="off" placeholder="Buscar clientes, pessoas, contratos, projetos…" aria-label="Buscar na plataforma" class="h-11 w-full rounded-lg border border-gray-200 bg-transparent py-2.5 pr-14 pl-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-hidden xl:w-[400px] dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30" style="height:44px;box-shadow:none">
+     <input id="hubSearch" type="text" value="${esc(searchQ)}" autocomplete="off" placeholder="Buscar clientes, pessoas, contratos, projetos…" aria-label="Buscar na plataforma" class="h-11 w-full rounded-lg border border-gray-200 bg-transparent py-2.5 pr-14 pl-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-hidden xl:w-[320px] 2xl:w-[390px] dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30" style="height:44px;box-shadow:none">
      <span class="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs tracking-[-0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400">⌘ K</span>
      <div id="hubSearchDD">${R.length && openDD==="search" ? `<div class="absolute top-12 left-0 z-50 w-full rounded-2xl border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">${R.map(x=>`<a href="#${x[2]}" data-act="search-go" class="flex items-center gap-3 rounded-lg px-3 py-2 text-theme-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5" style="text-decoration:none"><span class="text-gray-400">${ico(x[3],18)}</span><span class="truncate">${esc(x[1])}</span><span class="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-theme-xs text-gray-500 dark:bg-white/5">${esc(x[0])}</span></a>`).join("")}</div>` : ""}</div>
     </div>` : ""}

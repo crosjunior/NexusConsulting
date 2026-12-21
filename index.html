@@ -901,7 +901,7 @@ async function pushRemote(){
   try { await remote.set({json:JSON.stringify(S), updatedAt:S.updatedAt}); setSync(true); } catch(e){ setSync(false,"Falha ao salvar na nuvem"); }
   writing = false; if (pending){ pending = false; pushRemote(); }
 }
-function setSync(ok, t){ $("#syncDot").className = "dot"+(ok?" ok":""); $("#syncTxt").textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
+function setSync(ok, t){ const d = $("#syncDot"), tx = $("#syncTxt"); if (d) d.className = "dot"+(ok?" ok":""); if (tx) tx.textContent = t || (ok?"Gravado na base de dados":"Aguardando conexão com a base de dados"); }
 let AI = null;
 (async () => {
   try {
@@ -934,8 +934,20 @@ const pesNome = id => (PES(id)||{}).nome || "—";
 const SERV = id => S.servicos.find(s=>s.id===id);
 const servNome = id => (SERV(id)||{}).nome || id;
 const SETOR = id => S.setores.find(s=>s.id===id);
-const fc = arr => S.clienteSel ? arr.filter(x => x.cliente === S.clienteSel) : arr;
-const fcCargos = arr => S.clienteSel ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === S.clienteSel) : (arr||[]);
+const CLIENT_SCOPED_ROUTES = new Set(["avaliacoes","aprovacoes","gestao-acessos","ninebox","disc","competencias","td","trilhas","portal"]);
+function fcAtivo(){
+  if (!S || !S.clienteSel) return "";
+  if (!CLI(S.clienteSel)) return "";
+  if (typeof rota === "function"){
+    const r = String(rota() || "").split("?")[0];
+    if (CLIENT_SCOPED_ROUTES.has(r) || /^(cliente-|ciclo-|aval-|trilha-)/.test(r)) return S.clienteSel;
+    if (typeof document !== "undefined" && document.getElementById("selCliente")) return S.clienteSel;
+    return "";
+  }
+  return S.clienteSel;
+}
+const fc = arr => { const cid = fcAtivo(); return cid ? (arr||[]).filter(x => x.cliente === cid) : (arr||[]); };
+const fcCargos = arr => { const cid = fcAtivo(); return cid ? (arr||[]).filter(g => !g.cliente || g.global || g.cliente === cid) : (arr||[]); };
 const NIVEIS_CARGO = ["Executivo", "Estratégico", "Tático", "Operacional"];
 const SEGMENTOS_15 = [
   "Agronegócio","Alimentação e Bebidas","Comércio e Varejo","Construção Civil e Imobiliário",
@@ -1437,7 +1449,8 @@ function saudeCliente(c){
 let _alCache = null, _alTs = 0, _alKey = "";
 function clearAlertasCache(){ _alCache = null; _alTs = 0; }
 function alertas(){
-  const key = (S.clienteSel||"") + "|" + (S.updatedAt||0);
+  const cidAtivo = fcAtivo();
+  const key = (cidAtivo||"") + "|" + (S.updatedAt||0);
   const now = Date.now();
   if (_alCache && _alKey === key && now - _alTs < 400) return _alCache;
   const A = [];
@@ -1452,7 +1465,7 @@ function alertas(){
   (S.treinamentos||[]).filter(t=>t.obrig&&t.validade&&dias(t.validade)<=45).forEach(t=>A.push({t:"warn",i:"grad",cid:t.cliente,m:`Treinamento obrigatório vence em ${dias(t.validade)} dias: ${t.tema}`,r:"td"}));
   (S.pdis||[]).filter(p=>dias(p.revisao)<0).slice(0,3).forEach(p=>A.push({t:"acc",i:"route",cid:p.cliente,m:`PDI de ${pesNome(p.colab)} com revisão trimestral vencida`,r:"pdi"}));
   const ord = {crit:0,warn:1,acc:2};
-  _alCache = A.filter(a => !S.clienteSel || !a.cid || a.cid === S.clienteSel).sort((a,b)=>ord[a.t]-ord[b.t]);
+  _alCache = A.filter(a => !cidAtivo || !a.cid || a.cid === cidAtivo).sort((a,b)=>ord[a.t]-ord[b.t]);
   _alTs = now; _alKey = key;
   return _alCache;
 }
@@ -2010,21 +2023,82 @@ function vServico(id){
 
 /* ================= CONTRATOS ================= */
 let fCt = "";
+function contratosConsultoria(){
+  return (S.contratos || []).filter(c => !c.cliente || CLI(c.cliente));
+}
 function contratosTbl(L){ return tbl(["Número","Cliente","Serviços","Tipo",">Valor","Vigência","Horas","Status",""], L.map(c=>{ const d = dias(c.fim), hp = c.horasPrev ? c.horasUsadas/c.horasPrev*100 : 0;
-  return `<tr class="click" data-act="go" data-r="contrato-${c.id}"><td class="b">${esc(c.numero)}</td><td>${esc(cliNome(c.cliente))}</td><td class="small">${c.servicos.map(s=>esc((SERV(s)||{}).codigo||s)).join(", ")}</td><td>${esc(c.tipo)}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)} ${c.status==="Assinado"&&d<=90?`<span class="pill ${d<0?"p-crit":d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d<0?"vencido":d+"d"}</span>`:""}</td><td style="min-width:90px"><div class="bar"><i style="width:${Math.min(100,hp)}%;background:${hp>=80?"var(--crit)":"var(--accent)"}"></i></div><span class="xs muted num">${c.horasUsadas}/${c.horasPrev}h</span></td><td><span class="pill ${c.status==="Assinado"?"p-ok":c.status==="Em assinatura"?"p-warn":"p-mut"}">${c.status}</span></td><td>${ico("arrow")}</td></tr>`; })); }
+  return `<tr class="click" data-act="go" data-r="contrato-${c.id}"><td class="b">${esc(c.numero)}</td><td>${esc(cliNome(c.cliente))}</td><td class="small">${(c.servicos||[]).map(s=>esc((SERV(s)||{}).codigo||s)).join(", ")}</td><td>${esc(c.tipo)}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)} ${c.status==="Assinado"&&d<=90?`<span class="pill ${d<0?"p-crit":d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d<0?"vencido":d+"d"}</span>`:""}</td><td style="min-width:90px"><div class="bar"><i style="width:${Math.min(100,hp)}%;background:${hp>=80?"var(--crit)":"var(--accent)"}"></i></div><span class="xs muted num">${c.horasUsadas||0}/${c.horasPrev||0}h</span></td><td><span class="pill ${c.status==="Assinado"?"p-ok":c.status==="Em assinatura"?"p-warn":"p-mut"}">${c.status}</span></td><td>${ico("arrow")}</td></tr>`; })); }
 function vContratos(){
-  const L = fc(S.contratos).filter(c => !fCt || (fCt==="vencer" ? c.status==="Assinado"&&dias(c.fim)<=90 : c.status===fCt));
-  const vig = S.contratos.filter(contratoVigente);
-  return head("Contratos e financeiro","Contratos","Regras ativas: alertas 90/60/30 dias (R-C2), aditivo preserva versão (R-C3), consumo acima de 80% gera alerta (R-C4).",`<button class="btn primary" data-act="contrato-novo">${ico("plus")} Contrato</button>`)
-  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file")}${kpi("MRR",brlK(mrr()),"contratos recorrentes","money","g")}${kpi("A vencer em 90 dias",vig.filter(c=>dias(c.fim)<=90).length,"gere a proposta de renovação","bell","warn")}${kpi("Aguardando assinatura",S.contratos.filter(c=>c.status==="Em assinatura").length,"projetos só ativam após assinatura (R-C1)","lock")}</div>
+  const allCts = contratosConsultoria();
+  const L = allCts.filter(c => !fCt || (fCt==="vencer" ? contratoVigente(c)&&dias(c.fim)<=90 : c.status===fCt));
+  const vig = allCts.filter(contratoVigente);
+  const aVencer = vig.filter(c=>dias(c.fim)<=90);
+  const aguard = allCts.filter(c=>c.status==="Em assinatura");
+  return head("Contratos e financeiro","Contratos","Regras ativas: alertas 90/60/30 dias (R-C2), aditivo preserva versão (R-C3), consumo acima de 80% gera alerta (R-C4). Clique em um indicador para ver os detalhes.",`<button class="btn primary" data-act="contrato-novo">${ico("plus")} Contrato</button>`)
+  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Vigentes",vig.length,brlK(sum(vig,c=>c.valor))+" em carteira","file","",{act:"ct-kpi",k:"vigentes"})}${kpi("MRR",brlK(mrr(allCts)),"contratos recorrentes","money","g",{act:"ct-kpi",k:"mrr"})}${kpi("A vencer em 90 dias",aVencer.length,"gere a proposta de renovação","bell","warn",{act:"ct-kpi",k:"vencer"})}${kpi("Aguardando assinatura",aguard.length,"projetos só ativam após assinatura (R-C1)","lock","",{act:"ct-kpi",k:"assinatura"})}</div>
   <div class="chips" style="margin-bottom:12px">${[["","Todos"],["vencer","A vencer"],...STATUS_CONTRATO.map(s=>[s,s])].map(([k,l])=>`<button class="chip ${fCt===k?"on":""}" data-act="fct" data-v="${k}">${l}</button>`).join("")}</div>` + contratosTbl(L);
+}
+function abrirDrawerKpiContratos(tipo, replace){
+  const allCts = contratosConsultoria();
+  const vig = allCts.filter(contratoVigente);
+  const abrir = (html) => { if (replace && typeof UX !== "undefined") { UX.next = {restorable:true, drawer:true, replace:true, keepStack:true}; modal(html, true); } else if (typeof uxDrawer === "function") uxDrawer(html, true); else modal(html, true); };
+  const cab = (t, s) => typeof uxCabecalho === "function" ? uxCabecalho(t, s) : `<div class="row between"><div><h2>${t}</h2><p class="xs muted">${s}</p></div><button class="btn icon ghost" data-act="close">✕</button></div>`;
+  const rowHoras = c => { const hp = c.horasPrev ? Math.round((c.horasUsadas||0)/c.horasPrev*100) : 0; return `<span class="xs num">${c.horasUsadas||0}/${c.horasPrev||0}h${c.horasPrev?` (${hp}%)`:""}</span>`; };
+  const empNome = esc((S.tenant && S.tenant.nome) || "Consultoria ativa");
+
+  if (tipo === "vigentes"){
+    const tot = sum(vig, c => c.valor);
+    const linhas = vig.map(c => {
+      const d = dias(c.fim);
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)}${d<=90?` <span class="pill ${d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d}d</span>`:""}</td><td>${rowHoras(c)}</td><td class="r"><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir ${ico("arrow",13)}</button></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos vigentes", `${empNome} · ${vig.length} contrato(s) assinado(s) dentro da vigência`)}
+      <div class="banner info" style="margin:12px 0"><span><b>${vig.length} contrato(s) vigente(s)</b> somando <b>${brl(tot)}</b> em carteira${mrr(allCts)?` · MRR de <b>${brl(mrr(allCts))}/mês</b>`:""}.</span></div>
+      ${tbl(["Contrato","Cliente",">Valor","Vigência","Horas",""], linhas, {empty:"Nenhum contrato vigente cadastrado nesta consultoria."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="Assinado">Filtrar tabela por Assinado</button><button class="btn primary" data-act="contrato-novo">${ico("plus",14)} Novo contrato</button></div></div>`);
+  }
+
+  if (tipo === "mrr"){
+    const rec = vig.filter(c => c.tipo === "Recorrente");
+    const mrrTot = mrr(allCts);
+    const linhas = rec.map(c => `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.reajuste||"Sem reajuste")}${c.renovAuto?" · renovação auto":""}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.mensal)}/mês</td><td class="r num muted">${brl(c.valor)}</td><td class="small">${fd(c.inicio)} → ${fd(c.fim)}</td><td class="r"><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir ${ico("arrow",13)}</button></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab("Receita Recorrente Mensal (MRR)", `${empNome} · contratos recorrentes vigentes`)}
+      <div class="banner ok" style="margin:12px 0"><span><b>MRR atual: ${brl(mrrTot)}/mês</b> (ARR estimado: <b>${brl(mrrTot*12)}/ano</b>) distribuído em <b>${rec.length} contrato(s) recorrente(s)</b>.</span></div>
+      ${tbl(["Contrato","Cliente",">Mensalidade",">Valor total","Vigência",""], linhas, {empty:"Nenhum contrato recorrente vigente no momento."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn primary" data-act="contrato-novo">${ico("plus",14)} Novo contrato</button></div></div>`);
+  }
+
+  if (tipo === "vencer"){
+    const venc = vig.filter(c => dias(c.fim) <= 90).sort((a,b) => String(a.fim||"").localeCompare(String(b.fim||"")));
+    const crit = venc.filter(c => dias(c.fim) <= 30).length;
+    const linhas = venc.map(c => {
+      const d = dias(c.fim);
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="small">${fd(c.fim)} <span class="pill ${d<=30?"p-crit":d<=60?"p-warn":"p-acc"}">${d}d</span></td><td class="r num b">${brl(c.valor)}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm primary" data-act="renovar" data-id="${esc(c.id)}">Renovar</button><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir</button></div></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos a vencer em até 90 dias", `${empNome} · regra R-C2 (alertas 90/60/30 dias)`)}
+      <div class="banner ${crit?"crit":"warn"}" style="margin:12px 0"><span><b>${venc.length} contrato(s)</b> vencem nos próximos 90 dias${crit?` (<b>${crit} em até 30 dias</b>)`:""}. Gere a proposta de renovação com antecedência para não interromper entregas.</span></div>
+      ${tbl(["Contrato","Cliente","Vencimento",">Valor","Ações"], linhas, {empty:"Nenhum contrato vigente vencendo nos próximos 90 dias."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="vencer">Filtrar tabela por A vencer</button><button class="btn" data-act="close">Fechar</button></div></div>`);
+  }
+
+  if (tipo === "assinatura"){
+    const ag = allCts.filter(c => c.status === "Em assinatura");
+    const linhas = ag.map(c => {
+      const pend = (c.signatarios||[]).filter(s => s.status !== "Assinado").map(s => s.nome).join(", ") || "Pendente";
+      return `<tr><td><b>${esc(c.numero)}</b><div class="xs muted">${esc(c.tipo||"—")}</div></td><td>${esc(cliNome(c.cliente))}</td><td class="r num b">${brl(c.valor)}</td><td class="small">${esc(pend)}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm green" data-act="ct-kpi-assinar" data-id="${esc(c.id)}">${ico("check",13)} Assinar</button><button class="btn sm" data-act="ux-go" data-r="contrato-${esc(c.id)}">Abrir</button></div></td></tr>`;
+    });
+    return abrir(`<div data-modal-guide="1">${cab("Contratos aguardando assinatura", `${empNome} · regra R-C1 (projetos ativam após assinatura)`)}
+      <div class="banner warn" style="margin:12px 0"><span><b>${ag.length} contrato(s)</b> aguardando assinatura, totalizando <b>${brl(sum(ag,c=>c.valor))}</b>. Projetos vinculados ficam em planejamento até o registro da assinatura.</span></div>
+      ${tbl(["Contrato","Cliente",">Valor","Signatários pendentes","Ações"], linhas, {empty:"Nenhum contrato aguardando assinatura no momento."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="ct-kpi-filter" data-v="Em assinatura">Filtrar tabela por Em assinatura</button><button class="btn" data-act="close">Fechar</button></div></div>`);
+  }
 }
 const SERV_OPTS_UNIQ = () => {
   const seen = new Set();
   return (S.servicos||[]).filter(s => { const k = String(s.nome||"").trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).map(s => [s.id, s.nome]);
 };
 const CT_FIELDS = () => [{k:"cliente",l:"Cliente",t:"select",o:S.clientes.map(c=>[c.id,c.fantasia]),req:1},{k:"numero",l:"Número",req:1},{k:"tipo",l:"Tipo",t:"select",o:TIPOS_CONTRATO,blank:false},{k:"status",l:"Status",t:"select",o:STATUS_CONTRATO,blank:false},{k:"valor",l:"Valor total (R$)",t:"brl",req:1},{k:"mensal",l:"Mensalidade (se recorrente)",t:"brl"},{k:"inicio",l:"Início",t:"date",req:1},{k:"fim",l:"Fim",t:"date",req:1},{k:"horasPrev",l:"Horas previstas (HH:mm:ss)",t:"hms"},{k:"horasUsadas",l:"Horas consumidas (HH:mm:ss)",t:"hms"},{k:"reajuste",l:"Índice de reajuste",t:"select",o:["IPCA","IGP-M","INPC","Sem reajuste"]},{k:"renovAuto",l:"Renovação automática",t:"check"},{k:"multa",l:"Multa rescisória"},{k:"foro",l:"Foro"},{k:"sla",l:"SLA",full:1},{k:"lgpd",l:"Cláusula LGPD (papéis)",full:1},{k:"servicos",l:"Serviços contratados",t:"multi_combo",o:SERV_OPTS_UNIQ(),ph:"Buscar serviço por nome e clicar para adicionar...",help:"Digite para buscar ou selecione um ou mais serviços. Cada clique adiciona à lista abaixo."}];
-function parcelasTbl(cts){ const P = cts.flatMap(c=>c.parcelas.map(p=>({...p,ct:c}))).sort((a,b)=>a.data.localeCompare(b.data));
+function parcelasTbl(cts){ const P = (cts||[]).flatMap(c=>(c.parcelas||[]).map(p=>({...p,ct:c}))).sort((a,b)=>String(a.data||"").localeCompare(String(b.data||"")));
   return tbl(["Vencimento","Contrato","Marco",">Valor","NF","Status",""], P.map(p=>`<tr><td>${fd(p.data)}</td><td>${esc(p.ct.numero)}</td><td>${esc(p.marco)}</td><td class="r num b">${brl(p.valor)}</td><td>${esc(p.nf||"—")}</td><td><span class="pill ${p.status==="Pago"?"p-ok":p.status==="Atrasado"?"p-crit":"p-mut"}">${p.status}</span></td><td>${p.status!=="Pago"?`<button class="btn sm" data-act="parc-pagar" data-ct="${p.ct.id}" data-id="${p.id}">Marcar pago</button>`:""}</td></tr>`)); }
 function vContrato(id){
   const c = S.contratos.find(x=>x.id===id); if (!c) return `<div class="empty">Contrato não encontrado.</div>`;
@@ -2042,14 +2116,47 @@ function vContrato(id){
 
 /* ================= FINANCEIRO ================= */
 function vFinanceiro(){
-  const P = fc(S.contratos).flatMap(c=>c.parcelas.map(p=>({...p,ct:c})));
+  const allCts = contratosConsultoria();
+  const P = allCts.flatMap(c=>(c.parcelas||[]).map(p=>({...p,ct:c})));
   const rec = sum(P.filter(p=>p.status==="Pago"),p=>p.valor), aR = sum(P.filter(p=>p.status==="A vencer"),p=>p.valor), atr = sum(P.filter(p=>p.status==="Atrasado"),p=>p.valor);
   const rent = S.clientes.filter(c=>c.status==="Ativo").map(c=>{ const r = receitaCliente(c.id), cu = custoHorasCliente(c.id); return {c, r, cu, m: r ? (r-cu)/r*100 : 0}; });
-  return head("Contratos e financeiro","Financeiro do consultor","A receber, recebido, inadimplência e rentabilidade por cliente.","")
-  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Recebido",brlK(rec),"","check","ok")}${kpi("A receber",brlK(aR),"","money")}${kpi("Inadimplência",brlK(atr),pct(atr/(rec+atr||1)*100)+" do faturado","alert",atr?"crit":"ok")}${kpi("Margem média",pct(avg(rent.filter(x=>x.r).map(x=>x.m))),"receita − custo de horas","chart","g")}</div>
+  return head("Contratos e financeiro","Financeiro do consultor","A receber, recebido, inadimplência e rentabilidade por cliente. Clique em um indicador para ver os detalhes.","")
+  + `<div class="grid g4" style="margin-bottom:14px">${kpi("Recebido",brlK(rec),"","check","ok",{act:"fin-kpi",k:"recebido"})}${kpi("A receber",brlK(aR),"","money","",{act:"fin-kpi",k:"receber"})}${kpi("Inadimplência",brlK(atr),pct(atr/(rec+atr||1)*100)+" do faturado","alert",atr?"crit":"ok",{act:"fin-kpi",k:"inadimplencia"})}${kpi("Margem média",pct(avg(rent.filter(x=>x.r).map(x=>x.m))),"receita − custo de horas","chart","g",{act:"fin-kpi",k:"margem"})}</div>
   <div class="grid g2" style="margin-bottom:14px"><div class="card"><h3 style="margin-bottom:10px">Rentabilidade por cliente</h3>${chartBars(rent.map(x=>({l:x.c.fantasia,v:Math.max(0,Math.round(x.m)),c:x.m>=50?"var(--ok)":x.m>=30?"var(--warn)":"var(--crit)"})),{max:100,fmt:v=>v+"%",aria:"Margem por cliente"})}</div>
   <div class="card"><h3 style="margin-bottom:10px">Situação das parcelas</h3>${chartDonut([{l:"Pago",v:rec,c:"var(--ok)"},{l:"A vencer",v:aR,c:"var(--accent)"},{l:"Atrasado",v:atr,c:"var(--crit)"}],{fmt:brlK,center:brlK(rec+aR+atr).replace("R$ ",""),sub:"total"})}</div></div>`
-  + `<h3 style="margin-bottom:8px">Parcelas</h3>` + parcelasTbl(fc(S.contratos));
+  + `<h3 style="margin-bottom:8px">Parcelas</h3>` + parcelasTbl(allCts);
+}
+function abrirDrawerKpiFinanceiro(tipo, replace){
+  const allCts = contratosConsultoria();
+  const P = allCts.flatMap(c => (c.parcelas||[]).map(p => ({...p, ct:c}))).sort((a,b) => String(a.data||"").localeCompare(String(b.data||"")));
+  const abrir = (html) => { if (replace && typeof UX !== "undefined") { UX.next = {restorable:true, drawer:true, replace:true, keepStack:true}; modal(html, true); } else if (typeof uxDrawer === "function") uxDrawer(html, true); else modal(html, true); };
+  const cab = (t, s) => typeof uxCabecalho === "function" ? uxCabecalho(t, s) : `<div class="row between"><div><h2>${t}</h2><p class="xs muted">${s}</p></div><button class="btn icon ghost" data-act="close">✕</button></div>`;
+  const empNome = esc((S.tenant && S.tenant.nome) || "Consultoria ativa");
+
+  if (tipo === "recebido" || tipo === "receber" || tipo === "inadimplencia"){
+    const map = {
+      recebido: { st:"Pago", tit:"Parcelas recebidas", tone:"ok", empty:"Nenhuma parcela marcada como paga ainda." },
+      receber: { st:"A vencer", tit:"Parcelas a receber", tone:"info", empty:"Nenhuma parcela a vencer cadastrada." },
+      inadimplencia: { st:"Atrasado", tit:"Parcelas em inadimplência", tone:"crit", empty:"Nenhuma parcela em atraso nesta consultoria." }
+    }[tipo];
+    const list = P.filter(p => p.status === map.st);
+    const tot = sum(list, p => p.valor);
+    const linhas = list.map(p => `<tr><td>${fd(p.data)}</td><td><b>${esc(p.ct.numero)}</b><div class="xs muted">${esc(cliNome(p.ct.cliente))}</div></td><td class="small">${esc(p.marco||"—")}</td><td class="r num b">${brl(p.valor)}</td><td class="small">${esc(p.nf||"—")}</td><td class="r"><div class="row" style="justify-content:flex-end;gap:6px">${p.status!=="Pago"?`<button class="btn sm green" data-act="fin-parc-pagar" data-ct="${esc(p.ct.id)}" data-id="${esc(p.id)}" data-k="${esc(tipo)}">Marcar pago</button>`:""}<button class="btn sm" data-act="ux-go" data-r="contrato-${esc(p.ct.id)}">Contrato</button></div></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab(map.tit, `${empNome} · ${list.length} parcela(s)`)}
+      <div class="banner ${map.tone}" style="margin:12px 0"><span><b>${list.length} parcela(s)</b> totalizando <b>${brl(tot)}</b>.</span></div>
+      ${tbl(["Vencimento","Contrato / Cliente","Marco",">Valor","NF","Ações"], linhas, {empty:map.empty})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn" data-act="ux-go" data-r="contratos">Ir para Contratos</button></div></div>`);
+  }
+
+  if (tipo === "margem"){
+    const rent = S.clientes.filter(c => c.status === "Ativo").map(c => { const r = receitaCliente(c.id), cu = custoHorasCliente(c.id); return {c, r, cu, liq:r-cu, m: r ? (r-cu)/r*100 : 0}; }).sort((a,b) => b.m - a.m);
+    const med = avg(rent.filter(x => x.r).map(x => x.m));
+    const linhas = rent.map(x => `<tr><td><b>${esc(x.c.fantasia)}</b><div class="xs muted">${esc(x.c.segmento||"—")}</div></td><td class="r num">${brl(x.r)}</td><td class="r num muted">${brl(x.cu)}</td><td class="r num b">${brl(x.liq)}</td><td class="r"><span class="pill ${x.m>=50?"p-ok":x.m>=30?"p-warn":"p-crit"}">${pct(x.m)}</span></td><td class="r"><button class="btn sm" data-act="ux-go" data-r="cliente-${esc(x.c.id)}">Ficha 360°</button></td></tr>`);
+    return abrir(`<div data-modal-guide="1">${cab("Rentabilidade e margem por cliente", `${empNome} · receita recebida menos custo de horas apontadas`)}
+      <div class="banner info" style="margin:12px 0"><span><b>Margem média: ${pct(med)}</b> · Receita recebida: <b>${brl(sum(rent,x=>x.r))}</b> · Custo de horas: <b>${brl(sum(rent,x=>x.cu))}</b>.</span></div>
+      ${tbl(["Cliente",">Receita",">Custo horas",">Líquido",">Margem",""], linhas, {empty:"Nenhum cliente ativo nesta consultoria."})}
+      <div class="row between" style="margin-top:14px"><button class="btn" data-act="close">Fechar</button><button class="btn" data-act="ux-go" data-r="agenda">Ver apontamento de horas</button></div></div>`);
+  }
 }
 
 /* ================= PROJETOS ================= */
@@ -2218,7 +2325,8 @@ let nbCiclo = null, nbCut = [2.5,3.75];
 function nbPos(cy, pid){ const r = idsPessoa(cy,pid); if (!r) return null; const ov = S.ninebox.filter(n=>n.ciclo===cy.id&&n.colab===pid).pop(); if (ov) return {row:ov.row,col:ov.col,ov:true,r};
   const col = r.final<nbCut[0]?0:r.final<nbCut[1]?1:2, pot = cy.av[pid].potencial||2; return {row:3-pot,col,r}; }
 function vNinebox(){
-  const cys = fc(S.ciclos); if (!cys.length) return `<div class="empty">Nenhum ciclo de avaliação para este filtro.</div>`;
+  const cys = fc(S.ciclos);
+  if (!cys.length) return head("Talentos","Matriz 9 Box",`Eixo X: desempenho (IDS do ciclo). Eixo Y: potencial (comitê). Posição é apoio à conversa, não rótulo nem critério de promoção ou desligamento.`,"") + `<div class="empty">Nenhum ciclo de avaliação para este filtro.</div>`;
   const cy = cys.find(c=>c.id===nbCiclo) || cys[0]; nbCiclo = cy.id;
   const pos = cy.participantes.map(pid=>({p:PES(pid),pos:nbPos(cy,pid)})).filter(x=>x.pos&&x.p);
   const cell = (r,c) => pos.filter(x=>x.pos.row===r&&x.pos.col===c);
@@ -2922,7 +3030,7 @@ avatarSm = n => { const im = imgFor(n); return im ? `<span class="av" style="wid
 
 /* KPI = EcommerceMetrics · Head = PageBreadCrumb */
 TONE = {g:"ok",acc:"accent",ok:"ok",crit:"crit",warn:"warn"};
-kpi = (l, v, sub, icn, tone) => { const t = TONE[tone]; return `<div class="card kpi fade-up"><div class="ic" style="${t?`color:var(--${t})`:""}">${ico(icn,24)}</div><span class="small muted">${esc(l)}</span><span class="v num">${v}</span>${sub?`<span class="xs muted" style="margin-top:6px">${sub}</span>`:""}</div>`; };
+kpi = (l, v, sub, icn, tone, click) => { const t = TONE[tone]; const cls = click ? "card kpi fade-up kpi-click" : "card kpi fade-up"; const attrs = click ? ` role="button" tabindex="0" data-act="${esc(click.act)}" data-k="${esc(click.k||"")}" aria-label="${esc(l)}: abrir detalhes"` : ""; const hint = click ? `<span class="kpi-hint">${esc(click.hint||"Ver detalhes")} ${ico("arrow",13)}</span>` : ""; return `<div class="${cls}"${attrs}><div class="ic" style="${t?`color:var(--${t})`:""}">${ico(icn,24)}</div><span class="small muted">${esc(l)}</span><span class="v num">${v}</span>${sub?`<span class="xs muted" style="margin-top:6px">${sub}</span>`:""}${hint}</div>`; };
 head = (eb, t, p, actions="") => `<div class="page-head"><div><nav class="crumb" aria-label="Trilha"><a href="#painel" style="color:inherit;text-decoration:none">Início</a><svg width="17" height="16" viewBox="0 0 17 16" fill="none"><path d="M6.0765 12.667L10.2432 8.50033L6.0765 4.33366" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>${eb}</b></nav><h1 style="margin-top:6px">${t}</h1>${p?`<p>${p}</p>`:""}</div><div class="row">${actions}</div></div>`;
 
 /* ================= APEXCHARTS ================= */
@@ -3025,8 +3133,7 @@ function renderNav(r){
   <div class="sb-widget pb-10"><div class="mx-auto w-full max-w-60 rounded-2xl bg-gray-50 px-4 py-5 text-center dark:bg-white/[0.03]">
    <h3 class="mb-2 font-semibold text-gray-900 dark:text-white" style="font-size:16px">Relatório da carteira</h3>
    <p class="mb-4 text-theme-sm text-gray-500 dark:text-gray-400">Gere a devolutiva executiva dos clientes com o Copiloto de IA.</p>
-   <a href="#ia" class="flex items-center justify-center rounded-lg bg-brand-500 p-3 text-theme-sm font-medium text-white hover:bg-brand-600" style="text-decoration:none">Abrir Copiloto</a>
-   <div id="syncBox" class="mt-4 flex flex-col items-center justify-center gap-1 text-theme-xs text-gray-500 dark:text-gray-400">${syncHtml()}</div></div></div></div>`;
+   <a href="#ia" class="flex items-center justify-center rounded-lg bg-brand-500 p-3 text-theme-sm font-medium text-white hover:bg-brand-600" style="text-decoration:none">Abrir Copiloto</a></div></div></div>`;
   applySidebar();
 }
 function applySidebar(){
@@ -3057,6 +3164,21 @@ function renderSearchDD(){
     ? `<div class="absolute top-12 left-0 z-50 w-full rounded-2xl border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">${R.map(x=>`<a href="#${x[2]}" data-act="search-go" class="flex items-center gap-3 rounded-lg px-3 py-2 text-theme-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5" style="text-decoration:none"><span class="text-gray-400">${ico(x[3],18)}</span><span class="truncate">${esc(x[1])}</span><span class="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-theme-xs text-gray-500 dark:bg-white/5">${esc(x[0])}</span></a>`).join("")}</div>`
     : "";
 }
+function consultoriaBrandHtml(pEf){
+  const t = (S && S.tenant) || {};
+  const brand = t.marca || {};
+  const nome = t.nome || (typeof SB!=="undefined" && SB.ctx && SB.ctx.consultoria) || "Consultoria";
+  const rawLogo = t.logoUrl || brand.logoUrl || "";
+  const logo = typeof safeLogoUrl==="function" ? safeLogoUrl(rawLogo) : "";
+  const cor = safeHex(brand.corPrimaria || "#465fff");
+  const logoBox = logo
+    ? `<span class="flex h-10 w-10 flex-none items-center justify-center overflow-hidden border border-gray-200 bg-white shadow-theme-xs dark:border-gray-700" style="border-radius:10px"><img src="${esc(logo)}" alt="${esc(nome)}" style="width:100%;height:100%;object-fit:cover;display:block"></span>`
+    : `<span class="grid h-10 w-10 flex-none place-items-center text-sm font-bold text-white shadow-theme-xs" style="border-radius:10px;background:${cor}">${esc(ini(nome)||"NC")}</span>`;
+  const inner = `${logoBox}<span class="flex min-w-0 flex-col leading-tight"><span class="truncate text-sm font-semibold text-gray-900 dark:text-white" style="max-width:210px">${esc(nome)}</span>${t.segmento?`<span class="hidden truncate text-[11px] font-normal text-gray-500 sm:block dark:text-gray-400" style="max-width:210px">${esc(t.segmento)}</span>`:""}</span>`;
+  const canEdit = !["Respondente","Profissional","RH Cliente"].includes(pEf);
+  if (canEdit) return `<a href="#perfil-consultoria" id="topConsultoriaBrand" title="${esc(nome)}" class="flex min-w-0 items-center gap-2.5 rounded-xl py-1 pr-2 transition-colors hover:bg-gray-100/80 xl:mr-1 xl:border-r xl:border-gray-200 xl:pr-4 dark:hover:bg-white/5 dark:xl:border-gray-800" style="text-decoration:none">${inner}</a>`;
+  return `<div id="topConsultoriaBrand" class="flex min-w-0 items-center gap-2.5 py-1 pr-2 xl:mr-1 xl:border-r xl:border-gray-200 xl:pr-4 dark:xl:border-gray-800">${inner}</div>`;
+}
 function renderTop(){
   const t = $("#topbar"), A = alertas(), crit = A.filter(a=>a.t==="crit").length, R = searchResults(searchQ);
   const iconBtn = "relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white";
@@ -3071,11 +3193,11 @@ function renderTop(){
     <button class="z-[99999] flex h-10 w-10 items-center justify-center rounded-lg border-gray-200 text-gray-500 lg:h-11 lg:w-11 xl:border dark:border-gray-800 dark:text-gray-400 ${sbMobile?"bg-gray-100 dark:bg-white/[0.03]":""}" data-act="sb-menu" aria-label="Abrir ou recolher o menu">
      ${sbMobile?`<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M6.21967 7.28131C5.92678 6.98841 5.92678 6.51354 6.21967 6.22065C6.51256 5.92775 6.98744 5.92775 7.28033 6.22065L11.999 10.9393L16.7176 6.22078C17.0105 5.92789 17.4854 5.92788 17.7782 6.22078C18.0711 6.51367 18.0711 6.98855 17.7782 7.28144L13.0597 12L17.7782 16.7186C18.0711 17.0115 18.0711 17.4863 17.7782 17.7792C17.4854 18.0721 17.0105 18.0721 16.7176 17.7792L11.999 13.0607L7.28033 17.7794C6.98744 18.0722 6.51256 18.0722 6.21967 17.7794C5.92678 17.4865 5.92678 17.0116 6.21967 16.7187L10.9384 12L6.21967 7.28131Z" fill="currentColor"/></svg>`
       :`<svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.583252 1C0.583252 0.585788 0.919038 0.25 1.33325 0.25H14.6666C15.0808 0.25 15.4166 0.585786 15.4166 1C15.4166 1.41421 15.0808 1.75 14.6666 1.75L1.33325 1.75C0.919038 1.75 0.583252 1.41422 0.583252 1ZM0.583252 11C0.583252 10.5858 0.919038 10.25 1.33325 10.25L14.6666 10.25C15.0808 10.25 15.4166 10.5858 15.4166 11C15.4166 11.4142 15.0808 11.75 14.6666 11.75L1.33325 11.75C0.919038 11.75 0.583252 11.4142 0.583252 11ZM1.33325 5.25C0.919038 5.25 0.583252 5.58579 0.583252 6C0.583252 6.41421 0.919038 6.75 1.33325 6.75L7.99992 6.75C8.41413 6.75 8.74992 6.41421 8.74992 6C8.74992 5.58579 8.41413 5.25 7.99992 5.25L1.33325 5.25Z" fill="currentColor"/></svg>`}</button>
-    <span class="xl:hidden">${LOGO(true)}</span>
+    ${consultoriaBrandHtml(pEf)}
     <button class="z-[99999] flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 hover:bg-gray-100 xl:hidden dark:text-gray-400 dark:hover:bg-gray-800" data-act="app-menu" aria-label="Mais opções">${ico("more",24)}</button>
     ${showSearch ? `<div class="relative hidden xl:block" data-dd="search">
      <span class="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-gray-500 dark:text-gray-400">${ico("search",20)}</span>
-     <input id="hubSearch" type="text" value="${esc(searchQ)}" autocomplete="off" placeholder="Buscar clientes, pessoas, contratos, projetos…" aria-label="Buscar na plataforma" class="h-11 w-full rounded-lg border border-gray-200 bg-transparent py-2.5 pr-14 pl-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-hidden xl:w-[400px] dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30" style="height:44px;box-shadow:none">
+     <input id="hubSearch" type="text" value="${esc(searchQ)}" autocomplete="off" placeholder="Buscar clientes, pessoas, contratos, projetos…" aria-label="Buscar na plataforma" class="h-11 w-full rounded-lg border border-gray-200 bg-transparent py-2.5 pr-14 pl-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 focus:outline-hidden xl:w-[320px] 2xl:w-[390px] dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30" style="height:44px;box-shadow:none">
      <span class="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs tracking-[-0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400">⌘ K</span>
      <div id="hubSearchDD">${R.length && openDD==="search" ? `<div class="absolute top-12 left-0 z-50 w-full rounded-2xl border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">${R.map(x=>`<a href="#${x[2]}" data-act="search-go" class="flex items-center gap-3 rounded-lg px-3 py-2 text-theme-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5" style="text-decoration:none"><span class="text-gray-400">${ico(x[3],18)}</span><span class="truncate">${esc(x[1])}</span><span class="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-theme-xs text-gray-500 dark:bg-white/5">${esc(x[0])}</span></a>`).join("")}</div>` : ""}</div>
     </div>` : ""}
@@ -5070,11 +5192,51 @@ Object.assign(HANDLERS, {
   },
   "ddash-vis": el => { DDASH.visao = el.dataset.v || "geral"; render(true); },
   "ddash-emp": el => { DDASH.cli = el.dataset.v || ""; DDASH.visao = "profissional"; render(true); },
-  "and-sel-cli": el => { AND_CLI.cid = el.dataset.id || ""; render(true); }
+  "and-sel-cli": el => { setClienteContexto(el.dataset.id || ""); render(true); },
+  "and-go-diag": () => { const cid = syncAndCli(); if (typeof nxSyncRelatorioCliente === "function") nxSyncRelatorioCliente(cid); go("biblioteca"); }
 });
 
 /* ================= VISÃO GERAL DE CLIENTES (ANDAMENTO DOS SERVIÇOS) ================= */
 const AND_CLI = {cid:"", st:""};
+function setClienteContexto(cid){
+  const val = (cid && S.clientes.some(c => c.id === cid)) ? cid : "";
+  AND_CLI.cid = val;
+  S.clienteSel = val;
+  if (typeof clearAlertasCache === "function") clearAlertasCache();
+  if (typeof nxSyncRelatorioCliente === "function") nxSyncRelatorioCliente(val);
+  if (typeof DB !== "undefined" && DB.savePrefs) DB.savePrefs(null, {clienteSel: val});
+  save();
+}
+function syncAndCli(){
+  const cur = AND_CLI.cid || S.clienteSel || "";
+  const valid = (cur && S.clientes.some(c => c.id === cur)) ? cur : "";
+  AND_CLI.cid = valid;
+  if (S.clienteSel !== valid) S.clienteSel = valid;
+  return valid;
+}
+function clientesCtxHeaderHtml(curRouteKey){
+  const cid = syncAndCli();
+  const cli = cid ? CLI(cid) : null;
+  const h = cli && typeof saudeCliente === "function" ? saudeCliente(cli) : {s:0, cor:"var(--accent)"};
+  const filtroBar = `<div class="card" style="margin-bottom:14px;padding:14px 16px"><div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+    <div class="row" style="gap:10px;flex-wrap:wrap;flex:1">
+      <div class="f" style="min-width:260px;flex:1;max-width:380px"><label for="andCliSel">Empresa (Cliente)</label>
+        <select id="andCliSel"><option value="">Todas as empresas (${S.clientes.length})</option>${S.clientes.map(c=>`<option value="${c.id}" ${cid===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}</select>
+      </div>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      ${cid ? `<a class="btn" href="#cliente-${cid}">${ico("building")} Ficha 360°</a>` : ""}
+      <button type="button" class="btn" data-act="and-go-diag">${ico("pulse")} Diagnósticos</button>
+    </div>
+  </div></div>`;
+  const cliCard = cli ? `<div class="card" style="margin-bottom:14px;padding:16px">
+    <div class="row between" style="gap:12px;flex-wrap:wrap">
+      <div class="row nowrap" style="gap:12px">${monoCli(cli,"width:48px;height:48px;font-size:16px;border-radius:12px")}<div><div class="row" style="gap:8px"><h3 style="margin:0;font-size:18px">${esc(cli.fantasia)}</h3><span class="pill ${cli.status==="Ativo"?"p-ok":"p-mut"}">${esc(cli.status||"Ativo")}</span></div><div class="xs muted" style="margin-top:2px">${esc(cli.razao||"")}${cli.cnpj?" · "+esc(cli.cnpj):""} · ${esc(cli.segmento||"Sem segmento")} · ${S.colaboradores.filter(p=>p.cliente===cid).length} colaboradores cadastrados</div></div></div>
+      <div class="row" style="gap:8px"><span class="pill p-acc">Saúde ${h.s}</span></div>
+    </div>
+  </div>` : "";
+  return filtroBar + cliCard;
+}
 function statusAtivoAnd(st){
   const s = String(st||"").toLowerCase();
   return !/encerrad|conclu|cancel|arquiv|fechad/.test(s);
@@ -5141,18 +5303,20 @@ function coletarServicosCliente(cid){
       dash: ""
     });
   });
-  const ciclos = (S.avaliacoes||[]).filter(a => !cid || a.cliente === cid).map(a => {
-    const tot = (a.itens||[]).length * 2;
-    const ok = (a.itens||[]).reduce((acc, it) => acc + (it.auto ? 1 : 0) + (it.gestor ? 1 : 0), 0);
+  const rawCiclos = (S.ciclos && S.ciclos.length) ? S.ciclos : (S.avaliacoes || []);
+  const ciclos = rawCiclos.filter(a => !cid || a.cliente === cid).map(a => {
+    const e = (typeof engajCiclo === "function" && Array.isArray(a.participantes)) ? engajCiclo(a) : null;
+    const tot = e ? e.esp : (a.itens||[]).length * 2;
+    const ok = e ? e.rec : (a.itens||[]).reduce((acc, it) => acc + (it.auto ? 1 : 0) + (it.gestor ? 1 : 0), 0);
     return {
       id: a.id,
       nome: a.nome || "Ciclo 180°/360°",
       cliente: a.cliente,
       modelo: a.modelo || "180°",
-      part: (a.itens||[]).length,
+      part: Array.isArray(a.participantes) ? a.participantes.length : (a.itens||[]).length,
       inicio: a.inicio || "",
       fim: a.prazo || "",
-      pct: tot ? Math.round(ok / tot * 100) : 0,
+      pct: e ? Math.round(e.pct) : (tot ? Math.round(ok / tot * 100) : 0),
       status: a.status || "Em andamento",
       ativo: statusAtivoAnd(a.status || "Em andamento")
     };
@@ -5167,25 +5331,8 @@ function coletarServicosCliente(cid){
 }
 
 function vAndamentoClientes(){
-  if (!AND_CLI.cid && S.clienteSel) AND_CLI.cid = S.clienteSel;
-  if (AND_CLI.cid && !S.clientes.some(c => c.id === AND_CLI.cid)) AND_CLI.cid = "";
-  const cid = AND_CLI.cid;
+  const cid = syncAndCli();
   const stF = AND_CLI.st;
-  const filtroBar = `<div class="card" style="margin-bottom:16px;padding:14px 16px"><div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
-    <div class="row" style="gap:10px;flex-wrap:wrap;flex:1">
-      <div class="f" style="min-width:260px;flex:1;max-width:380px"><label for="andCliSel">Empresa (Cliente)</label>
-        <select id="andCliSel"><option value="">Todas as empresas (${S.clientes.length})</option>${S.clientes.map(c=>`<option value="${c.id}" ${cid===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}</select>
-      </div>
-      <div class="f" style="min-width:170px"><label for="andStSel">Situação</label>
-        <select id="andStSel"><option value="" ${!stF?"selected":""}>Todos os itens</option><option value="ativos" ${stF==="ativos"?"selected":""}>Somente em andamento</option><option value="concluidos" ${stF==="concluidos"?"selected":""}>Somente concluídos</option></select>
-      </div>
-    </div>
-    <div class="row" style="gap:8px;flex-wrap:wrap">
-      ${cid ? `<a class="btn" href="#cliente-${cid}">${ico("building")} Ficha 360°</a>` : ""}
-      <a class="btn" href="#biblioteca">${ico("pulse")} Diagnósticos</a>
-      <a class="btn primary" href="#avaliacoes">${ico("plus")} Novo ciclo</a>
-    </div>
-  </div></div>`;
 
   if (!cid){
     const all = coletarServicosCliente("");
@@ -5216,8 +5363,7 @@ function vAndamentoClientes(){
         </div>
       </div>`;
     }).join("");
-    return head("Clientes", "Andamento dos serviços por cliente", "Selecione uma empresa abaixo para acompanhar diagnósticos em andamento, ciclos de avaliação, prazos e entregas.", `<button class="btn primary" data-act="cli-novo">${ico("plus")} Novo cliente</button>`)
-      + filtroBar
+    return `<div class="page-head" style="margin-bottom:16px"><div><h1 style="margin:0;font-size:22px">Visão geral</h1><p>Selecione uma empresa acima ou abaixo para acompanhar diagnósticos em andamento, ciclos de avaliação, prazos e entregas.</p></div><div class="row"><button class="btn primary" data-act="cli-novo">${ico("plus")} Novo cliente</button></div></div>`
       + `<div class="grid g4" style="margin-bottom:16px">
           ${kpi("Clientes na carteira", S.clientes.length, `${S.clientes.filter(c=>c.status==="Ativo").length} ativos`, "building")}
           ${kpi("Diagnósticos em andamento", diagsAtivos, `${all.diags.length} no total`, "pulse", diagsAtivos?"acc":"")}
@@ -5227,22 +5373,13 @@ function vAndamentoClientes(){
       + (S.clientes.length ? `<div class="grid g3" style="gap:14px">${cards}</div>` : `<div class="card"><div class="empty">Nenhum cliente cadastrado ainda. <button class="btn sm primary" data-act="cli-novo">Cadastrar cliente</button></div></div>`);
   }
 
-  const cli = CLI(cid);
   const d = coletarServicosCliente(cid);
   const fil = arr => stF === "ativos" ? arr.filter(x => x.ativo) : stF === "concluidos" ? arr.filter(x => !x.ativo) : arr;
   const diags = fil(d.diags);
   const ciclos = fil(d.ciclos);
   const svcsNomes = [...new Set(d.contratos.flatMap(c => c.servicos || []))].map(sid => (SERV(sid)||{}).nome).filter(Boolean);
-  const h = typeof saudeCliente === "function" ? saudeCliente(cli) : {s:0,cor:"var(--accent)"};
 
-  return head("Clientes", esc(cli.fantasia), "Visão geral do andamento de diagnósticos, avaliações, contratos e ações neste cliente.", `<button class="btn" data-act="and-sel-cli" data-id="">← Todas as empresas</button><a class="btn primary" href="#cliente-${cli.id}">${ico("building")} Ficha 360°</a>`)
-    + filtroBar
-    + `<div class="card" style="margin-bottom:16px;padding:16px">
-        <div class="row between" style="gap:12px;flex-wrap:wrap">
-          <div class="row nowrap" style="gap:12px">${monoCli(cli,"width:48px;height:48px;font-size:16px;border-radius:12px")}<div><div class="row" style="gap:8px"><h3 style="margin:0">${esc(cli.fantasia)}</h3><span class="pill ${cli.status==="Ativo"?"p-ok":"p-mut"}">${esc(cli.status||"Ativo")}</span></div><div class="xs muted" style="margin-top:2px">${esc(cli.razao||"")}${cli.cnpj?" · "+esc(cli.cnpj):""} · ${esc(cli.segmento||"Sem segmento")} · ${S.colaboradores.filter(p=>p.cliente===cid).length} colaboradores cadastrados</div></div></div>
-          <div class="row" style="gap:8px"><span class="pill p-acc">Saúde ${h.s}</span></div>
-        </div>
-      </div>`
+  return `<div class="page-head" style="margin-bottom:16px"><div><h1 style="margin:0;font-size:22px">Visão geral</h1><p>Visão geral do andamento de diagnósticos, avaliações, contratos e ações neste cliente.</p></div><div class="row"></div></div>`
     + `<div class="grid g4" style="margin-bottom:16px">
         ${kpi("Diagnósticos em andamento", d.diags.filter(x=>x.ativo).length, `${d.diags.length} no total`, "pulse", "acc")}
         ${kpi("Ciclos 180°/360°", d.ciclos.filter(x=>x.ativo).length, `${d.ciclos.length} no total`, "users", "ok")}
@@ -5296,7 +5433,10 @@ function vAndamentoClientes(){
         </div>
       </div>`;
 }
-ROUTES.andamento = vAndamentoClientes;
+ROUTES.andamento = () => {
+  try { if (typeof history !== "undefined" && history.replaceState && typeof location !== "undefined" && location.hash === "#andamento") history.replaceState(null, "", "#clientes"); } catch(e){}
+  return typeof vClientes === "function" ? vClientes() : "";
+};
 
 document.addEventListener("change", ev => {
   const t = ev.target; if (!t) return;
@@ -5304,7 +5444,7 @@ document.addEventListener("change", ev => {
   if (t.id === "deSetor"){ DIAG_ENV.setor = t.value; abrirModalEnviarDiag(DIAG_ENV.fid); }
   if (t.id === "ddashCli"){ DDASH.cli = t.value; DDASH.setor = ""; render(true); }
   if (t.id === "ddashSetor"){ DDASH.setor = t.value; render(true); }
-  if (t.id === "andCliSel"){ AND_CLI.cid = t.value; render(true); }
+  if (t.id === "andCliSel"){ setClienteContexto(t.value); render(true); }
   if (t.id === "andStSel"){ AND_CLI.st = t.value; render(true); }
 });
 document.addEventListener("input", ev => {
@@ -5453,7 +5593,8 @@ function vRunner(){
 }
 let minhasPesId = null;
 function vMinhas(){
-  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo");
+  const cliIds = new Set((S.clientes||[]).map(c => c.id));
+  const colabs = fc(S.colaboradores).filter(p => p.status !== "Inativo" && p.cliente && cliIds.has(p.cliente));
   if (!minhasPesId || !colabs.some(p => p.id === minhasPesId)) minhasPesId = colabs[0] ? colabs[0].id : "";
   const pes = PES(minhasPesId) || null;
   const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!pes || c.cliente===pes.cliente));
@@ -5829,13 +5970,18 @@ async function sbPull(){
   }
   sbLimparLegado();
   const curTid = SB.ctx && SB.ctx.tenant_id;
+  const curNome = SB.ctx && SB.ctx.consultoria;
   if (remoto){
-    if (curTid && remoto.state.tenantId && remoto.state.tenantId !== curTid){
+    const stTid = remoto.state.tenantId;
+    const stNome = remoto.state.tenant && remoto.state.tenant.nome;
+    const mismatchTid = !!(curTid && stTid && stTid !== curTid);
+    const mismatchNome = !!(curTid && !stTid && curNome && stNome && stNome.trim().toLowerCase() !== curNome.trim().toLowerCase());
+    if (mismatchTid || mismatchNome){
       S = typeof workspaceVazio==="function" ? workspaceVazio() : S;
     } else {
       S = remoto.state;
     }
-    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: (SB.ctx && SB.ctx.consultoria) || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
+    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: curNome || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
     SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
     return;
   }
@@ -5846,8 +5992,11 @@ async function sbPull(){
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
-  if (!SB.ok || !SB.client) return false;
+  if (!SB.ok || !SB.client || SB.switching) return false;
   if (typeof can==="function" && !can("editar")) return false;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  if (curTid && S.tenantId && S.tenantId !== curTid) return false;
+  if (curTid && !S.tenantId) S.tenantId = curTid;
   if (SB.pushing){ SB.pend = true; return false; }
   SB.pushing = true; SB.pend = false; sbRefreshBadge();
   let ok = false;
@@ -5866,21 +6015,26 @@ async function sbPush(imediato){
   return ok;
 }
 function save(){
+  if (SB.switching) return;
   S.updatedAt = Date.now(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000);
   if (SB.ok){ SB.pend = true; clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 600); sbRefreshBadge(); }
 }
 /* consulta: ao voltar para a aba (ou a cada 60 s) relê a base se outra pessoa gravou algo */
 async function sbRecarregarSeMudou(){
-  if (!SB.ok || SB.pushing || SB.pend || document.hidden) return;
+  if (!SB.ok || SB.switching || SB.pushing || SB.pend || document.hidden) return;
   if (document.querySelector("#modalBg.show") || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) return;
   try {
     const {data, error} = await SB.client.rpc("get_workspace_state");
     if (error || !data || !data.state || data.state.v!==2) return;
+    const curTid = SB.ctx && SB.ctx.tenant_id;
+    if (curTid && data.state.tenantId && data.state.tenantId !== curTid) return;
     const t = new Date(data.updated_at).getTime();
     if (SB.versaoRemota && t <= SB.versaoRemota) return;
-    if (SB.pushing || SB.pend) return;
+    if (SB.switching || SB.pushing || SB.pend) return;
     const perfil = S.perfil, tenant = S.tenant;
-    S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    S = data.state; S.perfil = perfil; S.tenant = tenant; S.tenantId = curTid || S.tenantId; ensureStudio();
+    if (typeof DB!=="undefined" && DB.loadWorkspace){ await DB.loadWorkspace(true); }
+    else if (typeof window.nxSanitizeTenantState==="function"){ window.nxSanitizeTenantState(); }
     SB.last = new Date(data.updated_at); SB.versaoRemota = t;
     if (typeof clearAlertasCache==="function") clearAlertasCache();
     render(true);
@@ -5912,9 +6066,16 @@ async function sbContagens(){
   if (typeof DB!=="undefined" && DB.loadCounts){ await DB.loadCounts(); return; }
   const T = ["clients","employees","contracts","projects","services","instruments","questions","campaigns","responses","controls","action_plans","diagnostic_types","instrument_imports","audit_events"];
   const out = {};
-  await Promise.all(T.map(async t => { const {count} = await SB.client.from(t).select("*",{count:"exact",head:true}); out[t] = count; }));
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  await Promise.all(T.map(async t => {
+    let q = SB.client.from(t).select("*",{count:"exact",head:true});
+    if (curTid && t !== "diagnostic_types") q = q.eq("tenant_id", curTid);
+    const {count} = await q; out[t] = count;
+  }));
   SB.counts = out;
-  const {data} = await SB.client.from("instrument_imports").select("arquivo,formato,n_secoes,n_perguntas,created_at,instrument_id").order("created_at",{ascending:false}).limit(10);
+  let qImp = SB.client.from("instrument_imports").select("arquivo,formato,n_secoes,n_perguntas,created_at,instrument_id").order("created_at",{ascending:false}).limit(10);
+  if (curTid) qImp = qImp.eq("tenant_id", curTid);
+  const {data} = await qImp;
   SB.imports = data || [];
   if (rota()==="banco") render(true);
 }
@@ -5971,7 +6132,7 @@ Object.assign(HANDLERS, {
   "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; } go("banco"); return; } sbContaModal("entrar"); },
   "sb-modo": el => sbContaModal(el.dataset.v),
   "sb-sync": async () => { await sbPush(true); toast(SB.erro||"Workspace gravado no Supabase"); render(true); },
-  "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const p = S.perfil, t = S.tenant; S = data.state; S.perfil = p; S.tenant = t; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },
+  "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const curTid = SB.ctx && SB.ctx.tenant_id; if (curTid && data.state.tenantId && data.state.tenantId !== curTid){ S = typeof workspaceVazio==="function" ? workspaceVazio() : S; } else { S = data.state; } const p = S.perfil, t = S.tenant; S.perfil = p; S.tenant = t; S.tenantId = curTid || S.tenantId; ensureStudio(); if (typeof window.nxSanitizeTenantState==="function") window.nxSanitizeTenantState(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },
   "sb-sair": async () => { try { await SB.client.auth.signOut(); } catch(e){} SB.ok = false; SB.ctx = null; toast("Desconectado do Supabase"); render(true); },
   "sb-contar": () => { SB.counts = null; render(true); sbContagens(); }
 });
@@ -6398,14 +6559,19 @@ ALIAS.importar = "importar";
 /* ---------- menu ---------- */
 MENU.length = 0;
 MENU.push(
- ["Menu",[
+ ["Gestão",[
   {n:"Painel",i:"home",sub:[["painel","Visão geral"],["dashdiag","Diagnósticos"],["analytics","Indicadores"]]},
-  {n:"Comercial",i:"building",sub:[["clientes","Clientes"],["crm","CRM e Funil"],["catalogo","Serviços"]]},
-  {n:"Contratos",i:"file",sub:[["contratos","Contratos"],["financeiro","Financeiro"]]},
-  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
-  {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]},
-  {n:"Clientes",i:"users",sub:[["andamento","Visão geral"],["avaliacoes","Avaliação 180/360"],["aprovacoes","Aprovações"],["gestao-acessos","Gestão de acessos"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]},
-  {n:"Conformidade",i:"shield",sub:[["nr01","NR-01 e Clima"],["conformidade","Controles"],["planos","Planos de ação"],["notificacoes","Notificações"]]}
+  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"],["conformidade","Conformidade"]]},
+  {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]}
+ ]],
+ ["Comercial",[
+  {n:"Comercial (CRM)",i:"funnel",r:"crm"},
+  {n:"Contratos",i:"file",r:"contratos"},
+  {n:"Financeiro",i:"money",r:"financeiro"},
+  {n:"Serviços",i:"box",r:"catalogo"}
+ ]],
+ ["Clientes",[
+  {n:"Clientes",i:"users",sub:[["clientes","Clientes"],["avaliacoes","Avaliação 180/360"],["aprovacoes","Aprovações"],["gestao-acessos","Gestão de acessos"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]}
  ]],
  ["Outros",[
   {n:"Copiloto IA",i:"spark",r:"ia",badge:"IA"},
@@ -6420,10 +6586,10 @@ function menuVisivel(){
 function navBadge(n){
   if (n==="Painel") return alertas().filter(a=>a.t==="crit").length;
   if (n==="Conformidade") return alertasValidade(0).length + S.planos.filter(atrasado).length;
-  if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length;
+  if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length + alertasValidade(0).length + S.planos.filter(atrasado).length;
   return 0;
 }
-Object.assign(ALIAS, {form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", diagdash:"biblioteca", assistente:"biblioteca", "assistente-diag":"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
+Object.assign(ALIAS, {andamento:"clientes", form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", diagdash:"biblioteca", assistente:"biblioteca", "assistente-diag":"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
 Object.assign(ROUTES, {
   formularios:vBiblioteca, biblioteca:vBiblioteca, builder:()=>{ const f = instSel(); return f ? vForm(f.id) : vBiblioteca(); },
   regras:vRegras, testes:vTestes, simulador:vSimulador, versoes:vVersoes,
@@ -7109,7 +7275,11 @@ document.addEventListener("change", ev => {
   if (t.dataset && t.dataset.cfg){ const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===t.dataset.k); if (!c || CAMPOS_FIXOS.includes(c.k)) return;
     c[t.dataset.cfg] = t.checked; if (t.dataset.cfg==="ativo" && !t.checked) c.obrig = false; logX("Alterou campo de identificação","Instrumento",f.nome+" · "+c.l,"",(c.ativo?"solicitado":"não solicitado")+(c.obrig?" · obrigatório":"")); if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f); save(); render(true); linkSync(f); }
   if (t.dataset && t.dataset.lk==="ativo"){ const f = fCfg(t.dataset.f); if (!f || !f.link) return; f.link.ativo = t.checked; save();
-    if (f.link.db && SB.ok) SB.client.from("public_links").update({ativo:t.checked, updated_at:new Date().toISOString()}).eq("id", f.link.id).then(({error}) => toast(error ? "Não foi possível alterar: " + error.message : t.checked ? "Link ativado" : "Link desativado"));
+    if (f.link.db && SB.ok){
+      let qLk = SB.client.from("public_links").update({ativo:t.checked, updated_at:new Date().toISOString()}).eq("id", f.link.id);
+      if (SB.ctx && SB.ctx.tenant_id) qLk = qLk.eq("tenant_id", SB.ctx.tenant_id);
+      qLk.then(({error}) => toast(error ? "Não foi possível alterar: " + error.message : t.checked ? "Link ativado" : "Link desativado"));
+    }
     else toast(t.checked ? "Link ativado" : "Link desativado");
     logX(t.checked?"Ativou link público":"Desativou link público","Instrumento",f.nome); render(true); }
 });
@@ -7552,9 +7722,17 @@ async function admEmpresas(){
 async function admEntrar(id){
   if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
   if (!id || (SB.ctx && SB.ctx.tenant_id === id)) return;
+  SB.switching = true;
+  clearTimeout(SB.pushT); SB.pushT = null; SB.pend = false;
+  if (typeof saveT !== "undefined"){ clearTimeout(saveT); saveT = null; }
+  let tries = 0;
+  while (SB.pushing && tries < 25){ await new Promise(r => setTimeout(r, 100)); tries++; }
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
-  if (error){ toast(error.message); return; }
+  if (error){ SB.switching = false; toast(error.message); return; }
   if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+  if (typeof UX!=="undefined") UX.prevPes = "";
+  if (typeof JN!=="undefined") JN.lista = null;
+  if (typeof AP_STATE!=="undefined") AP_STATE.acessos = null;
   try { ["ca_hrhub_v2"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   location.hash = "painel"; location.reload();
 }
@@ -7755,8 +7933,11 @@ function workspaceVazio(){ const s = seedState(); const old = S; S = s; ensureSt
 
 async function carregarEquipe(){
   if (!SB.ok) return;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  let qP = SB.client.from("profiles").select("id, nome, email, perfil, ativo, ultimo_acesso, todos_clientes").order("nome");
+  if (curTid) qP = qP.eq("tenant_id", curTid);
   const [{data:P}, {data:C}] = await Promise.all([
-    SB.client.from("profiles").select("id, nome, email, perfil, ativo, ultimo_acesso, todos_clientes").order("nome"),
+    qP,
     SB.client.rpc("tenant_invites_pendentes")]);
   const ativos = (P||[]).map(p => ({id:p.id, nome:p.nome, email:p.email, perfil:PERFIL_LABEL[p.perfil]||p.perfil, clientes:p.todos_clientes?"Todos":"Clientes vinculados", mfa:true, ultimo:(p.ultimo_acesso||"").slice(0,10), ativo:p.ativo, db:true}));
   const conv = (C||[]).map(c => ({id:"inv_"+c.email, nome:"Convite pendente", email:c.email, perfil:PERFIL_LABEL[c.perfil]||c.perfil, clientes:"—", mfa:false, ultimo:"", convite:true, db:true}));
@@ -7809,6 +7990,7 @@ sbPull = async function(){
   }
   if (purgarRestosDemo(S)) mudou = true;
   if (curTid) S.tenantId = curTid;
+  if (typeof window.nxSanitizeTenantState === "function" && window.nxSanitizeTenantState()) mudou = true;
   try { await carregarEquipe(); } catch(e){}
   if (SB.ctx){
     S.tenant.nome = SB.ctx.consultoria || S.tenant.nome;
@@ -8126,23 +8308,54 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     return o && isUuid(o.dbId || o.id) ? (o.dbId || o.id) : null;
   };
   const DEMO_ID_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5])$/;
-  function mergeById(existing, incoming){
-    const incomingIds = new Set((incoming || []).map(x => x && x.id).filter(Boolean));
+  function mergePreserve(prev, incoming, preserveIfEmpty){
+    if (!prev) return incoming;
+    const out = Object.assign({}, prev, incoming);
+    (preserveIfEmpty || []).forEach(k => {
+      const nv = incoming[k], pv = prev[k];
+      if (Array.isArray(nv)){
+        if (!nv.length && Array.isArray(pv) && pv.length) out[k] = pv;
+      } else if (nv && typeof nv === "object"){
+        if (!Object.keys(nv).length && pv && typeof pv === "object" && Object.keys(pv).length) out[k] = pv;
+      } else if ((nv === "" || nv == null || nv === 0) && (pv !== "" && pv != null && pv !== 0)){
+        out[k] = pv;
+      }
+    });
+    return out;
+  }
+  function mergeById(existing, incoming, opts){
+    opts = opts || {};
+    const curTid = tid();
+    const incomingList = Array.isArray(incoming) ? incoming : [];
+    const incomingIds = new Set(incomingList.map(x => x && x.id).filter(Boolean));
+    const strictTenant = typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready();
     const map = new Map();
+    const dropped = [];
     (existing || []).forEach(x => {
       if (!x || !x.id) return;
-      // Em modo conectado (multi-tenant), descarta dados de demonstração ou registros db de outro tenant
-      if (typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready()){
+      if (strictTenant){
         if (DEMO_ID_RE.test(String(x.id))) return;
-        if (x.db && !incomingIds.has(x.id) && !(x.dbId && incomingIds.has(x.dbId))) return;
+        if (x.tenantId && curTid && x.tenantId !== curTid) return;
+        const isDbBound = !!(x.db || isUuid(x.id) || isUuid(x.dbId));
+        const inIncoming = incomingIds.has(x.id) || (x.dbId && incomingIds.has(x.dbId));
+        if (isDbBound && !inIncoming){ dropped.push(x); return; }
+        if (opts.authoritative && DB.hasV2 && !inIncoming){
+          if (!(x._pendingDb && x.tenantId === curTid)){ dropped.push(x); return; }
+        }
       }
       map.set(x.id, x);
     });
-    (incoming || []).forEach(x => {
+    incomingList.forEach(x => {
       if (!x || !x.id) return;
-      const prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
+      let prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
+      if (!prev && opts.matchPrev){
+        prev = [...map.values(), ...dropped].find(p => opts.matchPrev(p, x));
+      }
       if (prev && prev.id !== x.id) map.delete(prev.id);
-      map.set(x.id, prev ? Object.assign({}, prev, x) : x);
+      const merged = mergePreserve(prev, x, opts.preserve);
+      if (curTid) merged.tenantId = curTid;
+      delete merged._pendingDb;
+      map.set(x.id, merged);
     });
     return [...map.values()];
   }
@@ -8265,6 +8478,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       try {
         const {data} = await SB.client.from("public_links")
           .select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at")
+          .eq("tenant_id", tid())
           .order("updated_at", {ascending:false});
         if (Array.isArray(data)){
           this.publicLinks = data;
@@ -8277,121 +8491,131 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     },
 
     _hydrateFromRelational(d){
+      const curTid = tid();
       if (Array.isArray(d.clients)){
         const rows = d.clients.map(c => ({
-          id: c.id, dbId: c.id, razao: c.razao_social || c.nome_fantasia,
+          id: c.id, dbId: c.id, tenantId: curTid, razao: c.razao_social || c.nome_fantasia,
           fantasia: c.nome_fantasia || c.razao_social, cnpj: c.cnpj || "",
           segmento: c.segmento || "", porte: c.porte || "", colab: c.colaboradores || 0,
           cor: (typeof safeHex === "function" ? safeHex(c.cor) : c.cor) || "#465fff",
           status: CLI_ST_R[c.status] || "Ativo", responsavel: c.responsavel_nome || S.tenant.consultor,
           origem: c.origem || "", dores: c.dores || "", db: true
         }));
-        S.clientes = mergeById(S.clientes, rows);
+        S.clientes = mergeById(S.clientes, rows, {
+          authoritative: true,
+          preserve: ["logoUrl","endereco","bairro","cidade","uf","cep","whats","email","site","redes","regime","sindicato","descricao","obs","contatosEmpresa","respLegal","contato","tempoMercado","consultor","nps","tags"],
+          matchPrev: (p, x) => p && !p.db && ((p.cnpj && x.cnpj && p.cnpj === x.cnpj) || (p.fantasia && x.fantasia && p.fantasia.trim().toLowerCase() === x.fantasia.trim().toLowerCase()))
+        });
         if (S.clienteSel && !S.clientes.some(c => c.id === S.clienteSel)) S.clienteSel = "";
       }
-      if (Array.isArray(d.contacts) && d.contacts.length){
+      if (Array.isArray(d.contacts)){
         S.contatos = mergeById(S.contatos, d.contacts.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, cargo: x.cargo || "",
-          papel: x.papel || "RH", email: x.email || "", tel: x.telefone || "", decisor: !!x.decisor, db: true
-        })));
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, cargo: x.cargo || "",
+          papel: x.papel || "RH", email: x.email || "", tel: x.telefone || "", whats: x.telefone || "", decisor: !!x.decisor, db: true
+        })), {authoritative: true, preserve: ["foto","obs","whats"]});
       }
-      if (Array.isArray(d.units) && d.units.length){
+      if (Array.isArray(d.units)){
         S.setores = mergeById(S.setores, d.units.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, tipo: x.tipo || "Setor", pai: x.parent_id || "", db: true
-        })));
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, tipo: x.tipo || "Setor", pai: x.parent_id || "", db: true
+        })), {authoritative: true, preserve: ["cc","headPrev","headReal","gestor","logoUrl","objetivo","descricao","atividades"]});
       }
-      if (Array.isArray(d.employees) && d.employees.length){
+      if (Array.isArray(d.employees)){
         S.colaboradores = mergeById(S.colaboradores, d.employees.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, email: x.email || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, email: x.email || "",
           cargo: x.cargo || "", setor: x.unit_id || "", gestor: x.gestor_id || "",
-          admissao: dateOrNull(x.admissao) || "", contrato: x.tipo_contrato || "CLT", ativo: x.ativo !== false, db: true
-        })));
+          admissao: dateOrNull(x.admissao) || "", contrato: x.tipo_contrato || "CLT", vinculo: x.tipo_contrato || "CLT",
+          ativo: x.ativo !== false, status: x.ativo === false ? "Inativo" : "Ativo", db: true
+        })), {authoritative: true, preserve: ["foto","whats","temAcesso","convidadoEm","nivel","obs","lider"]});
       }
-      if (Array.isArray(d.services) && d.services.length){
+      if (Array.isArray(d.services)){
         S.servicos = mergeById(S.servicos, d.services.map(x => ({
-          id: x.id, dbId: x.id, codigo: x.codigo || "", nome: x.nome, categoria: x.categoria || "Diagnósticos",
-          resumo: x.resumo || "", escopo: x.escopo || "", preco: Number(x.preco || 0),
+          id: x.id, dbId: x.id, tenantId: curTid, codigo: x.codigo || "", nome: x.nome, categoria: x.categoria || "Diagnósticos",
+          resumo: x.resumo || "", descricao: x.resumo || "", escopo: x.escopo || "", preco: Number(x.preco || 0),
           precoModo: x.preco_modo || "Projeto", prazo: x.prazo || "", entrega: x.entregavel || "", db: true
-        })));
+        })), {preserve: ["etapas","entregaveis","horas","custoHora","formato","duracao","publico","objetivo","resultado","premissas","riscos","status"]});
       }
-      if (Array.isArray(d.opportunities) && d.opportunities.length){
+      if (Array.isArray(d.opportunities)){
         S.oportunidades = mergeById(S.oportunidades, d.opportunities.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, titulo: x.titulo,
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, titulo: x.titulo,
           servicos: Array.isArray(x.servicos) ? x.servicos : [],
           valor: Number(x.valor || 0), prob: Number(x.probabilidade || 50),
           etapa: ETAPA_R[x.etapa] || "Lead", previsao: dateOrNull(x.previsao) || "",
           resp: x.responsavel_nome || S.tenant.consultor, motivoPerda: x.motivo_perda || "",
           interacoes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["empresa","contato","cargo","dor","concorrente","origem","dataPrev","interacoes"]});
       }
-      if (Array.isArray(d.proposals) && d.proposals.length){
+      if (Array.isArray(d.proposals)){
         S.propostas = mergeById(S.propostas, d.proposals.map(x => ({
-          id: x.id, dbId: x.id, numero: x.numero || "", cliente: x.client_id, op: x.opportunity_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, numero: x.numero || "", cliente: x.client_id, op: x.opportunity_id || "",
           versao: x.versao || 1, validade: dateOrNull(x.validade) || "",
           status: x.status === "aprovada" ? "Aprovada" : x.status === "recusada" ? "Recusada" : x.status === "enviada" ? "Enviada" : "Rascunho",
           condicoes: x.condicoes || "", itens: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["empresa","escopo","prazo","premissas","itens","data","oport"]});
       }
-      if (Array.isArray(d.contracts) && d.contracts.length){
+      if (Array.isArray(d.contracts)){
         const instByContract = {};
         (d.installments || []).forEach(p => {
+          const dtVenc = dateOrNull(p.vencimento) || "";
+          const stParc = p.pago ? "Pago" : (dtVenc && typeof dias === "function" && dias(dtVenc) < 0 ? "Atrasado" : "A vencer");
           (instByContract[p.contract_id] = instByContract[p.contract_id] || []).push({
-            id: p.id, dbId: p.id, n: p.numero, venc: dateOrNull(p.vencimento) || "",
-            valor: Number(p.valor || 0), pago: !!p.pago, pagoEm: dateOrNull(p.pago_em) || ""
+            id: p.id, dbId: p.id, n: p.numero, data: dtVenc, venc: dtVenc,
+            marco: p.marco || (p.numero ? "Parcela " + p.numero : "Parcela"), nf: p.nf || "",
+            valor: Number(p.valor || 0), pago: !!p.pago, status: stParc, pagoEm: dateOrNull(p.pago_em) || ""
           });
         });
         S.contratos = mergeById(S.contratos, d.contracts.map(x => ({
-          id: x.id, dbId: x.id, numero: x.numero || "", cliente: x.client_id,
+          id: x.id, dbId: x.id, tenantId: curTid, numero: x.numero || "", cliente: x.client_id,
           servicos: Array.isArray(x.servicos) ? x.servicos : [],
           tipo: CONTR_TIPO_R[x.tipo] || "Projeto", status: CONTR_ST_R[x.status] || "Rascunho",
           inicio: dateOrNull(x.inicio) || "", fim: dateOrNull(x.fim) || "",
-          valor: Number(x.valor || 0), horasBanco: Number(x.horas_banco || 0), horasUsadas: Number(x.horas_usadas || 0),
-          parcelas: instByContract[x.id] || [], assinantes: [], aditivos: [], db: true
-        })));
+          valor: Number(x.valor || 0), mensal: Number(x.mensal || 0),
+          horasPrev: Number(x.horas_banco || 0), horasBanco: Number(x.horas_banco || 0), horasUsadas: Number(x.horas_usadas || 0),
+          parcelas: instByContract[x.id] || [], signatarios: [], assinantes: [], aditivos: [], db: true
+        })), {authoritative: true, preserve: ["mensal","horasPrev","parcelas","signatarios","aditivos","sla","multa","foro","lgpd","reajuste","renovAuto","hash"]});
       }
-      if (Array.isArray(d.projects) && d.projects.length){
+      if (Array.isArray(d.projects)){
         const taskByProj = {};
         (d.project_tasks || []).forEach(t => {
           (taskByProj[t.project_id] = taskByProj[t.project_id] || []).push({
-            id: t.id, dbId: t.id, t: t.titulo, resp: t.responsavel_nome || "",
-            prazo: dateOrNull(t.prazo) || "",
+            id: t.id, dbId: t.id, t: t.titulo, titulo: t.titulo, resp: t.responsavel_nome || "",
+            prazo: dateOrNull(t.prazo) || "", venc: dateOrNull(t.prazo) || "",
             status: t.status === "concluida" ? "Concluída" : t.status === "em_andamento" ? "Em andamento" : t.status === "bloqueada" ? "Bloqueada" : "A fazer"
           });
         });
         S.projetos = mergeById(S.projetos, d.projects.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, contrato: x.contract_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, contrato: x.contract_id || "",
           resp: x.responsavel_nome || S.tenant.consultor, inicio: dateOrNull(x.inicio) || "",
           prazo: dateOrNull(x.prazo) || "", fase: PROJ_FASE_R[x.fase] || "Planejamento",
           avanco: Number(x.avanco || 0), risco: RISCO_R[x.risco] || "Baixo",
           tarefas: taskByProj[x.id] || [], atas: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["servico","tarefas","atas"]});
       }
-      if (Array.isArray(d.time_entries) && d.time_entries.length){
+      if (Array.isArray(d.time_entries)){
         S.horas = mergeById(S.horas, d.time_entries.map(x => ({
-          id: x.id, dbId: x.id, data: dateOrNull(x.data) || "", proj: x.project_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, data: dateOrNull(x.data) || "", proj: x.project_id || "", projeto: x.project_id || "",
           contrato: x.contract_id || "", resp: x.responsavel_nome || S.tenant.consultor,
           horas: Number(x.horas || 0), desc: x.descricao || "", faturavel: x.faturavel !== false, db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.deliverables) && d.deliverables.length){
+      if (Array.isArray(d.deliverables)){
         S.entregaveis = mergeById(S.entregaveis, d.deliverables.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, proj: x.project_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, proj: x.project_id || "", projeto: x.project_id || "",
           nome: x.nome, versao: x.versao || 1,
           status: x.status === "aprovado" ? "Aprovado" : x.status === "ajuste_solicitado" ? "Ajuste solicitado" : "Aguardando aprovação",
           data: dateOrNull(x.created_at) || "", db: true
-        })));
+        })), {authoritative: true, preserve: ["aprovador"]});
       }
-      if (Array.isArray(d.events) && d.events.length){
+      if (Array.isArray(d.events)){
         S.agenda = mergeById(S.agenda, d.events.map(x => ({
-          id: x.id, dbId: x.id, titulo: x.titulo, cliente: x.client_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, titulo: x.titulo, cliente: x.client_id || "",
           tipo: x.tipo || "Reunião", data: dateOrNull(x.inicio) || "",
           hora: x.inicio ? String(x.inicio).slice(11, 16) : "09:00",
           local: x.local || "", notas: x.notas || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.instruments) && d.instruments.length){
+      if (Array.isArray(d.instruments)){
         const insts = d.instruments.map(i => prepInst({
-          id: i.id, dbId: i.id, nome: i.nome, metodologia: i.metodologia || "custom",
+          id: i.id, dbId: i.id, tenantId: curTid, nome: i.nome, metodologia: i.metodologia || "custom",
           tipo: i.tipo || "Diagnóstico", desc: i.descricao || "", descricao: i.descricao || "", objetivo: i.objetivo || "",
           versao: i.versao || 1, status: INST_ST_R[i.status] || "Rascunho",
           tempoMin: i.tempo_minutos || 0, tempo: i.tempo_estimado || (i.tempo_minutos ? i.tempo_minutos + " min" : "sem tempo definido"),
@@ -8412,7 +8636,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           link: i.link || null,
           db: true
         }));
-        S.formularios = mergeById(S.formularios, insts);
+        S.formularios = mergeById(S.formularios, insts, {preserve: ["cliente","link"]});
         if (!S.stuSel && S.formularios.length) S.stuSel = S.formularios[0].id;
       }
       if (Array.isArray(d.public_links)){
@@ -8422,44 +8646,44 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           if (f) f.link = {id:pl.id, slug:pl.slug, ativo:pl.ativo, n:pl.n || 0, db:true};
         });
       }
-      if (Array.isArray(d.campaigns) && d.campaigns.length){
+      if (Array.isArray(d.campaigns)){
         S.campanhas = mergeById(S.campanhas, d.campaigns.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, form: x.instrument_id,
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, form: x.instrument_id,
           versao: x.versao || 1, status: CAMP_ST_R[x.status] || "Rascunho",
           acesso: CAMP_AC_R[x.acesso] || "Lista específica", publico: x.publico || "",
           setores: Array.isArray(x.setores) ? x.setores : [], volume: Number(x.volume || 0),
           prazo: dateOrNull(x.prazo) || "", k: Number(x.k_anonimato || S.politicas.k || 5),
           lembretes: x.lembretes !== false, criada: dateOrNull(x.created_at) || iso(HOJE),
           respostas: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["respostas"]});
       }
-      if (Array.isArray(d.controls) && d.controls.length){
+      if (Array.isArray(d.controls)){
         S.controles = mergeById(S.controles, d.controls.map(x => ({
-          id: x.codigo || x.id, dbId: x.id, nome: x.nome, dominio: x.dominio || "Geral",
+          id: x.codigo || x.id, dbId: x.id, tenantId: curTid, nome: x.nome, dominio: x.dominio || "Geral",
           norma: x.norma || "", resp: x.responsavel_nome || S.tenant.consultor,
           per: x.periodicidade || "Anual", validade: dateOrNull(x.validade) || "",
           crit: x.criticidade || "Alta", critOk: x.criterio || "", evid: [], db: true
-        })));
+        })), {preserve: ["evid"]});
       }
-      if (Array.isArray(d.action_plans) && d.action_plans.length){
+      if (Array.isArray(d.action_plans)){
         S.planos = mergeById(S.planos, d.action_plans.map(x => ({
-          id: x.codigo || x.id, dbId: x.id, titulo: x.titulo, desc: x.descricao || "",
+          id: x.codigo || x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", titulo: x.titulo, desc: x.descricao || "",
           controle: x.control_id || "", origem: x.origem || "",
           prior: PRIOR_R[x.prioridade] || "Média", resp: x.responsavel_nome || S.tenant.consultor,
           esc: x.escalonamento_nome || "", limite: Number(x.limite_atraso_dias || 3),
           prazo: dateOrNull(x.prazo) || "", status: PLANO_ST_R[x.status] || "Planejado",
           prog: Number(x.progresso || 0), evid: x.evidencia || "", criterio: x.criterio || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.notification_rules) && d.notification_rules.length){
+      if (Array.isArray(d.notification_rules)){
         S.regrasNotif = mergeById(S.regrasNotif, d.notification_rules.map(x => ({
-          id: x.id, dbId: x.id, ev: x.evento || "Validade de controle", prazo: Number(x.prazo_relativo || 0),
+          id: x.id, dbId: x.id, tenantId: curTid, ev: x.evento || "Validade de controle", prazo: Number(x.prazo_relativo || 0),
           dest: x.destinatario || "Responsável", canal: x.canal || "In-app", ativo: x.ativo !== false, db: true
         })));
       }
-      if (Array.isArray(d.nr01_inventories) && d.nr01_inventories.length){
+      if (Array.isArray(d.nr01_inventories)){
         S.nr01 = mergeById(S.nr01, d.nr01_inventories.map(inv => ({
-          id: inv.id, dbId: inv.id, cliente: inv.client_id, instrumento: inv.instrumento || "NR-01",
+          id: inv.id, dbId: inv.id, tenantId: curTid, cliente: inv.client_id, instrumento: inv.instrumento || "NR-01",
           versao: inv.versao || 1, data: dateOrNull(inv.data_referencia) || iso(HOJE),
           setores: Array.isArray(inv.setores_matriz) ? inv.setores_matriz : [],
           acoes: Array.isArray(inv.riscos) ? inv.riscos.map(rk => ({
@@ -8469,73 +8693,73 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
             nivel: rk.nivel || "Moderado", setor: rk.setor_nome || "", dimensao: rk.dimensao || ""
           })) : [],
           hashes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["hashes"]});
       }
-      if (Array.isArray(d.cycles) && d.cycles.length){
+      if (Array.isArray(d.cycles)){
         S.ciclos = mergeById(S.ciclos, d.cycles.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, modelo: x.modelo || "180°",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, modelo: x.modelo || "180°",
           periodo: x.periodo || "", prazo: dateOrNull(x.prazo) || "",
           status: x.status === "em_andamento" ? "Em andamento" : x.status === "calibragem" ? "Calibragem" : x.status === "encerrado" ? "Encerrado" : "Planejamento",
           pesos: x.pesos || {gestor:70, auto:30, pares:0, sub:0}, minRespondentes: x.min_respondentes || 3,
           participantes: [], av: {}, db: true
-        })));
+        })), {authoritative: true, preserve: ["participantes","av","desc","dataIni"]});
       }
-      if (Array.isArray(d.disc_results) && d.disc_results.length){
+      if (Array.isArray(d.disc_results)){
         S.disc = mergeById(S.disc, d.disc_results.map(x => ({
-          id: x.id, dbId: x.id, colab: x.employee_id, cliente: x.client_id,
+          id: x.id, dbId: x.id, tenantId: curTid, colab: x.employee_id, cliente: x.client_id,
           data: dateOrNull(x.aplicado_em) || iso(HOJE), D: x.d, I: x.i, S: x.s, C: x.c, db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.competencies) && d.competencies.length){
+      if (Array.isArray(d.competencies)){
         S.competenciasCustom = d.competencies.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, tipo: x.tipo || "Comportamental",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, tipo: x.tipo || "Comportamental",
           def: x.definicao || "", ind: Array.isArray(x.indicadores) ? x.indicadores : [], db: true
         }));
       }
-      if (Array.isArray(d.job_roles) && d.job_roles.length){
+      if (Array.isArray(d.job_roles)){
         S.cargos = mergeById(S.cargos, d.job_roles.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, nivel: x.nivel || "Pleno",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, nivel: x.nivel || "Pleno",
           cbo: x.cbo || "", faixaMin: Number(x.faixa_min || 0), faixaMid: Number(x.faixa_mid || 0),
           faixaMax: Number(x.faixa_max || 0), comps: {}, db: true
-        })));
+        })), {preserve: ["comps","desc","global"]});
       }
-      if (Array.isArray(d.salaries) && d.salaries.length){
+      if (Array.isArray(d.salaries)){
         S.salarios = mergeById(S.salarios, d.salaries.map(x => ({
-          id: x.id, dbId: x.id, colab: x.employee_id, cargo: x.job_role_id,
+          id: x.id, dbId: x.id, tenantId: curTid, colab: x.employee_id, cargo: x.job_role_id,
           salario: Number(x.salario || 0), vigencia: dateOrNull(x.vigencia) || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.trainings) && d.trainings.length){
+      if (Array.isArray(d.trainings)){
         S.treinamentos = mergeById(S.treinamentos, d.trainings.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, tema: x.tema, data: dateOrNull(x.data) || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, tema: x.tema, data: dateOrNull(x.data) || "",
           carga: Number(x.carga_horaria || 0), modalidade: x.modalidade || "Online",
           custo: Number(x.custo || 0), inscritos: Number(x.inscritos || 0), presentes: Number(x.presentes || 0),
           reacao: numOrNull(x.reacao), aprendizagem: numOrNull(x.aprendizagem),
           comportamento: numOrNull(x.comportamento), resultado: x.resultado || "",
           obrig: !!x.obrigatorio, validade: dateOrNull(x.validade) || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.pdis) && d.pdis.length){
+      if (Array.isArray(d.pdis)){
         S.pdis = mergeById(S.pdis, d.pdis.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, colab: x.employee_id,
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, colab: x.employee_id,
           competencia: x.competency_id || "", objetivo: x.objetivo || "",
           revisao: dateOrNull(x.revisao) || "", acoes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["acoes"]});
       }
-      if (Array.isArray(d.mentorships) && d.mentorships.length){
+      if (Array.isArray(d.mentorships)){
         S.mentorias = mergeById(S.mentorias, d.mentorships.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id || "", mentor: x.mentor || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", mentor: x.mentor || "",
           mentorado: x.mentorado || "", objetivo: x.objetivo || "",
           sessoes: Number(x.sessoes || 6), realizadas: Number(x.realizadas || 0),
           horas: Number(x.horas || 0), db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.documents) && d.documents.length){
+      if (Array.isArray(d.documents)){
         S.documentos = mergeById(S.documentos, d.documents.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id || "", nome: x.nome, tipo: x.tipo || "Documento",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", nome: x.nome, tipo: x.tipo || "Documento",
           versao: x.versao || 1, permissao: DOC_PERM_R[x.permissao] || "Interno",
           data: dateOrNull(x.created_at) || iso(HOJE), hash: x.hash_sha256 || "", db: true
-        })));
+        })), {authoritative: true});
       }
       if (Array.isArray(d.reports)){
         this.reports = d.reports;
@@ -8552,13 +8776,74 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
           };
         });
       }
-      if (Array.isArray(d.audit_events) && d.audit_events.length){
+      if (Array.isArray(d.audit_events)){
         S.auditoria = d.audit_events.map(a => ({
           id: a.id, data: a.ocorrido_em, user: a.usuario_nome || "Sistema",
           perfil: PERFIL_UI[a.perfil] || a.perfil || "", acao: a.acao,
           ent: a.entidade || "", obj: a.objeto || "", antes: a.antes || "", depois: a.depois || "", db: true
         }));
       }
+      const purged = this.sanitizeTenantState();
+      if (purged && typeof sbPush === "function" && ready() && !SB.switching){
+        setTimeout(() => { if (!SB.switching && typeof sbPush === "function") sbPush(); }, 400);
+      }
+    },
+
+    sanitizeTenantState(){
+      if (!S || typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN || !ready()) return false;
+      const curTid = tid();
+      if (!curTid) return false;
+      let changed = false;
+      S.tenantId = curTid;
+      const filterArr = (k, fn) => {
+        if (!Array.isArray(S[k])) return;
+        const n = S[k].length;
+        S[k] = S[k].filter(fn);
+        if (S[k].length !== n) changed = true;
+      };
+      // 1. Clientes: somente da consultoria ativa
+      filterArr("clientes", c => c && (!c.tenantId || c.tenantId === curTid) && !DEMO_ID_RE.test(String(c.id || "")));
+      (S.clientes || []).forEach(c => { if (!c.tenantId) c.tenantId = curTid; });
+      const validClients = new Set();
+      (S.clientes || []).forEach(c => { if (c.id) validClients.add(c.id); if (c.dbId) validClients.add(c.dbId); });
+      const hasClient = cid => !!(cid && validClients.has(cid));
+      const sameTenant = x => !!(x && (!x.tenantId || x.tenantId === curTid));
+
+      // 2. Coleções que exigem cliente válido da consultoria ativa
+      ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","entregaveis","ciclos","disc","treinamentos","pdis","clima","nr01","consentimentos","aplicacoes","ninebox"].forEach(k => {
+        filterArr(k, x => sameTenant(x) && hasClient(x.cliente));
+      });
+      // 3. Coleções com cliente opcional (se preenchido, deve pertencer à consultoria ativa)
+      ["campanhas","agenda","documentos","cargos","planos","mentorias","trilhas"].forEach(k => {
+        filterArr(k, x => {
+          if (!sameTenant(x)) return false;
+          const refCli = x.cliente || x.client_id || "";
+          return !refCli || hasClient(refCli);
+        });
+      });
+      // 4. Coleções vinculadas a colaboradores da consultoria ativa
+      const validEmps = new Set();
+      (S.colaboradores || []).forEach(p => { if (p.id) validEmps.add(p.id); if (p.dbId) validEmps.add(p.dbId); });
+      ["salarios","feedbacks","ninebox","disc","pdis"].forEach(k => {
+        filterArr(k, x => sameTenant(x) && (!x.colab || validEmps.has(x.colab)));
+      });
+      // 5. Participantes em ciclos de avaliação devem pertencer aos colaboradores da consultoria ativa
+      if (Array.isArray(S.ciclos)){
+        S.ciclos.forEach(cy => {
+          if (Array.isArray(cy.participantes) && cy.participantes.length){
+            const prevN = cy.participantes.length;
+            cy.participantes = cy.participantes.filter(pid => validEmps.has(pid));
+            if (cy.participantes.length !== prevN) changed = true;
+          }
+        });
+      }
+      // 6. Limpar seleções órfãs de cliente / respondente
+      if (S.clienteSel && !validClients.has(S.clienteSel)){ S.clienteSel = ""; changed = true; }
+      if (typeof AND_CLI !== "undefined" && AND_CLI.cid && !validClients.has(AND_CLI.cid)){ AND_CLI.cid = ""; }
+      if (typeof UX !== "undefined" && UX.prevPes && !validEmps.has(UX.prevPes)){ UX.prevPes = ""; }
+      if (typeof minhasPesId !== "undefined" && minhasPesId && !validEmps.has(minhasPesId)){ minhasPesId = ""; }
+      if (typeof window.nxSyncRelatorioCliente === "function" && S.clienteSel === ""){ window.nxSyncRelatorioCliente(""); }
+      return changed;
     },
 
     async loadCounts(){
@@ -8571,7 +8856,11 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const T = ["clients","employees","contracts","projects","services","instruments","questions","campaigns","responses","public_links","public_responses","controls","action_plans","diagnostic_types","instrument_imports","audit_events"];
       const out = {};
       await Promise.all(T.map(async t => {
-        try { const {count} = await SB.client.from(t).select("*", {count:"exact", head:true}); out[t] = count; }
+        try {
+          let q = SB.client.from(t).select("*", {count:"exact", head:true});
+          if (t !== "diagnostic_types" && t !== "public_responses") q = q.eq("tenant_id", tid());
+          const {count} = await q; out[t] = count;
+        }
         catch(e){ out[t] = null; }
       }));
       SB.counts = out;
@@ -8602,7 +8891,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       /* Fallback pré-009: consulta direta em public_links + public_responses */
       if (opts.linkId){
         const [{data:lk}, {data:rs}] = await Promise.all([
-          SB.client.from("public_links").select("*").eq("id", opts.linkId).single(),
+          SB.client.from("public_links").select("*").eq("id", opts.linkId).eq("tenant_id", tid()).single(),
           SB.client.from("public_responses").select("id,anonimo,identificacao,respostas,resultado,created_at").eq("link_id", opts.linkId).order("created_at", {ascending:false}).limit(200)
         ]);
         if (!lk) throw new Error("Link não encontrado.");
@@ -8631,7 +8920,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         });
       }
 
-      const {data:links} = await SB.client.from("public_links").select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at").order("updated_at", {ascending:false});
+      const {data:links} = await SB.client.from("public_links").select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at").eq("tenant_id", tid()).order("updated_at", {ascending:false});
       const outLinks = [];
       for (const pl of (links || [])){
         const {count} = await SB.client.from("public_responses").select("*", {count:"exact", head:true}).eq("link_id", pl.id);
@@ -8704,7 +8993,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       const loc = (S.relatoriosSalvos || []).find(r => r.id === id);
       if (loc && loc.html) return loc;
       if (!ready() || !isUuid(id)) return null;
-      const {data, error} = await SB.client.from("reports").select("id,titulo,modelo,recorte,html,sha256,created_at").eq("id", id).single();
+      const {data, error} = await SB.client.from("reports").select("id,titulo,modelo,recorte,html,sha256,created_at").eq("id", id).eq("tenant_id", tid()).single();
       if (error) throw error;
       return data;
     },
@@ -8713,7 +9002,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       if (Array.isArray(S.relatoriosSalvos)) S.relatoriosSalvos = S.relatoriosSalvos.filter(r => r.id !== id);
       this.reports = (this.reports || []).filter(r => r.id !== id);
       if (ready() && this.hasV2 && isUuid(id)){
-        await SB.client.from("reports").delete().eq("id", id);
+        await SB.client.from("reports").delete().eq("id", id).eq("tenant_id", tid());
         this.clearCache("reports:");
       }
       save();
@@ -8744,20 +9033,32 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
        4) ESCRITAS RELACIONAIS DIRETAS (todos os módulos do app)
        ================================================================ */
     async _upsert(table, obj, row, opts){
-      if (!ready() || (typeof can === "function" && !can("editar") && !(opts && opts.skipEditCap))) return null;
+      if (!ready() || SB.switching || (typeof can === "function" && !can("editar") && !(opts && opts.skipEditCap))) return null;
+      const curTid = tid();
+      if (obj && curTid){ obj.tenantId = curTid; if (!obj.db && !isUuid(obj.id)) obj._pendingDb = true; }
       const id = obj && isUuid(obj.dbId || obj.id) ? (obj.dbId || obj.id) : null;
       try {
         let res;
         if (id){
-          res = await SB.client.from(table).update(row).eq("id", id).select("id").single();
+          res = await SB.client.from(table).update(row).eq("id", id).eq("tenant_id", curTid).select("id").single();
         } else {
-          res = await SB.client.from(table).insert(Object.assign({tenant_id: tid()}, row)).select("id").single();
+          res = await SB.client.from(table).insert(Object.assign({tenant_id: curTid}, row)).select("id").single();
         }
         if (res.error) throw res.error;
         if (res.data && res.data.id && obj){
+          const oldId = obj.id;
           obj.dbId = res.data.id;
           obj.db = true;
+          obj.tenantId = curTid;
+          delete obj._pendingDb;
           if (!opts || !opts.keepLocalId) obj.id = res.data.id;
+          if (table === "clients" && oldId && oldId !== res.data.id){
+            ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","entregaveis","agenda","ciclos","disc","treinamentos","pdis","clima","nr01","campanhas","documentos","planos","mentorias"].forEach(k => {
+              (S[k] || []).forEach(it => { if (it && it.cliente === oldId) it.cliente = res.data.id; });
+            });
+            if (S.clienteSel === oldId) S.clienteSel = res.data.id;
+            if (typeof AND_CLI !== "undefined" && AND_CLI.cid === oldId) AND_CLI.cid = res.data.id;
+          }
         }
         SB.last = new Date(); SB.erro = "";
         if (typeof sbRefreshBadge === "function") sbRefreshBadge();
@@ -9255,14 +9556,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
 
     async deleteTrack(trackId){
       if (!ready() || !isUuid(trackId)) return;
-      try { await SB.client.from("development_tracks").delete().eq("id", trackId); this.clearCache("tracks:"); } catch(e){}
+      try { await SB.client.from("development_tracks").delete().eq("id", trackId).eq("tenant_id", tid()); this.clearCache("tracks:"); } catch(e){}
     },
 
     async delRow(table, id){
       if (!ready() || !isUuid(id)) return;
-      try { await SB.client.from(table).delete().eq("id", id); } catch(e){}
+      try { await SB.client.from(table).delete().eq("id", id).eq("tenant_id", tid()); } catch(e){}
     }
   };
+
+  window.nxSanitizeTenantState = () => DB.sanitizeTenantState();
 
   /* Recarregar relacional ao clicar em "Recarregar do banco" na tela #banco */
   const _origPullBtn = HANDLERS["sb-pull"];
@@ -10198,28 +10501,155 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
      4) ASSISTENTE PASSO A PASSO DE RELATÓRIOS + HISTÓRICO NO BANCO (#relatorios)
      =================================================================== */
   const RGW = {
-    step: 1, src: "", modelo: "exec", setor: "", titulo: "", nota: "",
+    step: 1, src: "", cli: "", cliManual: false, modelo: "exec", setor: "", titulo: "", nota: "",
     secoes: {kpis:true, dims:true, forcas:true, alertas:true, comentarios:true, planos:true},
-    saving: false, reportsLoaded: false
+    saving: false, reportsLoaded: false, reportsCli: "__init__"
   };
 
-  function rgwAllSources(){
+  window.nxSyncRelatorioCliente = function(cid){
+    const next = cid || "";
+    if (RGW.cli !== next){
+      RGW.cli = next;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+    }
+    RGW.cliManual = false;
+  };
+
+  function rgwCliMatch(cid, itemClientId, empNome){
+    if (!cid) return true;
+    const cliObj = CLI(cid);
+    if (itemClientId){
+      if (itemClientId === cid) return true;
+      if (cliObj && cliObj.dbId && itemClientId === cliObj.dbId) return true;
+    }
+    if (empNome && cliObj && cliObj.fantasia){
+      if (String(empNome).trim().toLowerCase() === String(cliObj.fantasia).trim().toLowerCase()) return true;
+    }
+    return false;
+  }
+
+  function rgwRespBelongsToClient(r, defaultCid, cid){
+    if (!cid) return true;
+    const ident = r.ident || {};
+    const emailLow = String(ident.email || "").trim().toLowerCase();
+    const nomeLow = String(ident.nome || "").trim().toLowerCase();
+    const cols = S.colaboradores || [];
+    let col = null;
+    if (!r.anon){
+      if (emailLow) col = cols.find(p => String(p.email || "").trim().toLowerCase() === emailLow) || null;
+      if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase() === nomeLow) || null;
+      if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase().startsWith(nomeLow + " ")) || null;
+    }
+    const empId = (col && col.cliente) || ident.cliente_id || defaultCid || "";
+    const empObj = empId ? CLI(empId) : null;
+    const empNome = (empObj && empObj.fantasia) || ident.empresa || "";
+    return rgwCliMatch(cid, empId, empNome);
+  }
+
+  function rgwFilterLinkMetrics(d, inst, cid){
+    if (!d) return null;
+    const defaultCid = d.client_id || (inst && inst.cliente) || "";
+    if (!cid){
+      const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+      return {
+        total: Number(d.total || 0),
+        indice: d.indice != null ? Math.round(Number(d.indice)) : "—",
+        fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
+        enps: d.enps != null ? Math.round(Number(d.enps)) : "—",
+        dims
+      };
+    }
+    const allResp = Array.isArray(d.respostas) ? d.respostas : [];
+    if (!allResp.length){
+      if (rgwCliMatch(cid, defaultCid, "")){
+        const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+        return {
+          total: Number(d.total || 0),
+          indice: d.indice != null ? Math.round(Number(d.indice)) : "—",
+          fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
+          enps: d.enps != null ? Math.round(Number(d.enps)) : "—",
+          dims
+        };
+      }
+      return { total: 0, indice: "—", fav: "—", enps: "—", dims: [] };
+    }
+    const filt = allResp.filter(r => rgwRespBelongsToClient(r, defaultCid, cid));
+    const dmMap = {};
+    const gerals = [];
+    filt.forEach(r => {
+      const rDims = Array.isArray(r.dims) ? r.dims : [];
+      rDims.forEach(dm => (dmMap[dm.d] = dmMap[dm.d] || []).push(Number(dm.pct || 0)));
+      if (r.geral != null && !isNaN(Number(r.geral))) gerals.push(Number(r.geral));
+      else if (rDims.length) gerals.push(avg(rDims.map(x => Number(x.pct || 0))));
+    });
+    const dims = Object.entries(dmMap).map(([dm, vs]) => ({d: dm, pct: avg(vs), n: vs.length}));
+    const indice = gerals.length ? Math.round(avg(gerals)) : "—";
+    const favVal = dims.length ? Math.round(dims.filter(x => x.pct >= 70).length / dims.length * 100) : null;
+    const isDedicatedLink = rgwCliMatch(cid, defaultCid, "") && filt.length === allResp.length;
+    return {
+      total: filt.length,
+      indice,
+      fav: isDedicatedLink && d.favorabilidade != null ? pct(d.favorabilidade) : (favVal != null ? pct(favVal) : "—"),
+      enps: isDedicatedLink && d.enps != null ? Math.round(Number(d.enps)) : "—",
+      dims
+    };
+  }
+
+  function rgwAllSources(cidOverride){
+    const cid = cidOverride !== undefined ? cidOverride : (RGW.cli || "");
+    const cliObj = cid ? CLI(cid) : null;
     const out = [];
     ((RES_HUB.data && RES_HUB.data.links) || []).forEach(l => {
       const inst = instByRef(l.instrument_ref, l.instrument_id);
-      if (Number(l.total || 0) > 0 && canViewDiagResult(inst, "relatorio")) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+      if (Number(l.total || 0) <= 0 || !canViewDiagResult(inst, "relatorio")) return;
+      const linkCid = l.client_id || (inst && inst.cliente) || "";
+      if (cid){
+        if (linkCid){
+          if (!rgwCliMatch(cid, linkCid, "")) return;
+          out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s) · ${cliObj ? cliObj.fantasia : cliNome(linkCid)}`, client_id:linkCid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+        } else {
+          const det = RES_HUB.detail[l.id];
+          if (!det){
+            if (SB.ok) setTimeout(() => ensureResPubDetail(l.id, false), 30);
+            out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · verificando respostas de ${cliObj ? cliObj.fantasia : "cliente"}…`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), loading:true, rc:(inst&&inst.resultConfig)||null});
+          } else if (det.loading){
+            out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · verificando respostas…`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), loading:true, rc:(inst&&inst.resultConfig)||null});
+          } else if (!det.erro){
+            const m = rgwFilterLinkMetrics(det, inst, cid);
+            if (m && m.total > 0){
+              out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${m.total} resposta(s) · ${cliObj ? cliObj.fantasia : ""}`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:m.total, rc:(inst&&inst.resultConfig)||null});
+            }
+          }
+        }
+        return;
+      }
+      const empTag = linkCid ? ` · ${cliNome(linkCid)}` : "";
+      out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)${empTag}`, client_id:linkCid || null, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
     });
     localPubSources().forEach(l => {
-      if (l.total > 0 && canViewDiagResult(l.form, "relatorio")) out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
+      if (l.total <= 0 || !canViewDiagResult(l.form, "relatorio")) return;
+      const defaultCid = l.client_id || (l.form && l.form.cliente) || "";
+      if (cid){
+        const filtRows = (l.rows || []).filter(r => rgwRespBelongsToClient(r, defaultCid, cid));
+        if (!filtRows.length) return;
+        out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${filtRows.length} resposta(s) · ${cliObj ? cliObj.fantasia : ""}`, client_id:cid, instrument_id:l.instrument_id, total:filtRows.length, loc:{...l, rows:filtRows, total:filtRows.length}, rc:(l.form&&l.form.resultConfig)||null});
+        return;
+      }
+      out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)${defaultCid ? " · " + cliNome(defaultCid) : ""}`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
     });
     (S.campanhas || []).filter(c => (c.respostas || []).length > 0).forEach(c => {
       const inst = instByRef(c.form, c.form);
       if (!canViewDiagResult(inst, "relatorio")) return;
+      if (cid && !rgwCliMatch(cid, c.cliente, "")) return;
       out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length, rc:(inst&&inst.resultConfig)||null});
     });
-    fc(S.aplicacoes || []).forEach(a => {
+    (S.aplicacoes || []).forEach(a => {
       const f = formById(a.form);
       if (!canViewDiagResult(f, "relatorio")) return;
+      if (cid && !rgwCliMatch(cid, a.cliente, "")) return;
       out.push({key:"apl:"+a.id, kind:"apl", id:a.id, nome:`${f.nome} — ${cliNome(a.cliente)}`, sub:`Diagnóstico aplicado · ${fd(a.data)}`, client_id:a.cliente, instrument_id:a.form, total:1, apl:a, rc:(f&&f.resultConfig)||null});
     });
     return out;
@@ -10228,7 +10658,10 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
   function rgwBuildHtml(srcObj){
     const wm = S.politicas.marcaDagua ? `<div class="wm">CONFIDENCIAL · ${esc(S.tenant.nome)} · ${esc(S.perfil)} · ${new Date().toLocaleDateString("pt-BR")}</div>` : "";
     const modLabel = {exec:"Relatório Executivo", gestor:"Relatório para Gestor", ind:"Devolutiva Individual", nr01:"Relatório NR-01 · Riscos Psicossociais"}[RGW.modelo] || "Relatório";
-    const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
+    const cid = RGW.cli || "";
+    const cliObj = cid ? CLI(cid) : null;
+    const cliSuffix = cliObj && !String(srcObj.nome || "").toLowerCase().includes(String(cliObj.fantasia || "").toLowerCase()) ? ` · ${cliObj.fantasia}` : "";
+    const titulo = (RGW.titulo || "").trim() || (srcObj.nome + cliSuffix + " — " + modLabel);
     const notaHtml = (RGW.nota || "").trim() ? `<div style="background:#f8fafc;border-left:3px solid #465fff;padding:12px 14px;border-radius:0 8px 8px 0;margin:14px 0"><div style="font-size:11px;font-weight:700;color:#465fff;text-transform:uppercase;letter-spacing:.05em">Análise do consultor</div><p style="font-size:13px;line-height:1.6;margin:4px 0 0;white-space:pre-line">${esc(RGW.nota)}</p></div>` : "";
     const rc = srcObj.rc || {};
 
@@ -10245,12 +10678,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
 
     if (srcObj.kind === "link_local"){
       const loc = srcObj.loc, dimsMap = {};
-      loc.rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
+      const rows = loc.rows || [];
+      rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
       const dims = Object.entries(dimsMap).map(([d, vs]) => ({d, pct:avg(vs), n:vs.length}));
+      const indVals = rows.map(r => r.res && r.res.geral).filter(v => v != null).map(Number);
+      const indiceCalc = indVals.length ? Math.round(avg(indVals)) : (dims.length ? Math.round(avg(dims.map(x => x.pct))) : "—");
       const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
       const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
-      return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${loc.slug}) · ${loc.total} resposta(s)`,
-        indice: loc.indice != null ? Math.round(loc.indice) : "—", fav: "—", enps: "—", total: loc.total,
+      const cliPrefix = cliObj ? `${cliObj.fantasia} · ` : "";
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliPrefix}Link público (#pub-${loc.slug}) · ${rows.length} resposta(s)`,
+        indice: indiceCalc, fav: "—", enps: "—", total: rows.length,
         dims, forc, risc, alertas: [], temas: [], planos: [], notaHtml, k: S.politicas.k||5, isNr01: RGW.modelo === "nr01", rc});
     }
 
@@ -10279,15 +10716,21 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     if (RGW.modelo === "ind" && d.anonimo){
       return `<div class="relpage">${wm}<h2>${esc(titulo)}</h2><p style="font-size:14px;margin-top:10px">Este diagnóstico foi configurado como <b>anônimo</b> (LGPD). Devolutivas individuais ficam bloqueadas automaticamente para proteger a identidade dos participantes (R-P2).</p></div>`;
     }
-    const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+    const inst = instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id);
+    const met = rgwFilterLinkMetrics(d, inst, cid);
+    if (cid && (!met || met.total === 0)){
+      return `<div class="relpage">${wm}<h2>${esc(titulo)}</h2><p style="font-size:14px;margin-top:10px;color:#667085">Nenhuma resposta encontrada para <b>${esc(cliObj ? cliObj.fantasia : "esta empresa")}</b> neste diagnóstico. Selecione <b>Todos os clientes</b> acima para visualizar o consolidado completo.</p></div>`;
+    }
+    const dims = met.dims || [];
     const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
     const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
     const alertas = [];
-    if (d.anonimo && d.total < (d.k || 5)) alertas.push(`Base atual com ${d.total} resposta(s), abaixo do limiar de anonimato k=${d.k||5}.`);
-    const planos = S.planos.filter(p => (p.origem || "").includes(srcObj.id) || (p.titulo || "").includes(d.nome));
-    return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${d.slug}) · ${d.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
-      indice: d.indice != null ? Math.round(d.indice) : "—", fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
-      enps: d.enps != null ? Math.round(d.enps) : "—", total: d.total,
+    if (d.anonimo && met.total < (d.k || 5)) alertas.push(`Base atual com ${met.total} resposta(s), abaixo do limiar de anonimato k=${d.k||5}.`);
+    const planos = S.planos.filter(p => ((p.origem || "").includes(srcObj.id) || (p.titulo || "").includes(d.nome)) && (!cid || !p.cliente || rgwCliMatch(cid, p.cliente, "")));
+    const cliPrefix = cliObj ? `${cliObj.fantasia} · ` : (d.client_id ? `${cliNome(d.client_id)} · ` : "");
+    return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliPrefix}Link público (#pub-${d.slug}) · ${met.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
+      indice: met.indice, fav: met.fav,
+      enps: met.enps, total: met.total,
       dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01", rc});
   }
 
@@ -10322,13 +10765,28 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     if (!can("ver_relatorios")){
       return head("Diagnósticos", "Relatórios e exportações", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar relatórios. Solicite liberação ao administrador.</div>`;
     }
-    if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
-    if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
-      RGW.reportsLoaded = true;
-      DB.listReports(S.clienteSel || null, false).then(() => { if (rota() === "relatorios") render(true); });
+    if (!RGW.cliManual){
+      const ctxCli = S.clienteSel || (typeof AND_CLI !== "undefined" && AND_CLI.cid) || "";
+      const validCtx = ctxCli && S.clientes.some(c => c.id === ctxCli) ? ctxCli : "";
+      if (RGW.cli !== validCtx){
+        RGW.cli = validCtx;
+        RGW.src = "";
+        RGW.reportsLoaded = false;
+        RGW.reportsCli = "__init__";
+      }
     }
-    const fontes = rgwAllSources();
-    if (!RGW.src && fontes.length) RGW.src = fontes[0].key;
+    if (RGW.cli && !S.clientes.some(c => c.id === RGW.cli)) RGW.cli = "";
+    const cliId = RGW.cli || "";
+    const cliObj = cliId ? CLI(cliId) : null;
+
+    if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
+    if (SB.ok && (!RGW.reportsLoaded || RGW.reportsCli !== cliId) && typeof DB !== "undefined" && DB.listReports){
+      RGW.reportsLoaded = true;
+      RGW.reportsCli = cliId;
+      DB.listReports(cliId || null, true).then(() => { if (rota() === "relatorios") render(true); });
+    }
+    const fontes = rgwAllSources(cliId);
+    if ((!RGW.src || !fontes.some(x => x.key === RGW.src)) && fontes.length) RGW.src = fontes[0].key;
     const srcObj = fontes.find(x => x.key === RGW.src) || fontes[0] || null;
     if (srcObj && srcObj.kind === "link" && !RES_HUB.detail[srcObj.id] && SB.ok){
       setTimeout(() => ensureResPubDetail(srcObj.id, false), 30);
@@ -10340,24 +10798,42 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       ["nr01","NR-01 / PGR","Enquadramento de fatores de risco psicossocial com criticidade e base para o PGR.","shield"],
       ["ind","Individual","Devolutiva individual (disponível apenas para diagnósticos identificados, R-P2).","star"]
     ];
-    const saved = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
+    const savedAll = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
+    const saved = cliId ? savedAll.filter(r => rgwCliMatch(cliId, r.client_id, "")) : savedAll;
+
+    const cliBar = `<div class="card" style="margin-bottom:16px;padding:14px 16px">
+      <div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <div class="f" style="min-width:260px;flex:1;max-width:420px">
+          <label for="rgwCliSel">Empresa (Cliente)</label>
+          <select id="rgwCliSel">
+            <option value="" ${!cliId?"selected":""}>Todos os clientes (${S.clientes.length}) — resultados completos</option>
+            ${S.clientes.map(c => `<option value="${esc(c.id)}" ${cliId===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}
+          </select>
+        </div>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          ${cliObj
+            ? `<span class="pill p-acc">${ico("building",13)} ${esc(cliObj.fantasia)}</span><button type="button" class="btn sm" data-act="rgw-cli-all">Todos os clientes</button><a class="btn sm ghost" href="#andamento">${ico("back",13)} Voltar ao cliente</a>`
+            : `<span class="xs muted">Exibindo resultados completos de todos os clientes da consultoria</span>`}
+        </div>
+      </div>
+    </div>`;
 
     let body = "";
     if (!srcObj){
       body = `<div class="card" style="text-align:center;padding:36px;margin-bottom:20px">
         <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-500" style="margin:0 auto 12px">${ico("doc",22)}</span>
-        <h3>Nenhum diagnóstico com respostas ainda</h3>
-        <p class="small muted" style="max-width:480px;margin:6px auto 16px">Assim que um diagnóstico por Link Público ou Campanha receber respostas, você poderá montar, salvar e exportar relatórios executivos aqui em 3 passos.</p>
-        <div class="row" style="justify-content:center;gap:8px"><a class="btn primary" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a><button class="btn" data-act="res-refresh">${ico("search",14)} Verificar novas respostas</button></div>
+        <h3>${cliObj ? `Nenhum diagnóstico com respostas para ${esc(cliObj.fantasia)}` : "Nenhum diagnóstico com respostas ainda"}</h3>
+        <p class="small muted" style="max-width:500px;margin:6px auto 16px">${cliObj ? `Não foram encontradas respostas vinculadas a <b>${esc(cliObj.fantasia)}</b>. Você pode selecionar <b>Todos os clientes</b> acima para ver os resultados completos da consultoria ou enviar um diagnóstico para esta empresa.` : "Assim que um diagnóstico por Link Público ou Campanha receber respostas, você poderá montar, salvar e exportar relatórios executivos aqui em 3 passos."}</p>
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">${cliObj ? `<button class="btn primary" data-act="rgw-cli-all">${ico("users",14)} Ver todos os clientes</button>` : ""}<a class="btn ${cliObj?"":"primary"}" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a><button class="btn" data-act="res-refresh">${ico("search",14)} Verificar novas respostas</button></div>
       </div>`;
     } else {
       const htmlPrev = rgwBuildHtml(srcObj);
       if (RGW.step === 1){
-        body = `<div class="nx-hint">${ico("doc",16)}<div><b>Passo 1 de 3 — Escolha o diagnóstico e o modelo do relatório:</b> você pode gerar relatórios tanto de diagnósticos respondidos por <b>Link Público</b> quanto de <b>Campanhas</b>.</div></div>
+        body = `<div class="nx-hint">${ico("doc",16)}<div><b>Passo 1 de 3 — Escolha o diagnóstico e o modelo do relatório:</b> você pode gerar relatórios tanto de diagnósticos respondidos por <b>Link Público</b> quanto de <b>Campanhas</b>${cliObj ? ` para <b>${esc(cliObj.fantasia)}</b>` : ""}.</div></div>
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="margin-bottom:10px"><h3>1. Selecione o diagnóstico (fonte de dados)</h3><button class="btn sm ghost" data-act="res-refresh">${ico("search",13)} Atualizar fontes</button></div>
           <div class="grid g2">${fontes.map(f => `<button type="button" class="card flat nx-model-card ${srcObj.key===f.key?"on":""}" data-act="rgw-src" data-v="${esc(f.key)}">
-            <div class="row between" style="width:100%"><span class="tag">${f.kind==="link"?"Link público":"Campanha"}</span>${srcObj.key===f.key?`<span style="color:var(--accent)">${ico("check",15)}</span>`:""}</div>
+            <div class="row between" style="width:100%"><span class="tag">${f.kind==="link"||f.kind==="link_local"?"Link público":f.kind==="apl"?"Aplicado":"Campanha"}</span>${srcObj.key===f.key?`<span style="color:var(--accent)">${ico("check",15)}</span>`:""}</div>
             <b style="margin-top:6px">${esc(f.nome)}</b>
             <span class="xs muted" style="margin-top:2px">${esc(f.sub)}</span>
           </button>`).join("")}</div>
@@ -10391,7 +10867,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
         body = `<div class="nx-hint">${ico("check",16)}<div><b>Passo 3 de 3 — Salve no histórico do banco e exporte:</b> ao salvar no banco, o relatório recebe um hash SHA-256 imutável para auditoria e fica disponível para toda a equipe autorizada.</div></div>
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="gap:12px;flex-wrap:wrap">
-            <div><h3>Entregar relatório</h3><p class="xs muted">Fonte: ${esc(srcObj.nome)} · ${S.politicas.marcaDagua ? "Marca d'água ativa" : "Sem marca d'água"} · Perfil ${esc(S.perfil)}</p></div>
+            <div><h3>Entregar relatório</h3><p class="xs muted">Fonte: ${esc(srcObj.nome)}${cliObj ? " · " + esc(cliObj.fantasia) : ""} · ${S.politicas.marcaDagua ? "Marca d'água ativa" : "Sem marca d'água"} · Perfil ${esc(S.perfil)}</p></div>
             <div class="row" style="gap:8px;flex-wrap:wrap">
               <button class="btn primary" data-act="rgw-save" ${RGW.saving?"disabled":""}>${ico("shield",14)} ${RGW.saving ? "Salvando no banco…" : "Salvar versão no banco (SHA-256)"}</button>
               <button class="btn" data-act="rgw-print" ${can("exportar")?"":"disabled"}>${ico("doc",14)} Imprimir / PDF</button>
@@ -10406,7 +10882,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       }
     }
 
-    const hist = `<div class="card" style="margin-bottom:20px"><div class="card-h"><div><h3>Relatórios salvos no banco</h3><p class="xs muted">Histórico versionado com assinatura SHA-256 (tabela <code>reports</code>)</p></div><span class="pill p-acc">${saved.length} salvo(s)</span></div>
+    const hist = `<div class="card" style="margin-bottom:20px"><div class="card-h"><div><h3>Relatórios salvos no banco</h3><p class="xs muted">Histórico versionado com assinatura SHA-256 (tabela <code>reports</code>)${cliObj ? ` · filtrado por ${esc(cliObj.fantasia)}` : ""}</p></div><span class="pill p-acc">${saved.length} salvo(s)</span></div>
       ${tbl(["Data","Título","Modelo","Assinatura SHA-256","Ações"], saved.map(r => `<tr>
         <td class="num small">${new Date(r.created_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
         <td class="b small">${esc(r.titulo)}</td>
@@ -10426,6 +10902,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     return head("Diagnósticos · Guia passo a passo", "Relatórios e exportações",
       "Monte relatórios executivos, para gestores, NR-01 ou individuais em 3 passos — a partir de links públicos ou campanhas.",
       `<a class="btn" href="#resultados">${ico("chart",14)} Ver resultados</a>`)
+    + cliBar
     + (srcObj ? wizStepper(RGW.step, ["1. Fonte e modelo","2. Personalizar e revisar","3. Salvar e exportar"], "rgw-go") : "")
     + body + hist + extras;
   }
@@ -10661,6 +11138,15 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       RGW.titulo = "";
       go("relatorios");
     },
+    "rgw-cli-all": () => {
+      RGW.cli = "";
+      RGW.cliManual = true;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+      render(true);
+    },
     "rgw-src": el => { RGW.src = el.dataset.v; RGW.titulo = ""; render(true); },
     "rgw-mod": el => { RGW.modelo = el.dataset.v; render(true); },
     "rgw-go": el => {
@@ -10672,20 +11158,22 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
     },
     "rgw-sec": el => { RGW.secoes[el.dataset.k] = el.checked; render(true); },
     "rgw-save": async () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src);
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src);
       if (!srcObj) return;
       RGW.saving = true; render(true);
       try {
         const html = rgwBuildHtml(srcObj);
         const modLabel = {exec:"Executivo", gestor:"Gestor", ind:"Individual", nr01:"NR-01"}[RGW.modelo] || "Executivo";
-        const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
+        const cliObj = RGW.cli ? CLI(RGW.cli) : null;
+        const cliSuffix = cliObj && !String(srcObj.nome || "").toLowerCase().includes(String(cliObj.fantasia || "").toLowerCase()) ? ` · ${cliObj.fantasia}` : "";
+        const titulo = (RGW.titulo || "").trim() || (srcObj.nome + cliSuffix + " — " + modLabel);
         await DB.saveReport({
           titulo, modelo: RGW.modelo, recorte: RGW.setor || "",
-          client_id: srcObj.client_id || null, instrument_id: srcObj.instrument_id || null,
+          client_id: RGW.cli || srcObj.client_id || null, instrument_id: srcObj.instrument_id || null,
           campaign_id: srcObj.kind === "camp" ? srcObj.id : null,
           link_id: srcObj.kind === "link" ? srcObj.id : null,
-          config: {secoes: RGW.secoes, nota: RGW.nota},
-          snapshot: {fonte: srcObj.key, nome: srcObj.nome, total: srcObj.total},
+          config: {secoes: RGW.secoes, nota: RGW.nota, client_id: RGW.cli || null},
+          snapshot: {fonte: srcObj.key, nome: srcObj.nome, total: srcObj.total, client_id: RGW.cli || null},
           html
         });
         toast("Relatório salvo no banco com hash SHA-256!");
@@ -10693,32 +11181,40 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       RGW.saving = false; render(true);
     },
     "rgw-print": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       logX("Imprimiu relatório PDF", "Relatório", srcObj.nome + " · " + RGW.modelo);
       printHtml(rgwBuildHtml(srcObj));
     },
     "rgw-html": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       baixar(`relatorio-${slugify(srcObj.nome)}-${RGW.modelo}.html`, htmlDoc(srcObj.nome, rgwBuildHtml(srcObj)), "text/html;charset=utf-8");
     },
     "rgw-csv": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       if (srcObj.kind === "camp"){
         const c = CAMP(srcObj.id), x = calcCamp(c);
         baixar(`relatorio-${slugify(c.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Favorabilidade (%)","Respostas"], ...x.dimL.map(d => [d.d, Math.round(d.pct), Math.round(d.fav), d.n])]), "text/csv;charset=utf-8");
       } else {
         const d = RES_HUB.detail[srcObj.id] || {};
-        baixar(`relatorio-${slugify(srcObj.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Avaliações"], ...(d.dimensoes||[]).map(x => [x.d, Math.round(x.pct), x.n])]), "text/csv;charset=utf-8");
+        const inst = instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id);
+        const met = rgwFilterLinkMetrics(d, inst, RGW.cli || "");
+        const dims = (met && met.dims) || (d.dimensoes || []);
+        baixar(`relatorio-${slugify(srcObj.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Avaliações"], ...dims.map(x => [x.d, Math.round(x.pct), x.n])]), "text/csv;charset=utf-8");
       }
     },
     "rgw-json": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
-      const payload = srcObj.kind === "camp" ? {campanha: srcObj.nome, modelo: RGW.modelo, resultados: calcCamp(CAMP(srcObj.id))} : {fonte: srcObj.nome, modelo: RGW.modelo, analytics: RES_HUB.detail[srcObj.id]};
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
+      const d = RES_HUB.detail[srcObj.id];
+      const inst = d ? instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id) : null;
+      const met = d ? rgwFilterLinkMetrics(d, inst, RGW.cli || "") : null;
+      const payload = srcObj.kind === "camp"
+        ? {campanha: srcObj.nome, cliente: RGW.cli ? cliNome(RGW.cli) : cliNome(srcObj.client_id), modelo: RGW.modelo, resultados: calcCamp(CAMP(srcObj.id))}
+        : {fonte: srcObj.nome, cliente: RGW.cli ? cliNome(RGW.cli) : "Todos os clientes", modelo: RGW.modelo, analytics: RGW.cli ? met : d};
       baixar(`relatorio-${slugify(srcObj.nome)}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
     },
     "rgw-plano": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src);
-      novoPlano({titulo: "Plano de ação — " + (srcObj ? srcObj.nome : "Diagnóstico"), origem: srcObj ? srcObj.id : ""});
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src);
+      novoPlano({titulo: "Plano de ação — " + (srcObj ? srcObj.nome : "Diagnóstico"), origem: srcObj ? srcObj.id : "", cliente: RGW.cli || (srcObj && srcObj.client_id) || ""});
     },
     "rep-ver": async el => {
       try {
@@ -10894,6 +11390,16 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
       return;
     }
     if (t.id === "minhasPesSel"){ minhasPesId = t.value; render(true); return; }
+    if (t.id === "rgwCliSel"){
+      RGW.cli = t.value || "";
+      RGW.cliManual = true;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+      render(true);
+      return;
+    }
     if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); return; }
     if (t.id === "rpFiltEmp"){ RP_ST.empresa = t.value; render(true); return; }
     if (t.id === "rpFiltDep"){ RP_ST.depto = t.value; render(true); return; }
@@ -11447,8 +11953,7 @@ html.dark .aj-ico{background:rgba(70,95,255,.15)}`; document.head.appendChild(st
   ROUTES.trilha = vTrilhaDetalhe;
   if (typeof ALIAS === "object") ALIAS.trilha = "trilhas";
 
-  const menuP = MENU.find(([g]) => g === "Menu");
-  const pessoasItem = menuP && (menuP[1] || []).find(x => x.n === "Clientes" || x.n === "Pessoas");
+  const pessoasItem = MENU.flatMap(([, items]) => items || []).find(x => x.n === "Clientes" || x.n === "Pessoas");
   if (pessoasItem && Array.isArray(pessoasItem.sub) && !pessoasItem.sub.some(x => x[0] === "trilhas")){
     pessoasItem.sub.push(["trilhas", "Trilhas e Avaliações"]);
   }
@@ -11517,6 +12022,10 @@ html.dark .ux-secnav button{background:#101828;border-color:#1d2939}
 #toast.toast-ok{background:#059669!important;color:#fff!important;font-weight:600;padding:13px 20px;border-radius:12px;box-shadow:0 12px 30px rgba(5,150,105,.38);font-size:14px}
 #toast.toast-err{background:#dc2626!important;color:#fff!important;font-weight:600}
 .ux-hist-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e4e7ec);font-size:13px}
+.kpi-click{cursor:pointer;position:relative;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.kpi-click:hover,.kpi-click:focus-visible{transform:translateY(-2px);border-color:var(--accent,#465fff);box-shadow:0 8px 22px rgba(70,95,255,.12);outline:none}
+.kpi-click .kpi-hint{margin-top:8px;font-size:12px;font-weight:600;color:var(--accent,#465fff);display:inline-flex;align-items:center;gap:4px;opacity:.85}
+.kpi-click:hover .kpi-hint{opacity:1}
 `;
   document.head.appendChild(st);
 })();
@@ -11571,6 +12080,8 @@ $("#modalBg").addEventListener("mousedown", e => { if (e.target.id==="modalBg"){
 window.addEventListener("keydown", e => { if (e.key==="Escape" && $("#modalBg").classList.contains("show")){ e.stopImmediatePropagation(); uxFecharUsuario(); } }, true);
 
 /* ---------- navegação: menu por área + abas + voltar ---------- */
+const UX_CONF_SUB = [["conformidade","Controles"],["nr01","NR-01 e Clima"],["planos","Planos de ação"],["notificacoes","Notificações"]];
+const uxAreaCur = cur => UX_CONF_SUB.some(s => s[0] === cur) ? "conformidade" : cur;
 const uxGrupos = () => menuVisivel().flatMap(([g,items]) => items.filter(it=>it.sub && it.sub.length));
 const _uxRenderNav = renderNav;
 renderNav = function(r){
@@ -11578,10 +12089,10 @@ renderNav = function(r){
   const orig = menuVisivel;
   menuVisivel = () => orig().map(([g,items]) => [g, items.map(it => it.sub ? {n:it.n, i:it.i, r:it.sub[0][0], badge:it.badge} : it)]);
   try { _uxRenderNav(r); } finally { menuVisivel = orig; }
-  const cur = curRoute(r);
+  const cur = curRoute(r), areaCur = uxAreaCur(cur);
   uxGrupos().forEach(it => {
     const a = document.querySelector(`#sidebar a[href="#${it.sub[0][0]}"]`); if (!a) return;
-    const on = it.sub.some(s=>s[0]===cur);
+    const on = it.sub.some(s=>s[0]===areaCur);
     a.classList.toggle("menu-item-active", on); a.classList.toggle("menu-item-inactive", !on);
     const sp = a.querySelector("span"); if (sp){ sp.classList.toggle("menu-item-icon-active", on); sp.classList.toggle("menu-item-icon-inactive", !on); }
   });
@@ -11592,16 +12103,44 @@ const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", se
 function uxPosRender(){
   if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
   const v = $("#view"); if (!v) return;
-  const r = rota(), b = r.split("-")[0], cur = curRoute(r);
+  const r = rota(), b = r.split("-")[0], cur = curRoute(r), areaCur = uxAreaCur(cur);
+  const isConfSub = UX_CONF_SUB.some(s => s[0] === cur);
   // aviso de falha de gravação na nuvem
   if (typeof SB!=="undefined" && SB.erro && /Falha ao gravar/.test(SB.erro)){
     v.insertAdjacentHTML("afterbegin", `<div class="banner warn ux-syncwarn"><span><b>Não foi possível gravar na base de dados.</b> A plataforma está tentando novamente — não feche esta página até a mensagem sumir. <span class="xs muted">(${esc(SB.erro.slice(0,140))})</span></span></div>`);
   }
   if (S.perfil==="Respondente" || S.perfil==="RH Cliente") return;
   // abas da área
-  const g = uxGrupos().find(it => it.sub.length > 1 && it.sub.some(s=>s[0]===cur));
-  if (g && r === cur){
-    v.insertAdjacentHTML("afterbegin", `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===cur?"on":""}">${esc(l)}</a>`).join("")}</nav>`);
+  const g = uxGrupos().find(it => it.sub.length > 1 && it.sub.some(s=>s[0]===areaCur));
+  if (g && (r === cur || (r === "andamento" && cur === "clientes"))){
+    const tabsHtml = `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===areaCur?"on":""}">${esc(l)}</a>`).join("")}</nav>`;
+    if (g.n === "Clientes"){
+      if (cur === "clientes"){
+        v.insertAdjacentHTML("afterbegin", tabsHtml);
+      } else {
+        const activeSub = g.sub.find(s => s[0] === cur);
+        const activeLabel = activeSub ? activeSub[1] : "";
+        const ph = v.querySelector(".page-head");
+        if (ph){
+          const crumb = ph.querySelector(".crumb");
+          if (crumb) crumb.remove();
+          const h1 = ph.querySelector("h1");
+          if (h1 && activeLabel){
+            h1.textContent = activeLabel;
+            h1.style.marginTop = "0";
+            h1.style.fontSize = "22px";
+          }
+        }
+        const ctxHtml = typeof clientesCtxHeaderHtml === "function" ? clientesCtxHeaderHtml(cur) : "";
+        v.insertAdjacentHTML("afterbegin", ctxHtml + tabsHtml);
+      }
+    } else if (isConfSub){
+      const subVis = UX_CONF_SUB.filter(([k]) => typeof podeVer !== "function" || podeVer(k));
+      const subHtml = subVis.length > 1 ? `<div class="chips" role="navigation" aria-label="Conformidade" style="margin:-6px 0 16px">${subVis.map(([k,l])=>`<a href="#${k}" class="chip ${k===cur?"on":""}" style="text-decoration:none">${esc(l)}</a>`).join("")}</div>` : "";
+      v.insertAdjacentHTML("afterbegin", tabsHtml + subHtml);
+    } else {
+      v.insertAdjacentHTML("afterbegin", tabsHtml);
+    }
   }
   // voltar em páginas de detalhe
   if (r.includes("-") && UX_PAI[b]){
@@ -11650,6 +12189,8 @@ function uxRail(id){
 const _uxVCliente = vCliente;
 vCliente = function(id){
   const c = CLI(id); if (!c) return _uxVCliente(id);
+  if (S.clienteSel !== id) S.clienteSel = id;
+  if (typeof AND_CLI !== "undefined" && AND_CLI.cid !== id) AND_CLI.cid = id;
   const MARK = "<!--NXTABS-->", tb = tabsBar, salvo = tab360; let lista = [], topo = "", secs = [];
   tabsBar = (cur, list) => { lista = list; return MARK; };
   try {
@@ -11685,7 +12226,7 @@ document.addEventListener("change", e => { if (e.target && e.target.id==="uxTroc
 const _uxVClientes = vClientes;
 vClientes = function(){
   const h = _uxVClientes();
-  const tog = `<div class="chips" style="margin-bottom:14px"><button class="chip ${UX.cliView==="tabela"?"on":""}" data-act="ux-cliview" data-v="tabela">Visão geral</button><button class="chip ${UX.cliView==="cards"?"on":""}" data-act="ux-cliview" data-v="cards">Cartões</button></div>`;
+  const tog = `<div class="chips" style="margin-bottom:14px"><button class="chip ${UX.cliView==="tabela"?"on":""}" data-act="ux-cliview" data-v="tabela">Tabela</button><button class="chip ${UX.cliView==="cards"?"on":""}" data-act="ux-cliview" data-v="cards">Cartões</button></div>`;
   const i = h.indexOf('<div class="grid g3">'); if (i < 0) return h;
   if (UX.cliView === "cards") return h.slice(0, i) + tog + h.slice(i);
   const q = (typeof fCli!=="undefined" ? fCli : {q:"",st:"",seg:""});
@@ -11985,25 +12526,37 @@ async function uxEnviarEmails(btn){
 }
 
 /* ---------- respondente: minhas pesquisas reais ---------- */
+function uxColabsAtivosConsultoria(){
+  const cliIds = new Set((S.clientes||[]).map(c => c.id));
+  return (S.colaboradores||[]).filter(p => p.status !== "Inativo" && p.cliente && cliIds.has(p.cliente));
+}
 function uxEu(){
   const em = uxMeuEmail();
-  if (UX.prevPes) return PES(UX.prevPes) || null;
-  return em ? S.colaboradores.find(p => (p.email||"").toLowerCase() === em) || null : null;
+  const ativos = uxColabsAtivosConsultoria();
+  if (UX.prevPes){
+    const hit = ativos.find(p => p.id === UX.prevPes) || null;
+    if (!hit) UX.prevPes = "";
+    return hit;
+  }
+  return em ? ativos.find(p => (p.email||"").toLowerCase() === em) || null : null;
 }
 function vMinhasUX(){
   const preview = uxEhStaffReal() || !(typeof SB!=="undefined" && SB.ok);
+  const ativos = uxColabsAtivosConsultoria();
   const eu = uxEu();
-  const sel = preview ? `<div class="banner info" style="margin-bottom:14px"><span><b>Pré-visualização do respondente.</b> Escolha uma pessoa para ver exatamente o que ela recebe: <select id="uxPrevPes" style="width:auto;max-width:280px;margin-left:6px"><option value="">Selecione</option>${S.colaboradores.filter(p=>p.status!=="Inativo").map(p=>`<option value="${p.id}" ${UX.prevPes===p.id?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select></span></div>` : "";
+  const sel = preview ? `<div class="banner info" style="margin-bottom:14px"><span><b>Pré-visualização do respondente.</b> ${ativos.length ? `Escolha uma pessoa da consultoria ativa para ver exatamente o que ela recebe: <select id="uxPrevPes" style="width:auto;max-width:280px;margin-left:6px"><option value="">Selecione</option>${ativos.map(p=>`<option value="${p.id}" ${UX.prevPes===p.id?"selected":""}>${esc(p.nome)} · ${esc(cliNome(p.cliente))}</option>`).join("")}</select>` : `Nenhum profissional ativo cadastrado nos clientes de <b>${esc((S.tenant&&S.tenant.nome)||"sua consultoria")}</b>.`}</span></div>` : "";
   const cab = head("Respondente","Minhas pesquisas", eu ? `Olá, ${esc(eu.nome.split(" ")[0])}! Aqui estão as pesquisas e avaliações abertas para você.` : "Pesquisas e avaliações abertas para você.", "");
-  if (!eu) return cab + sel + `<div class="empty">${preview ? "Selecione uma pessoa acima para visualizar." : "Seu e-mail ainda não está vinculado a um colaborador. Peça à consultoria para cadastrar o seu e-mail."}</div>`;
+  if (!eu) return cab + sel + `<div class="empty">${preview ? (ativos.length ? "Selecione uma pessoa acima para visualizar." : "Cadastre clientes e profissionais nesta consultoria para pré-visualizar a tela do respondente.") : "Seu e-mail ainda não está vinculado a um colaborador. Peça à consultoria para cadastrar o seu e-mail."}</div>`;
   const C = (S.campanhas||[]).filter(c => c.status==="Ativa" && (!c.cliente || c.cliente===eu.cliente));
   const itens = [];
   C.forEach(c => { const f = formById(c.form), d = (S.rascCamp||{})[c.id]; const url = f && f.link && f.link.slug ? "#pub-"+f.link.slug : "#r-"+c.id;
     itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${d&&d.done?"p-ok":d?"p-warn":"p-acc"}">${d&&d.done?"Respondida":d?"Em andamento":"Pesquisa"}</span><h3>${esc(c.nome)}</h3><p class="xs muted">${esc(f.tempo||"10 min")} · prazo ${fd(c.prazo)}</p><a class="btn primary" href="${url}" style="margin-top:auto;justify-content:center">${d&&!d.done?"Continuar":"Responder"} ${ico("arrow")}</a></div>`); });
-  S.ciclos.filter(cy => cy.status==="Em andamento" && cy.cliente===eu.cliente).forEach(cy => {
-    if (cy.participantes.includes(eu.id) && cy.pesos.auto > 0){ const feito = !!(cy.av[eu.id] && cy.av[eu.id].auto);
+  (S.ciclos||[]).filter(cy => cy.status==="Em andamento" && cy.cliente===eu.cliente).forEach(cy => {
+    const parts = Array.isArray(cy.participantes) ? cy.participantes : [];
+    const av = cy.av || {};
+    if (parts.includes(eu.id) && cy.pesos && cy.pesos.auto > 0){ const feito = !!(av[eu.id] && av[eu.id].auto);
       itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-acc"}">${feito?"Enviada":"Autoavaliação"}</span><h3>${esc(cy.nome)}</h3><p class="xs muted">Sua autoavaliação · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${eu.id}" data-m="auto" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Responder"} ${ico("arrow")}</button></div>`); }
-    cy.participantes.map(PES).filter(p => p && p.gestor === eu.id).forEach(p => { const feito = !!(cy.av[p.id] && cy.av[p.id].gestor);
+    parts.map(PES).filter(p => p && p.cliente===eu.cliente && p.gestor === eu.id).forEach(p => { const feito = !!(av[p.id] && av[p.id].gestor);
       itens.push(`<div class="card stack fade-up" style="gap:10px"><span class="pill ${feito?"p-ok":"p-warn"}">${feito?"Enviada":"Avaliar liderado"}</span><h3>${esc(p.nome)}</h3><p class="xs muted">${esc(cy.nome)} · prazo ${fd(cy.prazo)}</p><button class="btn ${feito?"":"primary"}" data-act="ux-aval" data-cy="${cy.id}" data-p="${p.id}" data-m="gestor" style="margin-top:auto;justify-content:center">${feito?"Revisar":"Avaliar"} ${ico("arrow")}</button></div>`); });
   });
   return cab + sel + (itens.length ? `<div class="grid g3">${itens.join("")}</div>` : `<div class="empty">Nenhuma pesquisa ou avaliação aberta para você no momento.</div>`);
@@ -12078,7 +12631,25 @@ Object.assign(HANDLERS, {
   "ux-aval": el => uxAvalForm(el.dataset.cy, el.dataset.p, el.dataset.m),
   "ux-aval-salvar": el => uxAvalSalvar(el),
   "ux-aval-escolher": el => uxAvalEscolher(el.dataset.cy),
-  "ux-go": el => { closeModal(); go(el.dataset.r); }
+  "ux-go": el => { closeModal(); go(el.dataset.r); },
+  "ct-kpi": el => { if (typeof abrirDrawerKpiContratos === "function") abrirDrawerKpiContratos(el.dataset.k); },
+  "ct-kpi-filter": el => { fCt = el.dataset.v || ""; closeModal(); render(true); },
+  "ct-kpi-assinar": async el => {
+    if (HANDLERS.assinar) await HANDLERS.assinar(el);
+    if (typeof abrirDrawerKpiContratos === "function") abrirDrawerKpiContratos("assinatura", true);
+  },
+  "fin-kpi": el => { if (typeof abrirDrawerKpiFinanceiro === "function") abrirDrawerKpiFinanceiro(el.dataset.k); },
+  "fin-parc-pagar": el => {
+    if (HANDLERS["parc-pagar"]) HANDLERS["parc-pagar"](el);
+    if (typeof abrirDrawerKpiFinanceiro === "function") abrirDrawerKpiFinanceiro(el.dataset.k || "receber", true);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const kpiEl = e.target && e.target.closest && e.target.closest(".kpi-click[data-act]");
+  if (!kpiEl) return;
+  e.preventDefault();
+  kpiEl.click();
 });
 /* ================= ORIENTAÇÃO DE CADA PÁGINA + "ME AJUDE" CONTEXTUAL =================
    Cada página mostra no topo um card (amarelo claro, borda tracejada) explicando o que é,
@@ -12272,7 +12843,8 @@ function vJornadas(){
     `<button class="btn primary" data-act="jn-nova">${ico("plus")} Nova jornada</button>`);
   if (!jnOk()) return h + `<div class="empty">As jornadas ficam na base de dados. Entre com a sua conta para criar e acompanhar jornadas.</div>`;
   if (JN.lista == null){ jnCarregarLista(); return h + `<div class="empty">Carregando jornadas…</div>`; }
-  const L0 = JN.lista.filter(j => !S.clienteSel || j.client_ref === S.clienteSel);
+  const cid = typeof fcAtivo === "function" ? fcAtivo() : "";
+  const L0 = JN.lista.filter(j => !cid || j.client_ref === cid);
   const q = JN.filtro.q.toLowerCase(), L = L0.filter(j => (!q || (j.nome+" "+(j.client_nome||"")).toLowerCase().includes(q)) && (!JN.filtro.st || j.status===JN.filtro.st));
   const soma = k => L0.reduce((a,j)=>a+(+j[k]||0),0);
   const kp = `<div class="grid g4" style="margin-bottom:16px">${kpi("Jornadas ativas", L0.filter(j=>j.status==="ativa").length, L0.length+" no total","route")}${kpi("Pessoas convidadas", soma("pessoas"), "em todas as jornadas","users")}${kpi("Taxa de resposta", soma("convites") ? Math.round(soma("respostas")/soma("convites")*100)+"%" : "—", soma("respostas")+" de "+soma("convites")+" convites","chart","g")}${kpi("PDIs publicados", soma("pdis"), "devolutivas enviadas","target")}</div>`;
@@ -12748,10 +13320,13 @@ async function apCarregarRemoto(){
   if (!SB || !SB.ok || !SB.client || AP_STATE.carregando) return;
   AP_STATE.carregando = true;
   try {
-    const { data, error } = await SB.client
+    const curTid = SB.ctx && SB.ctx.tenant_id;
+    let q = SB.client
       .from("acessos_resultado")
       .select("*, clients(nome_fantasia, email), cycles(nome, status, dias_acesso), prof:employees!acessos_resultado_profissional_id_fkey(id, nome, cargo, email), gestor:employees!acessos_resultado_gestor_id_fkey(id, nome, email)")
       .order("criado_em", { ascending: false });
+    if (curTid) q = q.eq("tenant_id", curTid);
+    const { data, error } = await q;
     if (!error && Array.isArray(data)) {
       AP_STATE.acessos = data;
     }
@@ -12766,6 +13341,27 @@ function apListaAtual(){
   apEnsureLocal();
   if (SB && SB.ok && Array.isArray(AP_STATE.acessos)) return AP_STATE.acessos;
   return S.acessosResultado;
+}
+
+function apPertenceCliente(a, cid){
+  if (!cid) return true;
+  const cli = typeof CLI === "function" ? CLI(cid) : null;
+  const ids = new Set([cid, cli && cli.dbId].filter(Boolean));
+  if (a.cliente_id && ids.has(a.cliente_id)) return true;
+  if (a.client_id && ids.has(a.client_id)) return true;
+  if (a.profissional_id && typeof PES === "function") {
+    const p = PES(a.profissional_id);
+    if (p && p.cliente && ids.has(p.cliente)) return true;
+  }
+  if (a.ciclo_id) {
+    const cy = (S.ciclos || []).find(c => c.id === a.ciclo_id || (c.dbId && c.dbId === a.ciclo_id));
+    if (cy && cy.cliente && ids.has(cy.cliente)) return true;
+  }
+  if (!a.cliente_id && !a.client_id && cli && cli.fantasia) {
+    const nm = String((a.clients && a.clients.nome_fantasia) || a.cliente_nome || "").trim().toLowerCase();
+    if (nm && nm === String(cli.fantasia).trim().toLowerCase()) return true;
+  }
+  return false;
 }
 
 function apLogLocal(acessoId, evento, stAnt, stNov, papel, motivo, just, detalhes){
@@ -12814,7 +13410,8 @@ function vAprovacoesGestor(){
   if (SB && SB.ok && AP_STATE.acessos === null && !AP_STATE.carregando) {
     apCarregarRemoto().then(() => render(true));
   }
-  const lista = apListaAtual();
+  const cid = S.clienteSel || "";
+  const lista = apListaAtual().filter(a => apPertenceCliente(a, cid));
   const pendentes = lista.filter(a => a.status === "aguardando_gestor");
   const decididos = lista.filter(a => a.status !== "aguardando_gestor");
   const selCount = pendentes.filter(a => AP_STATE.selLote.has(a.id)).length;
@@ -13080,7 +13677,13 @@ function vGestaoAcessos(){
   if (SB && SB.ok && AP_STATE.acessos === null && !AP_STATE.carregando) {
     apCarregarRemoto().then(() => render(true));
   }
+  const cid = S.clienteSel || "";
+  const ciclosDisp = cid ? fc(S.ciclos || []) : (S.ciclos || []);
+  if (AP_STATE.cicloSel && !ciclosDisp.some(cy => cy.id === AP_STATE.cicloSel)) {
+    AP_STATE.cicloSel = "";
+  }
   const lista = apListaAtual().filter(a => {
+    if (!apPertenceCliente(a, cid)) return false;
     if (AP_STATE.cicloSel && a.ciclo_id !== AP_STATE.cicloSel) return false;
     if (AP_STATE.stSel && a.status !== AP_STATE.stSel) return false;
     return true;
@@ -13095,7 +13698,7 @@ function vGestaoAcessos(){
   )
   + `<div class="card" style="margin-bottom:16px;padding:12px 16px"><div class="row between" style="gap:10px;flex-wrap:wrap">
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <select id="apFiltroCiclo" style="width:auto"><option value="">Todos os ciclos</option>${(S.ciclos || []).map(cy => `<option value="${cy.id}" ${AP_STATE.cicloSel === cy.id ? "selected" : ""}>${esc(cy.nome)}</option>`).join("")}</select>
+        <select id="apFiltroCiclo" style="width:auto"><option value="">Todos os ciclos</option>${ciclosDisp.map(cy => `<option value="${cy.id}" ${AP_STATE.cicloSel === cy.id ? "selected" : ""}>${esc(cy.nome)}</option>`).join("")}</select>
         <select id="apFiltroSt" style="width:auto"><option value="">Todos os status</option>${Object.entries(AP_STATUS).map(([k, [l]]) => `<option value="${k}" ${AP_STATE.stSel === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
       </div>
       <button class="btn sm" data-act="ap-recarregar">Atualizar</button>
@@ -13166,7 +13769,8 @@ function apAbrirModalReprovar(acessoId){
 }
 
 function apAbrirModalFecharCiclo(){
-  const ciclos = (S.ciclos || []);
+  const ciclosCli = S.clienteSel ? fc(S.ciclos || []) : (S.ciclos || []);
+  const ciclos = ciclosCli.length ? ciclosCli : (S.ciclos || []);
   modal(`<div class="row between"><h2>Enviar ciclo calibrado para aprovação</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
     <p class="small muted" style="margin:6px 0 14px">Esta ação cria os registros em <code>aguardando_gestor</code> (apenas para quem respondeu) e envia o e-mail <b>E1</b> aos gestores imediatos. Nenhum profissional recebe acesso antes da aprovação.</p>
     <form id="apFecharCicloForm" class="stack" style="gap:12px">

@@ -73,10 +73,13 @@ async function apCarregarRemoto(){
   if (!SB || !SB.ok || !SB.client || AP_STATE.carregando) return;
   AP_STATE.carregando = true;
   try {
-    const { data, error } = await SB.client
+    const curTid = SB.ctx && SB.ctx.tenant_id;
+    let q = SB.client
       .from("acessos_resultado")
       .select("*, clients(nome_fantasia, email), cycles(nome, status, dias_acesso), prof:employees!acessos_resultado_profissional_id_fkey(id, nome, cargo, email), gestor:employees!acessos_resultado_gestor_id_fkey(id, nome, email)")
       .order("criado_em", { ascending: false });
+    if (curTid) q = q.eq("tenant_id", curTid);
+    const { data, error } = await q;
     if (!error && Array.isArray(data)) {
       AP_STATE.acessos = data;
     }
@@ -91,6 +94,27 @@ function apListaAtual(){
   apEnsureLocal();
   if (SB && SB.ok && Array.isArray(AP_STATE.acessos)) return AP_STATE.acessos;
   return S.acessosResultado;
+}
+
+function apPertenceCliente(a, cid){
+  if (!cid) return true;
+  const cli = typeof CLI === "function" ? CLI(cid) : null;
+  const ids = new Set([cid, cli && cli.dbId].filter(Boolean));
+  if (a.cliente_id && ids.has(a.cliente_id)) return true;
+  if (a.client_id && ids.has(a.client_id)) return true;
+  if (a.profissional_id && typeof PES === "function") {
+    const p = PES(a.profissional_id);
+    if (p && p.cliente && ids.has(p.cliente)) return true;
+  }
+  if (a.ciclo_id) {
+    const cy = (S.ciclos || []).find(c => c.id === a.ciclo_id || (c.dbId && c.dbId === a.ciclo_id));
+    if (cy && cy.cliente && ids.has(cy.cliente)) return true;
+  }
+  if (!a.cliente_id && !a.client_id && cli && cli.fantasia) {
+    const nm = String((a.clients && a.clients.nome_fantasia) || a.cliente_nome || "").trim().toLowerCase();
+    if (nm && nm === String(cli.fantasia).trim().toLowerCase()) return true;
+  }
+  return false;
 }
 
 function apLogLocal(acessoId, evento, stAnt, stNov, papel, motivo, just, detalhes){
@@ -139,7 +163,8 @@ function vAprovacoesGestor(){
   if (SB && SB.ok && AP_STATE.acessos === null && !AP_STATE.carregando) {
     apCarregarRemoto().then(() => render(true));
   }
-  const lista = apListaAtual();
+  const cid = S.clienteSel || "";
+  const lista = apListaAtual().filter(a => apPertenceCliente(a, cid));
   const pendentes = lista.filter(a => a.status === "aguardando_gestor");
   const decididos = lista.filter(a => a.status !== "aguardando_gestor");
   const selCount = pendentes.filter(a => AP_STATE.selLote.has(a.id)).length;
@@ -405,7 +430,13 @@ function vGestaoAcessos(){
   if (SB && SB.ok && AP_STATE.acessos === null && !AP_STATE.carregando) {
     apCarregarRemoto().then(() => render(true));
   }
+  const cid = S.clienteSel || "";
+  const ciclosDisp = cid ? fc(S.ciclos || []) : (S.ciclos || []);
+  if (AP_STATE.cicloSel && !ciclosDisp.some(cy => cy.id === AP_STATE.cicloSel)) {
+    AP_STATE.cicloSel = "";
+  }
   const lista = apListaAtual().filter(a => {
+    if (!apPertenceCliente(a, cid)) return false;
     if (AP_STATE.cicloSel && a.ciclo_id !== AP_STATE.cicloSel) return false;
     if (AP_STATE.stSel && a.status !== AP_STATE.stSel) return false;
     return true;
@@ -420,7 +451,7 @@ function vGestaoAcessos(){
   )
   + `<div class="card" style="margin-bottom:16px;padding:12px 16px"><div class="row between" style="gap:10px;flex-wrap:wrap">
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <select id="apFiltroCiclo" style="width:auto"><option value="">Todos os ciclos</option>${(S.ciclos || []).map(cy => `<option value="${cy.id}" ${AP_STATE.cicloSel === cy.id ? "selected" : ""}>${esc(cy.nome)}</option>`).join("")}</select>
+        <select id="apFiltroCiclo" style="width:auto"><option value="">Todos os ciclos</option>${ciclosDisp.map(cy => `<option value="${cy.id}" ${AP_STATE.cicloSel === cy.id ? "selected" : ""}>${esc(cy.nome)}</option>`).join("")}</select>
         <select id="apFiltroSt" style="width:auto"><option value="">Todos os status</option>${Object.entries(AP_STATUS).map(([k, [l]]) => `<option value="${k}" ${AP_STATE.stSel === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
       </div>
       <button class="btn sm" data-act="ap-recarregar">Atualizar</button>
@@ -491,7 +522,8 @@ function apAbrirModalReprovar(acessoId){
 }
 
 function apAbrirModalFecharCiclo(){
-  const ciclos = (S.ciclos || []);
+  const ciclosCli = S.clienteSel ? fc(S.ciclos || []) : (S.ciclos || []);
+  const ciclos = ciclosCli.length ? ciclosCli : (S.ciclos || []);
   modal(`<div class="row between"><h2>Enviar ciclo calibrado para aprovação</h2><button class="btn icon ghost" data-act="close" aria-label="Fechar">✕</button></div>
     <p class="small muted" style="margin:6px 0 14px">Esta ação cria os registros em <code>aguardando_gestor</code> (apenas para quem respondeu) e envia o e-mail <b>E1</b> aos gestores imediatos. Nenhum profissional recebe acesso antes da aprovação.</p>
     <form id="apFecharCicloForm" class="stack" style="gap:12px">

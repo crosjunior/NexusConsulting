@@ -61,23 +61,54 @@
     return o && isUuid(o.dbId || o.id) ? (o.dbId || o.id) : null;
   };
   const DEMO_ID_RE = /^(cl[1-5]|ct[1-5]|op[1-8]|pr[1-5]|p[1-5]|c[1-5])$/;
-  function mergeById(existing, incoming){
-    const incomingIds = new Set((incoming || []).map(x => x && x.id).filter(Boolean));
+  function mergePreserve(prev, incoming, preserveIfEmpty){
+    if (!prev) return incoming;
+    const out = Object.assign({}, prev, incoming);
+    (preserveIfEmpty || []).forEach(k => {
+      const nv = incoming[k], pv = prev[k];
+      if (Array.isArray(nv)){
+        if (!nv.length && Array.isArray(pv) && pv.length) out[k] = pv;
+      } else if (nv && typeof nv === "object"){
+        if (!Object.keys(nv).length && pv && typeof pv === "object" && Object.keys(pv).length) out[k] = pv;
+      } else if ((nv === "" || nv == null || nv === 0) && (pv !== "" && pv != null && pv !== 0)){
+        out[k] = pv;
+      }
+    });
+    return out;
+  }
+  function mergeById(existing, incoming, opts){
+    opts = opts || {};
+    const curTid = tid();
+    const incomingList = Array.isArray(incoming) ? incoming : [];
+    const incomingIds = new Set(incomingList.map(x => x && x.id).filter(Boolean));
+    const strictTenant = typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready();
     const map = new Map();
+    const dropped = [];
     (existing || []).forEach(x => {
       if (!x || !x.id) return;
-      // Em modo conectado (multi-tenant), descarta dados de demonstração ou registros db de outro tenant
-      if (typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN && ready()){
+      if (strictTenant){
         if (DEMO_ID_RE.test(String(x.id))) return;
-        if (x.db && !incomingIds.has(x.id) && !(x.dbId && incomingIds.has(x.dbId))) return;
+        if (x.tenantId && curTid && x.tenantId !== curTid) return;
+        const isDbBound = !!(x.db || isUuid(x.id) || isUuid(x.dbId));
+        const inIncoming = incomingIds.has(x.id) || (x.dbId && incomingIds.has(x.dbId));
+        if (isDbBound && !inIncoming){ dropped.push(x); return; }
+        if (opts.authoritative && DB.hasV2 && !inIncoming){
+          if (!(x._pendingDb && x.tenantId === curTid)){ dropped.push(x); return; }
+        }
       }
       map.set(x.id, x);
     });
-    (incoming || []).forEach(x => {
+    incomingList.forEach(x => {
       if (!x || !x.id) return;
-      const prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
+      let prev = map.get(x.id) || [...map.values()].find(p => p.dbId && p.dbId === x.id);
+      if (!prev && opts.matchPrev){
+        prev = [...map.values(), ...dropped].find(p => opts.matchPrev(p, x));
+      }
       if (prev && prev.id !== x.id) map.delete(prev.id);
-      map.set(x.id, prev ? Object.assign({}, prev, x) : x);
+      const merged = mergePreserve(prev, x, opts.preserve);
+      if (curTid) merged.tenantId = curTid;
+      delete merged._pendingDb;
+      map.set(x.id, merged);
     });
     return [...map.values()];
   }
@@ -200,6 +231,7 @@
       try {
         const {data} = await SB.client.from("public_links")
           .select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at")
+          .eq("tenant_id", tid())
           .order("updated_at", {ascending:false});
         if (Array.isArray(data)){
           this.publicLinks = data;
@@ -212,121 +244,131 @@
     },
 
     _hydrateFromRelational(d){
+      const curTid = tid();
       if (Array.isArray(d.clients)){
         const rows = d.clients.map(c => ({
-          id: c.id, dbId: c.id, razao: c.razao_social || c.nome_fantasia,
+          id: c.id, dbId: c.id, tenantId: curTid, razao: c.razao_social || c.nome_fantasia,
           fantasia: c.nome_fantasia || c.razao_social, cnpj: c.cnpj || "",
           segmento: c.segmento || "", porte: c.porte || "", colab: c.colaboradores || 0,
           cor: (typeof safeHex === "function" ? safeHex(c.cor) : c.cor) || "#465fff",
           status: CLI_ST_R[c.status] || "Ativo", responsavel: c.responsavel_nome || S.tenant.consultor,
           origem: c.origem || "", dores: c.dores || "", db: true
         }));
-        S.clientes = mergeById(S.clientes, rows);
+        S.clientes = mergeById(S.clientes, rows, {
+          authoritative: true,
+          preserve: ["logoUrl","endereco","bairro","cidade","uf","cep","whats","email","site","redes","regime","sindicato","descricao","obs","contatosEmpresa","respLegal","contato","tempoMercado","consultor","nps","tags"],
+          matchPrev: (p, x) => p && !p.db && ((p.cnpj && x.cnpj && p.cnpj === x.cnpj) || (p.fantasia && x.fantasia && p.fantasia.trim().toLowerCase() === x.fantasia.trim().toLowerCase()))
+        });
         if (S.clienteSel && !S.clientes.some(c => c.id === S.clienteSel)) S.clienteSel = "";
       }
-      if (Array.isArray(d.contacts) && d.contacts.length){
+      if (Array.isArray(d.contacts)){
         S.contatos = mergeById(S.contatos, d.contacts.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, cargo: x.cargo || "",
-          papel: x.papel || "RH", email: x.email || "", tel: x.telefone || "", decisor: !!x.decisor, db: true
-        })));
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, cargo: x.cargo || "",
+          papel: x.papel || "RH", email: x.email || "", tel: x.telefone || "", whats: x.telefone || "", decisor: !!x.decisor, db: true
+        })), {authoritative: true, preserve: ["foto","obs","whats"]});
       }
-      if (Array.isArray(d.units) && d.units.length){
+      if (Array.isArray(d.units)){
         S.setores = mergeById(S.setores, d.units.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, tipo: x.tipo || "Setor", pai: x.parent_id || "", db: true
-        })));
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, tipo: x.tipo || "Setor", pai: x.parent_id || "", db: true
+        })), {authoritative: true, preserve: ["cc","headPrev","headReal","gestor","logoUrl","objetivo","descricao","atividades"]});
       }
-      if (Array.isArray(d.employees) && d.employees.length){
+      if (Array.isArray(d.employees)){
         S.colaboradores = mergeById(S.colaboradores, d.employees.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, email: x.email || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, email: x.email || "",
           cargo: x.cargo || "", setor: x.unit_id || "", gestor: x.gestor_id || "",
-          admissao: dateOrNull(x.admissao) || "", contrato: x.tipo_contrato || "CLT", ativo: x.ativo !== false, db: true
-        })));
+          admissao: dateOrNull(x.admissao) || "", contrato: x.tipo_contrato || "CLT", vinculo: x.tipo_contrato || "CLT",
+          ativo: x.ativo !== false, status: x.ativo === false ? "Inativo" : "Ativo", db: true
+        })), {authoritative: true, preserve: ["foto","whats","temAcesso","convidadoEm","nivel","obs","lider"]});
       }
-      if (Array.isArray(d.services) && d.services.length){
+      if (Array.isArray(d.services)){
         S.servicos = mergeById(S.servicos, d.services.map(x => ({
-          id: x.id, dbId: x.id, codigo: x.codigo || "", nome: x.nome, categoria: x.categoria || "Diagnósticos",
-          resumo: x.resumo || "", escopo: x.escopo || "", preco: Number(x.preco || 0),
+          id: x.id, dbId: x.id, tenantId: curTid, codigo: x.codigo || "", nome: x.nome, categoria: x.categoria || "Diagnósticos",
+          resumo: x.resumo || "", descricao: x.resumo || "", escopo: x.escopo || "", preco: Number(x.preco || 0),
           precoModo: x.preco_modo || "Projeto", prazo: x.prazo || "", entrega: x.entregavel || "", db: true
-        })));
+        })), {preserve: ["etapas","entregaveis","horas","custoHora","formato","duracao","publico","objetivo","resultado","premissas","riscos","status"]});
       }
-      if (Array.isArray(d.opportunities) && d.opportunities.length){
+      if (Array.isArray(d.opportunities)){
         S.oportunidades = mergeById(S.oportunidades, d.opportunities.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, titulo: x.titulo,
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, titulo: x.titulo,
           servicos: Array.isArray(x.servicos) ? x.servicos : [],
           valor: Number(x.valor || 0), prob: Number(x.probabilidade || 50),
           etapa: ETAPA_R[x.etapa] || "Lead", previsao: dateOrNull(x.previsao) || "",
           resp: x.responsavel_nome || S.tenant.consultor, motivoPerda: x.motivo_perda || "",
           interacoes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["empresa","contato","cargo","dor","concorrente","origem","dataPrev","interacoes"]});
       }
-      if (Array.isArray(d.proposals) && d.proposals.length){
+      if (Array.isArray(d.proposals)){
         S.propostas = mergeById(S.propostas, d.proposals.map(x => ({
-          id: x.id, dbId: x.id, numero: x.numero || "", cliente: x.client_id, op: x.opportunity_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, numero: x.numero || "", cliente: x.client_id, op: x.opportunity_id || "",
           versao: x.versao || 1, validade: dateOrNull(x.validade) || "",
           status: x.status === "aprovada" ? "Aprovada" : x.status === "recusada" ? "Recusada" : x.status === "enviada" ? "Enviada" : "Rascunho",
           condicoes: x.condicoes || "", itens: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["empresa","escopo","prazo","premissas","itens","data","oport"]});
       }
-      if (Array.isArray(d.contracts) && d.contracts.length){
+      if (Array.isArray(d.contracts)){
         const instByContract = {};
         (d.installments || []).forEach(p => {
+          const dtVenc = dateOrNull(p.vencimento) || "";
+          const stParc = p.pago ? "Pago" : (dtVenc && typeof dias === "function" && dias(dtVenc) < 0 ? "Atrasado" : "A vencer");
           (instByContract[p.contract_id] = instByContract[p.contract_id] || []).push({
-            id: p.id, dbId: p.id, n: p.numero, venc: dateOrNull(p.vencimento) || "",
-            valor: Number(p.valor || 0), pago: !!p.pago, pagoEm: dateOrNull(p.pago_em) || ""
+            id: p.id, dbId: p.id, n: p.numero, data: dtVenc, venc: dtVenc,
+            marco: p.marco || (p.numero ? "Parcela " + p.numero : "Parcela"), nf: p.nf || "",
+            valor: Number(p.valor || 0), pago: !!p.pago, status: stParc, pagoEm: dateOrNull(p.pago_em) || ""
           });
         });
         S.contratos = mergeById(S.contratos, d.contracts.map(x => ({
-          id: x.id, dbId: x.id, numero: x.numero || "", cliente: x.client_id,
+          id: x.id, dbId: x.id, tenantId: curTid, numero: x.numero || "", cliente: x.client_id,
           servicos: Array.isArray(x.servicos) ? x.servicos : [],
           tipo: CONTR_TIPO_R[x.tipo] || "Projeto", status: CONTR_ST_R[x.status] || "Rascunho",
           inicio: dateOrNull(x.inicio) || "", fim: dateOrNull(x.fim) || "",
-          valor: Number(x.valor || 0), horasBanco: Number(x.horas_banco || 0), horasUsadas: Number(x.horas_usadas || 0),
-          parcelas: instByContract[x.id] || [], assinantes: [], aditivos: [], db: true
-        })));
+          valor: Number(x.valor || 0), mensal: Number(x.mensal || 0),
+          horasPrev: Number(x.horas_banco || 0), horasBanco: Number(x.horas_banco || 0), horasUsadas: Number(x.horas_usadas || 0),
+          parcelas: instByContract[x.id] || [], signatarios: [], assinantes: [], aditivos: [], db: true
+        })), {authoritative: true, preserve: ["mensal","horasPrev","parcelas","signatarios","aditivos","sla","multa","foro","lgpd","reajuste","renovAuto","hash"]});
       }
-      if (Array.isArray(d.projects) && d.projects.length){
+      if (Array.isArray(d.projects)){
         const taskByProj = {};
         (d.project_tasks || []).forEach(t => {
           (taskByProj[t.project_id] = taskByProj[t.project_id] || []).push({
-            id: t.id, dbId: t.id, t: t.titulo, resp: t.responsavel_nome || "",
-            prazo: dateOrNull(t.prazo) || "",
+            id: t.id, dbId: t.id, t: t.titulo, titulo: t.titulo, resp: t.responsavel_nome || "",
+            prazo: dateOrNull(t.prazo) || "", venc: dateOrNull(t.prazo) || "",
             status: t.status === "concluida" ? "Concluída" : t.status === "em_andamento" ? "Em andamento" : t.status === "bloqueada" ? "Bloqueada" : "A fazer"
           });
         });
         S.projetos = mergeById(S.projetos, d.projects.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, contrato: x.contract_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, contrato: x.contract_id || "",
           resp: x.responsavel_nome || S.tenant.consultor, inicio: dateOrNull(x.inicio) || "",
           prazo: dateOrNull(x.prazo) || "", fase: PROJ_FASE_R[x.fase] || "Planejamento",
           avanco: Number(x.avanco || 0), risco: RISCO_R[x.risco] || "Baixo",
           tarefas: taskByProj[x.id] || [], atas: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["servico","tarefas","atas"]});
       }
-      if (Array.isArray(d.time_entries) && d.time_entries.length){
+      if (Array.isArray(d.time_entries)){
         S.horas = mergeById(S.horas, d.time_entries.map(x => ({
-          id: x.id, dbId: x.id, data: dateOrNull(x.data) || "", proj: x.project_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, data: dateOrNull(x.data) || "", proj: x.project_id || "", projeto: x.project_id || "",
           contrato: x.contract_id || "", resp: x.responsavel_nome || S.tenant.consultor,
           horas: Number(x.horas || 0), desc: x.descricao || "", faturavel: x.faturavel !== false, db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.deliverables) && d.deliverables.length){
+      if (Array.isArray(d.deliverables)){
         S.entregaveis = mergeById(S.entregaveis, d.deliverables.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, proj: x.project_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, proj: x.project_id || "", projeto: x.project_id || "",
           nome: x.nome, versao: x.versao || 1,
           status: x.status === "aprovado" ? "Aprovado" : x.status === "ajuste_solicitado" ? "Ajuste solicitado" : "Aguardando aprovação",
           data: dateOrNull(x.created_at) || "", db: true
-        })));
+        })), {authoritative: true, preserve: ["aprovador"]});
       }
-      if (Array.isArray(d.events) && d.events.length){
+      if (Array.isArray(d.events)){
         S.agenda = mergeById(S.agenda, d.events.map(x => ({
-          id: x.id, dbId: x.id, titulo: x.titulo, cliente: x.client_id || "",
+          id: x.id, dbId: x.id, tenantId: curTid, titulo: x.titulo, cliente: x.client_id || "",
           tipo: x.tipo || "Reunião", data: dateOrNull(x.inicio) || "",
           hora: x.inicio ? String(x.inicio).slice(11, 16) : "09:00",
           local: x.local || "", notas: x.notas || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.instruments) && d.instruments.length){
+      if (Array.isArray(d.instruments)){
         const insts = d.instruments.map(i => prepInst({
-          id: i.id, dbId: i.id, nome: i.nome, metodologia: i.metodologia || "custom",
+          id: i.id, dbId: i.id, tenantId: curTid, nome: i.nome, metodologia: i.metodologia || "custom",
           tipo: i.tipo || "Diagnóstico", desc: i.descricao || "", descricao: i.descricao || "", objetivo: i.objetivo || "",
           versao: i.versao || 1, status: INST_ST_R[i.status] || "Rascunho",
           tempoMin: i.tempo_minutos || 0, tempo: i.tempo_estimado || (i.tempo_minutos ? i.tempo_minutos + " min" : "sem tempo definido"),
@@ -347,7 +389,7 @@
           link: i.link || null,
           db: true
         }));
-        S.formularios = mergeById(S.formularios, insts);
+        S.formularios = mergeById(S.formularios, insts, {preserve: ["cliente","link"]});
         if (!S.stuSel && S.formularios.length) S.stuSel = S.formularios[0].id;
       }
       if (Array.isArray(d.public_links)){
@@ -357,44 +399,44 @@
           if (f) f.link = {id:pl.id, slug:pl.slug, ativo:pl.ativo, n:pl.n || 0, db:true};
         });
       }
-      if (Array.isArray(d.campaigns) && d.campaigns.length){
+      if (Array.isArray(d.campaigns)){
         S.campanhas = mergeById(S.campanhas, d.campaigns.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, form: x.instrument_id,
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, form: x.instrument_id,
           versao: x.versao || 1, status: CAMP_ST_R[x.status] || "Rascunho",
           acesso: CAMP_AC_R[x.acesso] || "Lista específica", publico: x.publico || "",
           setores: Array.isArray(x.setores) ? x.setores : [], volume: Number(x.volume || 0),
           prazo: dateOrNull(x.prazo) || "", k: Number(x.k_anonimato || S.politicas.k || 5),
           lembretes: x.lembretes !== false, criada: dateOrNull(x.created_at) || iso(HOJE),
           respostas: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["respostas"]});
       }
-      if (Array.isArray(d.controls) && d.controls.length){
+      if (Array.isArray(d.controls)){
         S.controles = mergeById(S.controles, d.controls.map(x => ({
-          id: x.codigo || x.id, dbId: x.id, nome: x.nome, dominio: x.dominio || "Geral",
+          id: x.codigo || x.id, dbId: x.id, tenantId: curTid, nome: x.nome, dominio: x.dominio || "Geral",
           norma: x.norma || "", resp: x.responsavel_nome || S.tenant.consultor,
           per: x.periodicidade || "Anual", validade: dateOrNull(x.validade) || "",
           crit: x.criticidade || "Alta", critOk: x.criterio || "", evid: [], db: true
-        })));
+        })), {preserve: ["evid"]});
       }
-      if (Array.isArray(d.action_plans) && d.action_plans.length){
+      if (Array.isArray(d.action_plans)){
         S.planos = mergeById(S.planos, d.action_plans.map(x => ({
-          id: x.codigo || x.id, dbId: x.id, titulo: x.titulo, desc: x.descricao || "",
+          id: x.codigo || x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", titulo: x.titulo, desc: x.descricao || "",
           controle: x.control_id || "", origem: x.origem || "",
           prior: PRIOR_R[x.prioridade] || "Média", resp: x.responsavel_nome || S.tenant.consultor,
           esc: x.escalonamento_nome || "", limite: Number(x.limite_atraso_dias || 3),
           prazo: dateOrNull(x.prazo) || "", status: PLANO_ST_R[x.status] || "Planejado",
           prog: Number(x.progresso || 0), evid: x.evidencia || "", criterio: x.criterio || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.notification_rules) && d.notification_rules.length){
+      if (Array.isArray(d.notification_rules)){
         S.regrasNotif = mergeById(S.regrasNotif, d.notification_rules.map(x => ({
-          id: x.id, dbId: x.id, ev: x.evento || "Validade de controle", prazo: Number(x.prazo_relativo || 0),
+          id: x.id, dbId: x.id, tenantId: curTid, ev: x.evento || "Validade de controle", prazo: Number(x.prazo_relativo || 0),
           dest: x.destinatario || "Responsável", canal: x.canal || "In-app", ativo: x.ativo !== false, db: true
         })));
       }
-      if (Array.isArray(d.nr01_inventories) && d.nr01_inventories.length){
+      if (Array.isArray(d.nr01_inventories)){
         S.nr01 = mergeById(S.nr01, d.nr01_inventories.map(inv => ({
-          id: inv.id, dbId: inv.id, cliente: inv.client_id, instrumento: inv.instrumento || "NR-01",
+          id: inv.id, dbId: inv.id, tenantId: curTid, cliente: inv.client_id, instrumento: inv.instrumento || "NR-01",
           versao: inv.versao || 1, data: dateOrNull(inv.data_referencia) || iso(HOJE),
           setores: Array.isArray(inv.setores_matriz) ? inv.setores_matriz : [],
           acoes: Array.isArray(inv.riscos) ? inv.riscos.map(rk => ({
@@ -404,73 +446,73 @@
             nivel: rk.nivel || "Moderado", setor: rk.setor_nome || "", dimensao: rk.dimensao || ""
           })) : [],
           hashes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["hashes"]});
       }
-      if (Array.isArray(d.cycles) && d.cycles.length){
+      if (Array.isArray(d.cycles)){
         S.ciclos = mergeById(S.ciclos, d.cycles.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, cliente: x.client_id, modelo: x.modelo || "180°",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, cliente: x.client_id, modelo: x.modelo || "180°",
           periodo: x.periodo || "", prazo: dateOrNull(x.prazo) || "",
           status: x.status === "em_andamento" ? "Em andamento" : x.status === "calibragem" ? "Calibragem" : x.status === "encerrado" ? "Encerrado" : "Planejamento",
           pesos: x.pesos || {gestor:70, auto:30, pares:0, sub:0}, minRespondentes: x.min_respondentes || 3,
           participantes: [], av: {}, db: true
-        })));
+        })), {authoritative: true, preserve: ["participantes","av","desc","dataIni"]});
       }
-      if (Array.isArray(d.disc_results) && d.disc_results.length){
+      if (Array.isArray(d.disc_results)){
         S.disc = mergeById(S.disc, d.disc_results.map(x => ({
-          id: x.id, dbId: x.id, colab: x.employee_id, cliente: x.client_id,
+          id: x.id, dbId: x.id, tenantId: curTid, colab: x.employee_id, cliente: x.client_id,
           data: dateOrNull(x.aplicado_em) || iso(HOJE), D: x.d, I: x.i, S: x.s, C: x.c, db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.competencies) && d.competencies.length){
+      if (Array.isArray(d.competencies)){
         S.competenciasCustom = d.competencies.map(x => ({
-          id: x.id, dbId: x.id, nome: x.nome, tipo: x.tipo || "Comportamental",
+          id: x.id, dbId: x.id, tenantId: curTid, nome: x.nome, tipo: x.tipo || "Comportamental",
           def: x.definicao || "", ind: Array.isArray(x.indicadores) ? x.indicadores : [], db: true
         }));
       }
-      if (Array.isArray(d.job_roles) && d.job_roles.length){
+      if (Array.isArray(d.job_roles)){
         S.cargos = mergeById(S.cargos, d.job_roles.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, nome: x.nome, nivel: x.nivel || "Pleno",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, nome: x.nome, nivel: x.nivel || "Pleno",
           cbo: x.cbo || "", faixaMin: Number(x.faixa_min || 0), faixaMid: Number(x.faixa_mid || 0),
           faixaMax: Number(x.faixa_max || 0), comps: {}, db: true
-        })));
+        })), {preserve: ["comps","desc","global"]});
       }
-      if (Array.isArray(d.salaries) && d.salaries.length){
+      if (Array.isArray(d.salaries)){
         S.salarios = mergeById(S.salarios, d.salaries.map(x => ({
-          id: x.id, dbId: x.id, colab: x.employee_id, cargo: x.job_role_id,
+          id: x.id, dbId: x.id, tenantId: curTid, colab: x.employee_id, cargo: x.job_role_id,
           salario: Number(x.salario || 0), vigencia: dateOrNull(x.vigencia) || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.trainings) && d.trainings.length){
+      if (Array.isArray(d.trainings)){
         S.treinamentos = mergeById(S.treinamentos, d.trainings.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, tema: x.tema, data: dateOrNull(x.data) || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, tema: x.tema, data: dateOrNull(x.data) || "",
           carga: Number(x.carga_horaria || 0), modalidade: x.modalidade || "Online",
           custo: Number(x.custo || 0), inscritos: Number(x.inscritos || 0), presentes: Number(x.presentes || 0),
           reacao: numOrNull(x.reacao), aprendizagem: numOrNull(x.aprendizagem),
           comportamento: numOrNull(x.comportamento), resultado: x.resultado || "",
           obrig: !!x.obrigatorio, validade: dateOrNull(x.validade) || "", db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.pdis) && d.pdis.length){
+      if (Array.isArray(d.pdis)){
         S.pdis = mergeById(S.pdis, d.pdis.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id, colab: x.employee_id,
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id, colab: x.employee_id,
           competencia: x.competency_id || "", objetivo: x.objetivo || "",
           revisao: dateOrNull(x.revisao) || "", acoes: [], db: true
-        })));
+        })), {authoritative: true, preserve: ["acoes"]});
       }
-      if (Array.isArray(d.mentorships) && d.mentorships.length){
+      if (Array.isArray(d.mentorships)){
         S.mentorias = mergeById(S.mentorias, d.mentorships.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id || "", mentor: x.mentor || "",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", mentor: x.mentor || "",
           mentorado: x.mentorado || "", objetivo: x.objetivo || "",
           sessoes: Number(x.sessoes || 6), realizadas: Number(x.realizadas || 0),
           horas: Number(x.horas || 0), db: true
-        })));
+        })), {authoritative: true});
       }
-      if (Array.isArray(d.documents) && d.documents.length){
+      if (Array.isArray(d.documents)){
         S.documentos = mergeById(S.documentos, d.documents.map(x => ({
-          id: x.id, dbId: x.id, cliente: x.client_id || "", nome: x.nome, tipo: x.tipo || "Documento",
+          id: x.id, dbId: x.id, tenantId: curTid, cliente: x.client_id || "", nome: x.nome, tipo: x.tipo || "Documento",
           versao: x.versao || 1, permissao: DOC_PERM_R[x.permissao] || "Interno",
           data: dateOrNull(x.created_at) || iso(HOJE), hash: x.hash_sha256 || "", db: true
-        })));
+        })), {authoritative: true});
       }
       if (Array.isArray(d.reports)){
         this.reports = d.reports;
@@ -487,13 +529,74 @@
           };
         });
       }
-      if (Array.isArray(d.audit_events) && d.audit_events.length){
+      if (Array.isArray(d.audit_events)){
         S.auditoria = d.audit_events.map(a => ({
           id: a.id, data: a.ocorrido_em, user: a.usuario_nome || "Sistema",
           perfil: PERFIL_UI[a.perfil] || a.perfil || "", acao: a.acao,
           ent: a.entidade || "", obj: a.objeto || "", antes: a.antes || "", depois: a.depois || "", db: true
         }));
       }
+      const purged = this.sanitizeTenantState();
+      if (purged && typeof sbPush === "function" && ready() && !SB.switching){
+        setTimeout(() => { if (!SB.switching && typeof sbPush === "function") sbPush(); }, 400);
+      }
+    },
+
+    sanitizeTenantState(){
+      if (!S || typeof EXIGE_LOGIN === "undefined" || !EXIGE_LOGIN || !ready()) return false;
+      const curTid = tid();
+      if (!curTid) return false;
+      let changed = false;
+      S.tenantId = curTid;
+      const filterArr = (k, fn) => {
+        if (!Array.isArray(S[k])) return;
+        const n = S[k].length;
+        S[k] = S[k].filter(fn);
+        if (S[k].length !== n) changed = true;
+      };
+      // 1. Clientes: somente da consultoria ativa
+      filterArr("clientes", c => c && (!c.tenantId || c.tenantId === curTid) && !DEMO_ID_RE.test(String(c.id || "")));
+      (S.clientes || []).forEach(c => { if (!c.tenantId) c.tenantId = curTid; });
+      const validClients = new Set();
+      (S.clientes || []).forEach(c => { if (c.id) validClients.add(c.id); if (c.dbId) validClients.add(c.dbId); });
+      const hasClient = cid => !!(cid && validClients.has(cid));
+      const sameTenant = x => !!(x && (!x.tenantId || x.tenantId === curTid));
+
+      // 2. Coleções que exigem cliente válido da consultoria ativa
+      ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","entregaveis","ciclos","disc","treinamentos","pdis","clima","nr01","consentimentos","aplicacoes","ninebox"].forEach(k => {
+        filterArr(k, x => sameTenant(x) && hasClient(x.cliente));
+      });
+      // 3. Coleções com cliente opcional (se preenchido, deve pertencer à consultoria ativa)
+      ["campanhas","agenda","documentos","cargos","planos","mentorias","trilhas"].forEach(k => {
+        filterArr(k, x => {
+          if (!sameTenant(x)) return false;
+          const refCli = x.cliente || x.client_id || "";
+          return !refCli || hasClient(refCli);
+        });
+      });
+      // 4. Coleções vinculadas a colaboradores da consultoria ativa
+      const validEmps = new Set();
+      (S.colaboradores || []).forEach(p => { if (p.id) validEmps.add(p.id); if (p.dbId) validEmps.add(p.dbId); });
+      ["salarios","feedbacks","ninebox","disc","pdis"].forEach(k => {
+        filterArr(k, x => sameTenant(x) && (!x.colab || validEmps.has(x.colab)));
+      });
+      // 5. Participantes em ciclos de avaliação devem pertencer aos colaboradores da consultoria ativa
+      if (Array.isArray(S.ciclos)){
+        S.ciclos.forEach(cy => {
+          if (Array.isArray(cy.participantes) && cy.participantes.length){
+            const prevN = cy.participantes.length;
+            cy.participantes = cy.participantes.filter(pid => validEmps.has(pid));
+            if (cy.participantes.length !== prevN) changed = true;
+          }
+        });
+      }
+      // 6. Limpar seleções órfãs de cliente / respondente
+      if (S.clienteSel && !validClients.has(S.clienteSel)){ S.clienteSel = ""; changed = true; }
+      if (typeof AND_CLI !== "undefined" && AND_CLI.cid && !validClients.has(AND_CLI.cid)){ AND_CLI.cid = ""; }
+      if (typeof UX !== "undefined" && UX.prevPes && !validEmps.has(UX.prevPes)){ UX.prevPes = ""; }
+      if (typeof minhasPesId !== "undefined" && minhasPesId && !validEmps.has(minhasPesId)){ minhasPesId = ""; }
+      if (typeof window.nxSyncRelatorioCliente === "function" && S.clienteSel === ""){ window.nxSyncRelatorioCliente(""); }
+      return changed;
     },
 
     async loadCounts(){
@@ -506,7 +609,11 @@
       const T = ["clients","employees","contracts","projects","services","instruments","questions","campaigns","responses","public_links","public_responses","controls","action_plans","diagnostic_types","instrument_imports","audit_events"];
       const out = {};
       await Promise.all(T.map(async t => {
-        try { const {count} = await SB.client.from(t).select("*", {count:"exact", head:true}); out[t] = count; }
+        try {
+          let q = SB.client.from(t).select("*", {count:"exact", head:true});
+          if (t !== "diagnostic_types" && t !== "public_responses") q = q.eq("tenant_id", tid());
+          const {count} = await q; out[t] = count;
+        }
         catch(e){ out[t] = null; }
       }));
       SB.counts = out;
@@ -537,7 +644,7 @@
       /* Fallback pré-009: consulta direta em public_links + public_responses */
       if (opts.linkId){
         const [{data:lk}, {data:rs}] = await Promise.all([
-          SB.client.from("public_links").select("*").eq("id", opts.linkId).single(),
+          SB.client.from("public_links").select("*").eq("id", opts.linkId).eq("tenant_id", tid()).single(),
           SB.client.from("public_responses").select("id,anonimo,identificacao,respostas,resultado,created_at").eq("link_id", opts.linkId).order("created_at", {ascending:false}).limit(200)
         ]);
         if (!lk) throw new Error("Link não encontrado.");
@@ -566,7 +673,7 @@
         });
       }
 
-      const {data:links} = await SB.client.from("public_links").select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at").order("updated_at", {ascending:false});
+      const {data:links} = await SB.client.from("public_links").select("id,instrument_id,instrument_ref,slug,nome,ativo,config,updated_at").eq("tenant_id", tid()).order("updated_at", {ascending:false});
       const outLinks = [];
       for (const pl of (links || [])){
         const {count} = await SB.client.from("public_responses").select("*", {count:"exact", head:true}).eq("link_id", pl.id);
@@ -639,7 +746,7 @@
       const loc = (S.relatoriosSalvos || []).find(r => r.id === id);
       if (loc && loc.html) return loc;
       if (!ready() || !isUuid(id)) return null;
-      const {data, error} = await SB.client.from("reports").select("id,titulo,modelo,recorte,html,sha256,created_at").eq("id", id).single();
+      const {data, error} = await SB.client.from("reports").select("id,titulo,modelo,recorte,html,sha256,created_at").eq("id", id).eq("tenant_id", tid()).single();
       if (error) throw error;
       return data;
     },
@@ -648,7 +755,7 @@
       if (Array.isArray(S.relatoriosSalvos)) S.relatoriosSalvos = S.relatoriosSalvos.filter(r => r.id !== id);
       this.reports = (this.reports || []).filter(r => r.id !== id);
       if (ready() && this.hasV2 && isUuid(id)){
-        await SB.client.from("reports").delete().eq("id", id);
+        await SB.client.from("reports").delete().eq("id", id).eq("tenant_id", tid());
         this.clearCache("reports:");
       }
       save();
@@ -679,20 +786,32 @@
        4) ESCRITAS RELACIONAIS DIRETAS (todos os módulos do app)
        ================================================================ */
     async _upsert(table, obj, row, opts){
-      if (!ready() || (typeof can === "function" && !can("editar") && !(opts && opts.skipEditCap))) return null;
+      if (!ready() || SB.switching || (typeof can === "function" && !can("editar") && !(opts && opts.skipEditCap))) return null;
+      const curTid = tid();
+      if (obj && curTid){ obj.tenantId = curTid; if (!obj.db && !isUuid(obj.id)) obj._pendingDb = true; }
       const id = obj && isUuid(obj.dbId || obj.id) ? (obj.dbId || obj.id) : null;
       try {
         let res;
         if (id){
-          res = await SB.client.from(table).update(row).eq("id", id).select("id").single();
+          res = await SB.client.from(table).update(row).eq("id", id).eq("tenant_id", curTid).select("id").single();
         } else {
-          res = await SB.client.from(table).insert(Object.assign({tenant_id: tid()}, row)).select("id").single();
+          res = await SB.client.from(table).insert(Object.assign({tenant_id: curTid}, row)).select("id").single();
         }
         if (res.error) throw res.error;
         if (res.data && res.data.id && obj){
+          const oldId = obj.id;
           obj.dbId = res.data.id;
           obj.db = true;
+          obj.tenantId = curTid;
+          delete obj._pendingDb;
           if (!opts || !opts.keepLocalId) obj.id = res.data.id;
+          if (table === "clients" && oldId && oldId !== res.data.id){
+            ["contatos","setores","colaboradores","oportunidades","propostas","contratos","projetos","entregaveis","agenda","ciclos","disc","treinamentos","pdis","clima","nr01","campanhas","documentos","planos","mentorias"].forEach(k => {
+              (S[k] || []).forEach(it => { if (it && it.cliente === oldId) it.cliente = res.data.id; });
+            });
+            if (S.clienteSel === oldId) S.clienteSel = res.data.id;
+            if (typeof AND_CLI !== "undefined" && AND_CLI.cid === oldId) AND_CLI.cid = res.data.id;
+          }
         }
         SB.last = new Date(); SB.erro = "";
         if (typeof sbRefreshBadge === "function") sbRefreshBadge();
@@ -1190,14 +1309,16 @@
 
     async deleteTrack(trackId){
       if (!ready() || !isUuid(trackId)) return;
-      try { await SB.client.from("development_tracks").delete().eq("id", trackId); this.clearCache("tracks:"); } catch(e){}
+      try { await SB.client.from("development_tracks").delete().eq("id", trackId).eq("tenant_id", tid()); this.clearCache("tracks:"); } catch(e){}
     },
 
     async delRow(table, id){
       if (!ready() || !isUuid(id)) return;
-      try { await SB.client.from(table).delete().eq("id", id); } catch(e){}
+      try { await SB.client.from(table).delete().eq("id", id).eq("tenant_id", tid()); } catch(e){}
     }
   };
+
+  window.nxSanitizeTenantState = () => DB.sanitizeTenantState();
 
   /* Recarregar relacional ao clicar em "Recarregar do banco" na tela #banco */
   const _origPullBtn = HANDLERS["sb-pull"];

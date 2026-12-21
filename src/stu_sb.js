@@ -107,13 +107,18 @@ async function sbPull(){
   }
   sbLimparLegado();
   const curTid = SB.ctx && SB.ctx.tenant_id;
+  const curNome = SB.ctx && SB.ctx.consultoria;
   if (remoto){
-    if (curTid && remoto.state.tenantId && remoto.state.tenantId !== curTid){
+    const stTid = remoto.state.tenantId;
+    const stNome = remoto.state.tenant && remoto.state.tenant.nome;
+    const mismatchTid = !!(curTid && stTid && stTid !== curTid);
+    const mismatchNome = !!(curTid && !stTid && curNome && stNome && stNome.trim().toLowerCase() !== curNome.trim().toLowerCase());
+    if (mismatchTid || mismatchNome){
       S = typeof workspaceVazio==="function" ? workspaceVazio() : S;
     } else {
       S = remoto.state;
     }
-    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: (SB.ctx && SB.ctx.consultoria) || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
+    S.perfil = perfil; S.tenant = Object.assign({}, tenant, S.tenant || {}, {nome: curNome || tenant.nome}); S.tenantId = curTid || S.tenantId; ensureStudio();
     SB.last = new Date(remoto.updated_at); SB.versaoRemota = tRem;
     return;
   }
@@ -124,8 +129,11 @@ async function sbPull(){
   if (!EXIGE_LOGIN && can("editar")) await sbPush(true);
 }
 async function sbPush(imediato){
-  if (!SB.ok || !SB.client) return false;
+  if (!SB.ok || !SB.client || SB.switching) return false;
   if (typeof can==="function" && !can("editar")) return false;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  if (curTid && S.tenantId && S.tenantId !== curTid) return false;
+  if (curTid && !S.tenantId) S.tenantId = curTid;
   if (SB.pushing){ SB.pend = true; return false; }
   SB.pushing = true; SB.pend = false; sbRefreshBadge();
   let ok = false;
@@ -144,21 +152,26 @@ async function sbPush(imediato){
   return ok;
 }
 function save(){
+  if (SB.switching) return;
   S.updatedAt = Date.now(); clearTimeout(saveT); saveT = setTimeout(pushRemote, 1000);
   if (SB.ok){ SB.pend = true; clearTimeout(SB.pushT); SB.pushT = setTimeout(()=>sbPush(), 600); sbRefreshBadge(); }
 }
 /* consulta: ao voltar para a aba (ou a cada 60 s) relê a base se outra pessoa gravou algo */
 async function sbRecarregarSeMudou(){
-  if (!SB.ok || SB.pushing || SB.pend || document.hidden) return;
+  if (!SB.ok || SB.switching || SB.pushing || SB.pend || document.hidden) return;
   if (document.querySelector("#modalBg.show") || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) return;
   try {
     const {data, error} = await SB.client.rpc("get_workspace_state");
     if (error || !data || !data.state || data.state.v!==2) return;
+    const curTid = SB.ctx && SB.ctx.tenant_id;
+    if (curTid && data.state.tenantId && data.state.tenantId !== curTid) return;
     const t = new Date(data.updated_at).getTime();
     if (SB.versaoRemota && t <= SB.versaoRemota) return;
-    if (SB.pushing || SB.pend) return;
+    if (SB.switching || SB.pushing || SB.pend) return;
     const perfil = S.perfil, tenant = S.tenant;
-    S = data.state; S.perfil = perfil; S.tenant = tenant; ensureStudio();
+    S = data.state; S.perfil = perfil; S.tenant = tenant; S.tenantId = curTid || S.tenantId; ensureStudio();
+    if (typeof DB!=="undefined" && DB.loadWorkspace){ await DB.loadWorkspace(true); }
+    else if (typeof window.nxSanitizeTenantState==="function"){ window.nxSanitizeTenantState(); }
     SB.last = new Date(data.updated_at); SB.versaoRemota = t;
     if (typeof clearAlertasCache==="function") clearAlertasCache();
     render(true);
@@ -190,9 +203,16 @@ async function sbContagens(){
   if (typeof DB!=="undefined" && DB.loadCounts){ await DB.loadCounts(); return; }
   const T = ["clients","employees","contracts","projects","services","instruments","questions","campaigns","responses","controls","action_plans","diagnostic_types","instrument_imports","audit_events"];
   const out = {};
-  await Promise.all(T.map(async t => { const {count} = await SB.client.from(t).select("*",{count:"exact",head:true}); out[t] = count; }));
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  await Promise.all(T.map(async t => {
+    let q = SB.client.from(t).select("*",{count:"exact",head:true});
+    if (curTid && t !== "diagnostic_types") q = q.eq("tenant_id", curTid);
+    const {count} = await q; out[t] = count;
+  }));
   SB.counts = out;
-  const {data} = await SB.client.from("instrument_imports").select("arquivo,formato,n_secoes,n_perguntas,created_at,instrument_id").order("created_at",{ascending:false}).limit(10);
+  let qImp = SB.client.from("instrument_imports").select("arquivo,formato,n_secoes,n_perguntas,created_at,instrument_id").order("created_at",{ascending:false}).limit(10);
+  if (curTid) qImp = qImp.eq("tenant_id", curTid);
+  const {data} = await qImp;
   SB.imports = data || [];
   if (rota()==="banco") render(true);
 }
@@ -249,7 +269,7 @@ Object.assign(HANDLERS, {
   "sb-conta": () => { openDD = null; renderTop(); if (SB.ok){ if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; } go("banco"); return; } sbContaModal("entrar"); },
   "sb-modo": el => sbContaModal(el.dataset.v),
   "sb-sync": async () => { await sbPush(true); toast(SB.erro||"Workspace gravado no Supabase"); render(true); },
-  "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const p = S.perfil, t = S.tenant; S = data.state; S.perfil = p; S.tenant = t; ensureStudio(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },
+  "sb-pull": async () => { try { const {data} = await SB.client.rpc("get_workspace_state"); if (data && data.state){ const curTid = SB.ctx && SB.ctx.tenant_id; if (curTid && data.state.tenantId && data.state.tenantId !== curTid){ S = typeof workspaceVazio==="function" ? workspaceVazio() : S; } else { S = data.state; } const p = S.perfil, t = S.tenant; S.perfil = p; S.tenant = t; S.tenantId = curTid || S.tenantId; ensureStudio(); if (typeof window.nxSanitizeTenantState==="function") window.nxSanitizeTenantState(); persistLocal(); SB.last = new Date(data.updated_at); toast("Recarregado do banco"); render(); } } catch(e){ toast("Falha: "+(e.message||e)); } },
   "sb-sair": async () => { try { await SB.client.auth.signOut(); } catch(e){} SB.ok = false; SB.ctx = null; toast("Desconectado do Supabase"); render(true); },
   "sb-contar": () => { SB.counts = null; render(true); sbContagens(); }
 });

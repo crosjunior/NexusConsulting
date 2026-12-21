@@ -915,28 +915,155 @@
      4) ASSISTENTE PASSO A PASSO DE RELATÓRIOS + HISTÓRICO NO BANCO (#relatorios)
      =================================================================== */
   const RGW = {
-    step: 1, src: "", modelo: "exec", setor: "", titulo: "", nota: "",
+    step: 1, src: "", cli: "", cliManual: false, modelo: "exec", setor: "", titulo: "", nota: "",
     secoes: {kpis:true, dims:true, forcas:true, alertas:true, comentarios:true, planos:true},
-    saving: false, reportsLoaded: false
+    saving: false, reportsLoaded: false, reportsCli: "__init__"
   };
 
-  function rgwAllSources(){
+  window.nxSyncRelatorioCliente = function(cid){
+    const next = cid || "";
+    if (RGW.cli !== next){
+      RGW.cli = next;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+    }
+    RGW.cliManual = false;
+  };
+
+  function rgwCliMatch(cid, itemClientId, empNome){
+    if (!cid) return true;
+    const cliObj = CLI(cid);
+    if (itemClientId){
+      if (itemClientId === cid) return true;
+      if (cliObj && cliObj.dbId && itemClientId === cliObj.dbId) return true;
+    }
+    if (empNome && cliObj && cliObj.fantasia){
+      if (String(empNome).trim().toLowerCase() === String(cliObj.fantasia).trim().toLowerCase()) return true;
+    }
+    return false;
+  }
+
+  function rgwRespBelongsToClient(r, defaultCid, cid){
+    if (!cid) return true;
+    const ident = r.ident || {};
+    const emailLow = String(ident.email || "").trim().toLowerCase();
+    const nomeLow = String(ident.nome || "").trim().toLowerCase();
+    const cols = S.colaboradores || [];
+    let col = null;
+    if (!r.anon){
+      if (emailLow) col = cols.find(p => String(p.email || "").trim().toLowerCase() === emailLow) || null;
+      if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase() === nomeLow) || null;
+      if (!col && nomeLow) col = cols.find(p => String(p.nome || "").trim().toLowerCase().startsWith(nomeLow + " ")) || null;
+    }
+    const empId = (col && col.cliente) || ident.cliente_id || defaultCid || "";
+    const empObj = empId ? CLI(empId) : null;
+    const empNome = (empObj && empObj.fantasia) || ident.empresa || "";
+    return rgwCliMatch(cid, empId, empNome);
+  }
+
+  function rgwFilterLinkMetrics(d, inst, cid){
+    if (!d) return null;
+    const defaultCid = d.client_id || (inst && inst.cliente) || "";
+    if (!cid){
+      const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+      return {
+        total: Number(d.total || 0),
+        indice: d.indice != null ? Math.round(Number(d.indice)) : "—",
+        fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
+        enps: d.enps != null ? Math.round(Number(d.enps)) : "—",
+        dims
+      };
+    }
+    const allResp = Array.isArray(d.respostas) ? d.respostas : [];
+    if (!allResp.length){
+      if (rgwCliMatch(cid, defaultCid, "")){
+        const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+        return {
+          total: Number(d.total || 0),
+          indice: d.indice != null ? Math.round(Number(d.indice)) : "—",
+          fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
+          enps: d.enps != null ? Math.round(Number(d.enps)) : "—",
+          dims
+        };
+      }
+      return { total: 0, indice: "—", fav: "—", enps: "—", dims: [] };
+    }
+    const filt = allResp.filter(r => rgwRespBelongsToClient(r, defaultCid, cid));
+    const dmMap = {};
+    const gerals = [];
+    filt.forEach(r => {
+      const rDims = Array.isArray(r.dims) ? r.dims : [];
+      rDims.forEach(dm => (dmMap[dm.d] = dmMap[dm.d] || []).push(Number(dm.pct || 0)));
+      if (r.geral != null && !isNaN(Number(r.geral))) gerals.push(Number(r.geral));
+      else if (rDims.length) gerals.push(avg(rDims.map(x => Number(x.pct || 0))));
+    });
+    const dims = Object.entries(dmMap).map(([dm, vs]) => ({d: dm, pct: avg(vs), n: vs.length}));
+    const indice = gerals.length ? Math.round(avg(gerals)) : "—";
+    const favVal = dims.length ? Math.round(dims.filter(x => x.pct >= 70).length / dims.length * 100) : null;
+    const isDedicatedLink = rgwCliMatch(cid, defaultCid, "") && filt.length === allResp.length;
+    return {
+      total: filt.length,
+      indice,
+      fav: isDedicatedLink && d.favorabilidade != null ? pct(d.favorabilidade) : (favVal != null ? pct(favVal) : "—"),
+      enps: isDedicatedLink && d.enps != null ? Math.round(Number(d.enps)) : "—",
+      dims
+    };
+  }
+
+  function rgwAllSources(cidOverride){
+    const cid = cidOverride !== undefined ? cidOverride : (RGW.cli || "");
+    const cliObj = cid ? CLI(cid) : null;
     const out = [];
     ((RES_HUB.data && RES_HUB.data.links) || []).forEach(l => {
       const inst = instByRef(l.instrument_ref, l.instrument_id);
-      if (Number(l.total || 0) > 0 && canViewDiagResult(inst, "relatorio")) out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+      if (Number(l.total || 0) <= 0 || !canViewDiagResult(inst, "relatorio")) return;
+      const linkCid = l.client_id || (inst && inst.cliente) || "";
+      if (cid){
+        if (linkCid){
+          if (!rgwCliMatch(cid, linkCid, "")) return;
+          out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s) · ${cliObj ? cliObj.fantasia : cliNome(linkCid)}`, client_id:linkCid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
+        } else {
+          const det = RES_HUB.detail[l.id];
+          if (!det){
+            if (SB.ok) setTimeout(() => ensureResPubDetail(l.id, false), 30);
+            out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · verificando respostas de ${cliObj ? cliObj.fantasia : "cliente"}…`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), loading:true, rc:(inst&&inst.resultConfig)||null});
+          } else if (det.loading){
+            out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · verificando respostas…`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), loading:true, rc:(inst&&inst.resultConfig)||null});
+          } else if (!det.erro){
+            const m = rgwFilterLinkMetrics(det, inst, cid);
+            if (m && m.total > 0){
+              out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${m.total} resposta(s) · ${cliObj ? cliObj.fantasia : ""}`, client_id:cid, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:m.total, rc:(inst&&inst.resultConfig)||null});
+            }
+          }
+        }
+        return;
+      }
+      const empTag = linkCid ? ` · ${cliNome(linkCid)}` : "";
+      out.push({key:"link:"+l.id, kind:"link", id:l.id, nome:l.nome, sub:`Link público · ${l.total} resposta(s)${empTag}`, client_id:linkCid || null, instrument_id:l.instrument_id, instrument_ref:l.instrument_ref, total:Number(l.total||0), rc:(inst&&inst.resultConfig)||null});
     });
     localPubSources().forEach(l => {
-      if (l.total > 0 && canViewDiagResult(l.form, "relatorio")) out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
+      if (l.total <= 0 || !canViewDiagResult(l.form, "relatorio")) return;
+      const defaultCid = l.client_id || (l.form && l.form.cliente) || "";
+      if (cid){
+        const filtRows = (l.rows || []).filter(r => rgwRespBelongsToClient(r, defaultCid, cid));
+        if (!filtRows.length) return;
+        out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${filtRows.length} resposta(s) · ${cliObj ? cliObj.fantasia : ""}`, client_id:cid, instrument_id:l.instrument_id, total:filtRows.length, loc:{...l, rows:filtRows, total:filtRows.length}, rc:(l.form&&l.form.resultConfig)||null});
+        return;
+      }
+      out.push({key:"link:"+l.id, kind:"link_local", id:l.id, nome:l.nome, sub:`Link público (local) · ${l.total} resposta(s)${defaultCid ? " · " + cliNome(defaultCid) : ""}`, client_id:l.client_id, instrument_id:l.instrument_id, total:l.total, loc:l, rc:(l.form&&l.form.resultConfig)||null});
     });
     (S.campanhas || []).filter(c => (c.respostas || []).length > 0).forEach(c => {
       const inst = instByRef(c.form, c.form);
       if (!canViewDiagResult(inst, "relatorio")) return;
+      if (cid && !rgwCliMatch(cid, c.cliente, "")) return;
       out.push({key:"camp:"+c.id, kind:"camp", id:c.id, nome:c.nome, sub:`Campanha · ${c.respostas.filter(r=>r.ok).length} resposta(s) · ${cliNome(c.cliente)}`, client_id:c.cliente, instrument_id:c.form, total:c.respostas.filter(r=>r.ok).length, rc:(inst&&inst.resultConfig)||null});
     });
-    fc(S.aplicacoes || []).forEach(a => {
+    (S.aplicacoes || []).forEach(a => {
       const f = formById(a.form);
       if (!canViewDiagResult(f, "relatorio")) return;
+      if (cid && !rgwCliMatch(cid, a.cliente, "")) return;
       out.push({key:"apl:"+a.id, kind:"apl", id:a.id, nome:`${f.nome} — ${cliNome(a.cliente)}`, sub:`Diagnóstico aplicado · ${fd(a.data)}`, client_id:a.cliente, instrument_id:a.form, total:1, apl:a, rc:(f&&f.resultConfig)||null});
     });
     return out;
@@ -945,7 +1072,10 @@
   function rgwBuildHtml(srcObj){
     const wm = S.politicas.marcaDagua ? `<div class="wm">CONFIDENCIAL · ${esc(S.tenant.nome)} · ${esc(S.perfil)} · ${new Date().toLocaleDateString("pt-BR")}</div>` : "";
     const modLabel = {exec:"Relatório Executivo", gestor:"Relatório para Gestor", ind:"Devolutiva Individual", nr01:"Relatório NR-01 · Riscos Psicossociais"}[RGW.modelo] || "Relatório";
-    const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
+    const cid = RGW.cli || "";
+    const cliObj = cid ? CLI(cid) : null;
+    const cliSuffix = cliObj && !String(srcObj.nome || "").toLowerCase().includes(String(cliObj.fantasia || "").toLowerCase()) ? ` · ${cliObj.fantasia}` : "";
+    const titulo = (RGW.titulo || "").trim() || (srcObj.nome + cliSuffix + " — " + modLabel);
     const notaHtml = (RGW.nota || "").trim() ? `<div style="background:#f8fafc;border-left:3px solid #465fff;padding:12px 14px;border-radius:0 8px 8px 0;margin:14px 0"><div style="font-size:11px;font-weight:700;color:#465fff;text-transform:uppercase;letter-spacing:.05em">Análise do consultor</div><p style="font-size:13px;line-height:1.6;margin:4px 0 0;white-space:pre-line">${esc(RGW.nota)}</p></div>` : "";
     const rc = srcObj.rc || {};
 
@@ -962,12 +1092,16 @@
 
     if (srcObj.kind === "link_local"){
       const loc = srcObj.loc, dimsMap = {};
-      loc.rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
+      const rows = loc.rows || [];
+      rows.forEach(r => (r.res && r.res.dims || []).forEach(dm => (dimsMap[dm.d] = dimsMap[dm.d] || []).push(Number(dm.pct))));
       const dims = Object.entries(dimsMap).map(([d, vs]) => ({d, pct:avg(vs), n:vs.length}));
+      const indVals = rows.map(r => r.res && r.res.geral).filter(v => v != null).map(Number);
+      const indiceCalc = indVals.length ? Math.round(avg(indVals)) : (dims.length ? Math.round(avg(dims.map(x => x.pct))) : "—");
       const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
       const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
-      return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${loc.slug}) · ${loc.total} resposta(s)`,
-        indice: loc.indice != null ? Math.round(loc.indice) : "—", fav: "—", enps: "—", total: loc.total,
+      const cliPrefix = cliObj ? `${cliObj.fantasia} · ` : "";
+      return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliPrefix}Link público (#pub-${loc.slug}) · ${rows.length} resposta(s)`,
+        indice: indiceCalc, fav: "—", enps: "—", total: rows.length,
         dims, forc, risc, alertas: [], temas: [], planos: [], notaHtml, k: S.politicas.k||5, isNr01: RGW.modelo === "nr01", rc});
     }
 
@@ -996,15 +1130,21 @@
     if (RGW.modelo === "ind" && d.anonimo){
       return `<div class="relpage">${wm}<h2>${esc(titulo)}</h2><p style="font-size:14px;margin-top:10px">Este diagnóstico foi configurado como <b>anônimo</b> (LGPD). Devolutivas individuais ficam bloqueadas automaticamente para proteger a identidade dos participantes (R-P2).</p></div>`;
     }
-    const dims = (d.dimensoes || []).map(x => ({d:x.d, pct:Number(x.pct||0), n:Number(x.n||0)}));
+    const inst = instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id);
+    const met = rgwFilterLinkMetrics(d, inst, cid);
+    if (cid && (!met || met.total === 0)){
+      return `<div class="relpage">${wm}<h2>${esc(titulo)}</h2><p style="font-size:14px;margin-top:10px;color:#667085">Nenhuma resposta encontrada para <b>${esc(cliObj ? cliObj.fantasia : "esta empresa")}</b> neste diagnóstico. Selecione <b>Todos os clientes</b> acima para visualizar o consolidado completo.</p></div>`;
+    }
+    const dims = met.dims || [];
     const forc = dims.slice().sort((a,b) => b.pct - a.pct).slice(0, 3);
     const risc = dims.slice().sort((a,b) => a.pct - b.pct).slice(0, 3);
     const alertas = [];
-    if (d.anonimo && d.total < (d.k || 5)) alertas.push(`Base atual com ${d.total} resposta(s), abaixo do limiar de anonimato k=${d.k||5}.`);
-    const planos = S.planos.filter(p => (p.origem || "").includes(srcObj.id) || (p.titulo || "").includes(d.nome));
-    return rgwComposeEditorial({wm, modLabel, titulo, sub:`Link público (#pub-${d.slug}) · ${d.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
-      indice: d.indice != null ? Math.round(d.indice) : "—", fav: d.favorabilidade != null ? pct(d.favorabilidade) : "—",
-      enps: d.enps != null ? Math.round(d.enps) : "—", total: d.total,
+    if (d.anonimo && met.total < (d.k || 5)) alertas.push(`Base atual com ${met.total} resposta(s), abaixo do limiar de anonimato k=${d.k||5}.`);
+    const planos = S.planos.filter(p => ((p.origem || "").includes(srcObj.id) || (p.titulo || "").includes(d.nome)) && (!cid || !p.cliente || rgwCliMatch(cid, p.cliente, "")));
+    const cliPrefix = cliObj ? `${cliObj.fantasia} · ` : (d.client_id ? `${cliNome(d.client_id)} · ` : "");
+    return rgwComposeEditorial({wm, modLabel, titulo, sub:`${cliPrefix}Link público (#pub-${d.slug}) · ${met.total} resposta(s) · ${d.anonimo ? "Anônimo (k ≥ "+(d.k||5)+")" : "Identificado"}`,
+      indice: met.indice, fav: met.fav,
+      enps: met.enps, total: met.total,
       dims, forc, risc, alertas, temas: [], planos, notaHtml, k: d.k || 5, isNr01: RGW.modelo === "nr01", rc});
   }
 
@@ -1039,13 +1179,28 @@
     if (!can("ver_relatorios")){
       return head("Diagnósticos", "Relatórios e exportações", "", "") + `<div class="empty">Seu perfil (${esc(perfilEfetivo())}) não tem permissão para visualizar relatórios. Solicite liberação ao administrador.</div>`;
     }
-    if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
-    if (SB.ok && !RGW.reportsLoaded && typeof DB !== "undefined" && DB.listReports){
-      RGW.reportsLoaded = true;
-      DB.listReports(S.clienteSel || null, false).then(() => { if (rota() === "relatorios") render(true); });
+    if (!RGW.cliManual){
+      const ctxCli = S.clienteSel || (typeof AND_CLI !== "undefined" && AND_CLI.cid) || "";
+      const validCtx = ctxCli && S.clientes.some(c => c.id === ctxCli) ? ctxCli : "";
+      if (RGW.cli !== validCtx){
+        RGW.cli = validCtx;
+        RGW.src = "";
+        RGW.reportsLoaded = false;
+        RGW.reportsCli = "__init__";
+      }
     }
-    const fontes = rgwAllSources();
-    if (!RGW.src && fontes.length) RGW.src = fontes[0].key;
+    if (RGW.cli && !S.clientes.some(c => c.id === RGW.cli)) RGW.cli = "";
+    const cliId = RGW.cli || "";
+    const cliObj = cliId ? CLI(cliId) : null;
+
+    if (SB.ok && !RES_HUB.loaded && !RES_HUB.loading) setTimeout(() => ensureResHub(false), 30);
+    if (SB.ok && (!RGW.reportsLoaded || RGW.reportsCli !== cliId) && typeof DB !== "undefined" && DB.listReports){
+      RGW.reportsLoaded = true;
+      RGW.reportsCli = cliId;
+      DB.listReports(cliId || null, true).then(() => { if (rota() === "relatorios") render(true); });
+    }
+    const fontes = rgwAllSources(cliId);
+    if ((!RGW.src || !fontes.some(x => x.key === RGW.src)) && fontes.length) RGW.src = fontes[0].key;
     const srcObj = fontes.find(x => x.key === RGW.src) || fontes[0] || null;
     if (srcObj && srcObj.kind === "link" && !RES_HUB.detail[srcObj.id] && SB.ok){
       setTimeout(() => ensureResPubDetail(srcObj.id, false), 30);
@@ -1057,24 +1212,42 @@
       ["nr01","NR-01 / PGR","Enquadramento de fatores de risco psicossocial com criticidade e base para o PGR.","shield"],
       ["ind","Individual","Devolutiva individual (disponível apenas para diagnósticos identificados, R-P2).","star"]
     ];
-    const saved = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
+    const savedAll = ((typeof DB !== "undefined" && DB.reports && DB.reports.length) ? DB.reports : (S.relatoriosSalvos || []));
+    const saved = cliId ? savedAll.filter(r => rgwCliMatch(cliId, r.client_id, "")) : savedAll;
+
+    const cliBar = `<div class="card" style="margin-bottom:16px;padding:14px 16px">
+      <div class="row between" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <div class="f" style="min-width:260px;flex:1;max-width:420px">
+          <label for="rgwCliSel">Empresa (Cliente)</label>
+          <select id="rgwCliSel">
+            <option value="" ${!cliId?"selected":""}>Todos os clientes (${S.clientes.length}) — resultados completos</option>
+            ${S.clientes.map(c => `<option value="${esc(c.id)}" ${cliId===c.id?"selected":""}>${esc(c.fantasia)}${c.status&&c.status!=="Ativo"?" · "+esc(c.status):""}</option>`).join("")}
+          </select>
+        </div>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          ${cliObj
+            ? `<span class="pill p-acc">${ico("building",13)} ${esc(cliObj.fantasia)}</span><button type="button" class="btn sm" data-act="rgw-cli-all">Todos os clientes</button><a class="btn sm ghost" href="#andamento">${ico("back",13)} Voltar ao cliente</a>`
+            : `<span class="xs muted">Exibindo resultados completos de todos os clientes da consultoria</span>`}
+        </div>
+      </div>
+    </div>`;
 
     let body = "";
     if (!srcObj){
       body = `<div class="card" style="text-align:center;padding:36px;margin-bottom:20px">
         <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-500" style="margin:0 auto 12px">${ico("doc",22)}</span>
-        <h3>Nenhum diagnóstico com respostas ainda</h3>
-        <p class="small muted" style="max-width:480px;margin:6px auto 16px">Assim que um diagnóstico por Link Público ou Campanha receber respostas, você poderá montar, salvar e exportar relatórios executivos aqui em 3 passos.</p>
-        <div class="row" style="justify-content:center;gap:8px"><a class="btn primary" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a><button class="btn" data-act="res-refresh">${ico("search",14)} Verificar novas respostas</button></div>
+        <h3>${cliObj ? `Nenhum diagnóstico com respostas para ${esc(cliObj.fantasia)}` : "Nenhum diagnóstico com respostas ainda"}</h3>
+        <p class="small muted" style="max-width:500px;margin:6px auto 16px">${cliObj ? `Não foram encontradas respostas vinculadas a <b>${esc(cliObj.fantasia)}</b>. Você pode selecionar <b>Todos os clientes</b> acima para ver os resultados completos da consultoria ou enviar um diagnóstico para esta empresa.` : "Assim que um diagnóstico por Link Público ou Campanha receber respostas, você poderá montar, salvar e exportar relatórios executivos aqui em 3 passos."}</p>
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">${cliObj ? `<button class="btn primary" data-act="rgw-cli-all">${ico("users",14)} Ver todos os clientes</button>` : ""}<a class="btn ${cliObj?"":"primary"}" href="#assistente-diag">${ico("spark",14)} Criar diagnóstico passo a passo</a><button class="btn" data-act="res-refresh">${ico("search",14)} Verificar novas respostas</button></div>
       </div>`;
     } else {
       const htmlPrev = rgwBuildHtml(srcObj);
       if (RGW.step === 1){
-        body = `<div class="nx-hint">${ico("doc",16)}<div><b>Passo 1 de 3 — Escolha o diagnóstico e o modelo do relatório:</b> você pode gerar relatórios tanto de diagnósticos respondidos por <b>Link Público</b> quanto de <b>Campanhas</b>.</div></div>
+        body = `<div class="nx-hint">${ico("doc",16)}<div><b>Passo 1 de 3 — Escolha o diagnóstico e o modelo do relatório:</b> você pode gerar relatórios tanto de diagnósticos respondidos por <b>Link Público</b> quanto de <b>Campanhas</b>${cliObj ? ` para <b>${esc(cliObj.fantasia)}</b>` : ""}.</div></div>
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="margin-bottom:10px"><h3>1. Selecione o diagnóstico (fonte de dados)</h3><button class="btn sm ghost" data-act="res-refresh">${ico("search",13)} Atualizar fontes</button></div>
           <div class="grid g2">${fontes.map(f => `<button type="button" class="card flat nx-model-card ${srcObj.key===f.key?"on":""}" data-act="rgw-src" data-v="${esc(f.key)}">
-            <div class="row between" style="width:100%"><span class="tag">${f.kind==="link"?"Link público":"Campanha"}</span>${srcObj.key===f.key?`<span style="color:var(--accent)">${ico("check",15)}</span>`:""}</div>
+            <div class="row between" style="width:100%"><span class="tag">${f.kind==="link"||f.kind==="link_local"?"Link público":f.kind==="apl"?"Aplicado":"Campanha"}</span>${srcObj.key===f.key?`<span style="color:var(--accent)">${ico("check",15)}</span>`:""}</div>
             <b style="margin-top:6px">${esc(f.nome)}</b>
             <span class="xs muted" style="margin-top:2px">${esc(f.sub)}</span>
           </button>`).join("")}</div>
@@ -1108,7 +1281,7 @@
         body = `<div class="nx-hint">${ico("check",16)}<div><b>Passo 3 de 3 — Salve no histórico do banco e exporte:</b> ao salvar no banco, o relatório recebe um hash SHA-256 imutável para auditoria e fica disponível para toda a equipe autorizada.</div></div>
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="gap:12px;flex-wrap:wrap">
-            <div><h3>Entregar relatório</h3><p class="xs muted">Fonte: ${esc(srcObj.nome)} · ${S.politicas.marcaDagua ? "Marca d'água ativa" : "Sem marca d'água"} · Perfil ${esc(S.perfil)}</p></div>
+            <div><h3>Entregar relatório</h3><p class="xs muted">Fonte: ${esc(srcObj.nome)}${cliObj ? " · " + esc(cliObj.fantasia) : ""} · ${S.politicas.marcaDagua ? "Marca d'água ativa" : "Sem marca d'água"} · Perfil ${esc(S.perfil)}</p></div>
             <div class="row" style="gap:8px;flex-wrap:wrap">
               <button class="btn primary" data-act="rgw-save" ${RGW.saving?"disabled":""}>${ico("shield",14)} ${RGW.saving ? "Salvando no banco…" : "Salvar versão no banco (SHA-256)"}</button>
               <button class="btn" data-act="rgw-print" ${can("exportar")?"":"disabled"}>${ico("doc",14)} Imprimir / PDF</button>
@@ -1123,7 +1296,7 @@
       }
     }
 
-    const hist = `<div class="card" style="margin-bottom:20px"><div class="card-h"><div><h3>Relatórios salvos no banco</h3><p class="xs muted">Histórico versionado com assinatura SHA-256 (tabela <code>reports</code>)</p></div><span class="pill p-acc">${saved.length} salvo(s)</span></div>
+    const hist = `<div class="card" style="margin-bottom:20px"><div class="card-h"><div><h3>Relatórios salvos no banco</h3><p class="xs muted">Histórico versionado com assinatura SHA-256 (tabela <code>reports</code>)${cliObj ? ` · filtrado por ${esc(cliObj.fantasia)}` : ""}</p></div><span class="pill p-acc">${saved.length} salvo(s)</span></div>
       ${tbl(["Data","Título","Modelo","Assinatura SHA-256","Ações"], saved.map(r => `<tr>
         <td class="num small">${new Date(r.created_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</td>
         <td class="b small">${esc(r.titulo)}</td>
@@ -1143,6 +1316,7 @@
     return head("Diagnósticos · Guia passo a passo", "Relatórios e exportações",
       "Monte relatórios executivos, para gestores, NR-01 ou individuais em 3 passos — a partir de links públicos ou campanhas.",
       `<a class="btn" href="#resultados">${ico("chart",14)} Ver resultados</a>`)
+    + cliBar
     + (srcObj ? wizStepper(RGW.step, ["1. Fonte e modelo","2. Personalizar e revisar","3. Salvar e exportar"], "rgw-go") : "")
     + body + hist + extras;
   }
@@ -1378,6 +1552,15 @@
       RGW.titulo = "";
       go("relatorios");
     },
+    "rgw-cli-all": () => {
+      RGW.cli = "";
+      RGW.cliManual = true;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+      render(true);
+    },
     "rgw-src": el => { RGW.src = el.dataset.v; RGW.titulo = ""; render(true); },
     "rgw-mod": el => { RGW.modelo = el.dataset.v; render(true); },
     "rgw-go": el => {
@@ -1389,20 +1572,22 @@
     },
     "rgw-sec": el => { RGW.secoes[el.dataset.k] = el.checked; render(true); },
     "rgw-save": async () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src);
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src);
       if (!srcObj) return;
       RGW.saving = true; render(true);
       try {
         const html = rgwBuildHtml(srcObj);
         const modLabel = {exec:"Executivo", gestor:"Gestor", ind:"Individual", nr01:"NR-01"}[RGW.modelo] || "Executivo";
-        const titulo = (RGW.titulo || "").trim() || (srcObj.nome + " — " + modLabel);
+        const cliObj = RGW.cli ? CLI(RGW.cli) : null;
+        const cliSuffix = cliObj && !String(srcObj.nome || "").toLowerCase().includes(String(cliObj.fantasia || "").toLowerCase()) ? ` · ${cliObj.fantasia}` : "";
+        const titulo = (RGW.titulo || "").trim() || (srcObj.nome + cliSuffix + " — " + modLabel);
         await DB.saveReport({
           titulo, modelo: RGW.modelo, recorte: RGW.setor || "",
-          client_id: srcObj.client_id || null, instrument_id: srcObj.instrument_id || null,
+          client_id: RGW.cli || srcObj.client_id || null, instrument_id: srcObj.instrument_id || null,
           campaign_id: srcObj.kind === "camp" ? srcObj.id : null,
           link_id: srcObj.kind === "link" ? srcObj.id : null,
-          config: {secoes: RGW.secoes, nota: RGW.nota},
-          snapshot: {fonte: srcObj.key, nome: srcObj.nome, total: srcObj.total},
+          config: {secoes: RGW.secoes, nota: RGW.nota, client_id: RGW.cli || null},
+          snapshot: {fonte: srcObj.key, nome: srcObj.nome, total: srcObj.total, client_id: RGW.cli || null},
           html
         });
         toast("Relatório salvo no banco com hash SHA-256!");
@@ -1410,32 +1595,40 @@
       RGW.saving = false; render(true);
     },
     "rgw-print": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       logX("Imprimiu relatório PDF", "Relatório", srcObj.nome + " · " + RGW.modelo);
       printHtml(rgwBuildHtml(srcObj));
     },
     "rgw-html": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       baixar(`relatorio-${slugify(srcObj.nome)}-${RGW.modelo}.html`, htmlDoc(srcObj.nome, rgwBuildHtml(srcObj)), "text/html;charset=utf-8");
     },
     "rgw-csv": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
       if (srcObj.kind === "camp"){
         const c = CAMP(srcObj.id), x = calcCamp(c);
         baixar(`relatorio-${slugify(c.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Favorabilidade (%)","Respostas"], ...x.dimL.map(d => [d.d, Math.round(d.pct), Math.round(d.fav), d.n])]), "text/csv;charset=utf-8");
       } else {
         const d = RES_HUB.detail[srcObj.id] || {};
-        baixar(`relatorio-${slugify(srcObj.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Avaliações"], ...(d.dimensoes||[]).map(x => [x.d, Math.round(x.pct), x.n])]), "text/csv;charset=utf-8");
+        const inst = instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id);
+        const met = rgwFilterLinkMetrics(d, inst, RGW.cli || "");
+        const dims = (met && met.dims) || (d.dimensoes || []);
+        baixar(`relatorio-${slugify(srcObj.nome)}.csv`, csvL([["Dimensão","Índice (0-100)","Avaliações"], ...dims.map(x => [x.d, Math.round(x.pct), x.n])]), "text/csv;charset=utf-8");
       }
     },
     "rgw-json": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src); if (!srcObj) return;
-      const payload = srcObj.kind === "camp" ? {campanha: srcObj.nome, modelo: RGW.modelo, resultados: calcCamp(CAMP(srcObj.id))} : {fonte: srcObj.nome, modelo: RGW.modelo, analytics: RES_HUB.detail[srcObj.id]};
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src); if (!srcObj) return;
+      const d = RES_HUB.detail[srcObj.id];
+      const inst = d ? instByRef(srcObj.instrument_ref || d.instrument_id, d.instrument_id) : null;
+      const met = d ? rgwFilterLinkMetrics(d, inst, RGW.cli || "") : null;
+      const payload = srcObj.kind === "camp"
+        ? {campanha: srcObj.nome, cliente: RGW.cli ? cliNome(RGW.cli) : cliNome(srcObj.client_id), modelo: RGW.modelo, resultados: calcCamp(CAMP(srcObj.id))}
+        : {fonte: srcObj.nome, cliente: RGW.cli ? cliNome(RGW.cli) : "Todos os clientes", modelo: RGW.modelo, analytics: RGW.cli ? met : d};
       baixar(`relatorio-${slugify(srcObj.nome)}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
     },
     "rgw-plano": () => {
-      const srcObj = rgwAllSources().find(x => x.key === RGW.src);
-      novoPlano({titulo: "Plano de ação — " + (srcObj ? srcObj.nome : "Diagnóstico"), origem: srcObj ? srcObj.id : ""});
+      const srcObj = rgwAllSources(RGW.cli || "").find(x => x.key === RGW.src);
+      novoPlano({titulo: "Plano de ação — " + (srcObj ? srcObj.nome : "Diagnóstico"), origem: srcObj ? srcObj.id : "", cliente: RGW.cli || (srcObj && srcObj.client_id) || ""});
     },
     "rep-ver": async el => {
       try {
@@ -1611,6 +1804,16 @@
       return;
     }
     if (t.id === "minhasPesSel"){ minhasPesId = t.value; render(true); return; }
+    if (t.id === "rgwCliSel"){
+      RGW.cli = t.value || "";
+      RGW.cliManual = true;
+      RGW.src = "";
+      RGW.titulo = "";
+      RGW.reportsLoaded = false;
+      RGW.reportsCli = "__init__";
+      render(true);
+      return;
+    }
     if (t.id === "rgwSet"){ RGW.setor = t.value; render(true); return; }
     if (t.id === "rpFiltEmp"){ RP_ST.empresa = t.value; render(true); return; }
     if (t.id === "rpFiltDep"){ RP_ST.depto = t.value; render(true); return; }

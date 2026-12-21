@@ -22,8 +22,11 @@ function workspaceVazio(){ const s = seedState(); const old = S; S = s; ensureSt
 
 async function carregarEquipe(){
   if (!SB.ok) return;
+  const curTid = SB.ctx && SB.ctx.tenant_id;
+  let qP = SB.client.from("profiles").select("id, nome, email, perfil, ativo, ultimo_acesso, todos_clientes").order("nome");
+  if (curTid) qP = qP.eq("tenant_id", curTid);
   const [{data:P}, {data:C}] = await Promise.all([
-    SB.client.from("profiles").select("id, nome, email, perfil, ativo, ultimo_acesso, todos_clientes").order("nome"),
+    qP,
     SB.client.rpc("tenant_invites_pendentes")]);
   const ativos = (P||[]).map(p => ({id:p.id, nome:p.nome, email:p.email, perfil:PERFIL_LABEL[p.perfil]||p.perfil, clientes:p.todos_clientes?"Todos":"Clientes vinculados", mfa:true, ultimo:(p.ultimo_acesso||"").slice(0,10), ativo:p.ativo, db:true}));
   const conv = (C||[]).map(c => ({id:"inv_"+c.email, nome:"Convite pendente", email:c.email, perfil:PERFIL_LABEL[c.perfil]||c.perfil, clientes:"—", mfa:false, ultimo:"", convite:true, db:true}));
@@ -76,6 +79,7 @@ sbPull = async function(){
   }
   if (purgarRestosDemo(S)) mudou = true;
   if (curTid) S.tenantId = curTid;
+  if (typeof window.nxSanitizeTenantState === "function" && window.nxSanitizeTenantState()) mudou = true;
   try { await carregarEquipe(); } catch(e){}
   if (SB.ctx){
     S.tenant.nome = SB.ctx.consultoria || S.tenant.nome;

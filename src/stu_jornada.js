@@ -60,7 +60,8 @@ function vJornadas(){
     `<button class="btn primary" data-act="jn-nova">${ico("plus")} Nova jornada</button>`);
   if (!jnOk()) return h + `<div class="empty">As jornadas ficam na base de dados. Entre com a sua conta para criar e acompanhar jornadas.</div>`;
   if (JN.lista == null){ jnCarregarLista(); return h + `<div class="empty">Carregando jornadas…</div>`; }
-  const L0 = JN.lista.filter(j => !S.clienteSel || j.client_ref === S.clienteSel);
+  const cid = typeof fcAtivo === "function" ? fcAtivo() : "";
+  const L0 = JN.lista.filter(j => !cid || j.client_ref === cid);
   const q = JN.filtro.q.toLowerCase(), L = L0.filter(j => (!q || (j.nome+" "+(j.client_nome||"")).toLowerCase().includes(q)) && (!JN.filtro.st || j.status===JN.filtro.st));
   const soma = k => L0.reduce((a,j)=>a+(+j[k]||0),0);
   const kp = `<div class="grid g4" style="margin-bottom:16px">${kpi("Jornadas ativas", L0.filter(j=>j.status==="ativa").length, L0.length+" no total","route")}${kpi("Pessoas convidadas", soma("pessoas"), "em todas as jornadas","users")}${kpi("Taxa de resposta", soma("convites") ? Math.round(soma("respostas")/soma("convites")*100)+"%" : "—", soma("respostas")+" de "+soma("convites")+" convites","chart","g")}${kpi("PDIs publicados", soma("pdis"), "devolutivas enviadas","target")}</div>`;

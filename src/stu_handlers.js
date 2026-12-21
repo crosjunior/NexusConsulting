@@ -5,14 +5,19 @@
 /* ---------- menu ---------- */
 MENU.length = 0;
 MENU.push(
- ["Menu",[
+ ["Gestão",[
   {n:"Painel",i:"home",sub:[["painel","Visão geral"],["dashdiag","Diagnósticos"],["analytics","Indicadores"]]},
-  {n:"Comercial",i:"building",sub:[["clientes","Clientes"],["crm","CRM e Funil"],["catalogo","Serviços"]]},
-  {n:"Contratos",i:"file",sub:[["contratos","Contratos"],["financeiro","Financeiro"]]},
-  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"]]},
-  {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]},
-  {n:"Clientes",i:"users",sub:[["andamento","Visão geral"],["avaliacoes","Avaliação 180/360"],["aprovacoes","Aprovações"],["gestao-acessos","Gestão de acessos"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]},
-  {n:"Conformidade",i:"shield",sub:[["nr01","NR-01 e Clima"],["conformidade","Controles"],["planos","Planos de ação"],["notificacoes","Notificações"]]}
+  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"],["conformidade","Conformidade"]]},
+  {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]}
+ ]],
+ ["Comercial",[
+  {n:"Comercial (CRM)",i:"funnel",r:"crm"},
+  {n:"Contratos",i:"file",r:"contratos"},
+  {n:"Financeiro",i:"money",r:"financeiro"},
+  {n:"Serviços",i:"box",r:"catalogo"}
+ ]],
+ ["Clientes",[
+  {n:"Clientes",i:"users",sub:[["clientes","Clientes"],["avaliacoes","Avaliação 180/360"],["aprovacoes","Aprovações"],["gestao-acessos","Gestão de acessos"],["ninebox","9 Box"],["disc","DISC"],["competencias","Competências e Cargos"],["td","T&D e PDI"]]}
  ]],
  ["Outros",[
   {n:"Copiloto IA",i:"spark",r:"ia",badge:"IA"},
@@ -27,10 +32,10 @@ function menuVisivel(){
 function navBadge(n){
   if (n==="Painel") return alertas().filter(a=>a.t==="crit").length;
   if (n==="Conformidade") return alertasValidade(0).length + S.planos.filter(atrasado).length;
-  if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length;
+  if (n==="Diagnósticos") return S.formularios.filter(f=>!isPub(f)&&!isArq(f)&&f.regras&&validarRegras(f).some(e=>e.t==="crit")).length + alertasValidade(0).length + S.planos.filter(atrasado).length;
   return 0;
 }
-Object.assign(ALIAS, {form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", diagdash:"biblioteca", assistente:"biblioteca", "assistente-diag":"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
+Object.assign(ALIAS, {andamento:"clientes", form:"biblioteca", builder:"biblioteca", importar:"biblioteca", regras:"biblioteca", testes:"biblioteca", simulador:"biblioteca", versoes:"biblioteca", diagdash:"biblioteca", assistente:"biblioteca", "assistente-diag":"biblioteca", camp:"campanhas", res:"resultados", r:"campanhas"});
 Object.assign(ROUTES, {
   formularios:vBiblioteca, biblioteca:vBiblioteca, builder:()=>{ const f = instSel(); return f ? vForm(f.id) : vBiblioteca(); },
   regras:vRegras, testes:vTestes, simulador:vSimulador, versoes:vVersoes,

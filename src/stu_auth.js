@@ -120,9 +120,17 @@ async function admEmpresas(){
 async function admEntrar(id){
   if (typeof ehAdminGlobal==="function" && !ehAdminGlobal()){ toast("Acesso restrito ao administrador global."); return; }
   if (!id || (SB.ctx && SB.ctx.tenant_id === id)) return;
+  SB.switching = true;
+  clearTimeout(SB.pushT); SB.pushT = null; SB.pend = false;
+  if (typeof saveT !== "undefined"){ clearTimeout(saveT); saveT = null; }
+  let tries = 0;
+  while (SB.pushing && tries < 25){ await new Promise(r => setTimeout(r, 100)); tries++; }
   const {error} = await SB.client.rpc("admin_switch_tenant", {p_tenant:id});
-  if (error){ toast(error.message); return; }
+  if (error){ SB.switching = false; toast(error.message); return; }
   if (typeof DB!=="undefined" && DB.clearCache) DB.clearCache();
+  if (typeof UX!=="undefined") UX.prevPes = "";
+  if (typeof JN!=="undefined") JN.lista = null;
+  if (typeof AP_STATE!=="undefined") AP_STATE.acessos = null;
   try { ["ca_hrhub_v2"].forEach(k=>localStorage.removeItem(k)); } catch(e){}
   location.hash = "painel"; location.reload();
 }

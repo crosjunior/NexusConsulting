@@ -362,7 +362,11 @@ document.addEventListener("change", ev => {
   if (t.dataset && t.dataset.cfg){ const f = fCfg(t.dataset.f); if (!f || cfgLock(f)) return; const c = f.ident.campos.find(x=>x.k===t.dataset.k); if (!c || CAMPOS_FIXOS.includes(c.k)) return;
     c[t.dataset.cfg] = t.checked; if (t.dataset.cfg==="ativo" && !t.checked) c.obrig = false; logX("Alterou campo de identificação","Instrumento",f.nome+" · "+c.l,"",(c.ativo?"solicitado":"não solicitado")+(c.obrig?" · obrigatório":"")); if (typeof DB!=="undefined" && DB.saveInstrumentDebounced) DB.saveInstrumentDebounced(f); save(); render(true); linkSync(f); }
   if (t.dataset && t.dataset.lk==="ativo"){ const f = fCfg(t.dataset.f); if (!f || !f.link) return; f.link.ativo = t.checked; save();
-    if (f.link.db && SB.ok) SB.client.from("public_links").update({ativo:t.checked, updated_at:new Date().toISOString()}).eq("id", f.link.id).then(({error}) => toast(error ? "Não foi possível alterar: " + error.message : t.checked ? "Link ativado" : "Link desativado"));
+    if (f.link.db && SB.ok){
+      let qLk = SB.client.from("public_links").update({ativo:t.checked, updated_at:new Date().toISOString()}).eq("id", f.link.id);
+      if (SB.ctx && SB.ctx.tenant_id) qLk = qLk.eq("tenant_id", SB.ctx.tenant_id);
+      qLk.then(({error}) => toast(error ? "Não foi possível alterar: " + error.message : t.checked ? "Link ativado" : "Link desativado"));
+    }
     else toast(t.checked ? "Link ativado" : "Link desativado");
     logX(t.checked?"Ativou link público":"Desativou link público","Instrumento",f.nome); render(true); }
 });
