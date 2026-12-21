@@ -6,14 +6,14 @@
 MENU.length = 0;
 MENU.push(
  ["Gestão",[
-  {n:"Painel",i:"home",sub:[["painel","Visão geral"],["dashdiag","Diagnósticos"],["analytics","Indicadores"]]},
-  {n:"Diagnósticos",i:"pulse",sub:[["biblioteca","Diagnósticos"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"],["conformidade","Conformidade"]]},
+  {n:"Painel",i:"home",r:"painel"},
+  {n:"Diagnósticos",i:"pulse",sub:[["dashdiag","Visão geral"],["biblioteca","Biblioteca"],["resultados","Resultados"],["relatorios","Relatórios"],["diagnosticos","Aplicados (SINAPSE)"],["conformidade","Conformidade"]]},
   {n:"Jornadas",i:"route",sub:[["jornadas","Jornadas"],["campanhas","Campanhas"]]}
  ]],
  ["Comercial",[
   {n:"Comercial (CRM)",i:"funnel",r:"crm"},
   {n:"Contratos",i:"file",r:"contratos"},
-  {n:"Financeiro",i:"money",r:"financeiro"},
+  {n:"Financeiro",i:"money",sub:[["financeiro","Financeiro"],["analytics","Indicadores"]]},
   {n:"Serviços",i:"box",r:"catalogo"}
  ]],
  ["Clientes",[

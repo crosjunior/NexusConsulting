@@ -454,8 +454,4 @@
   if (pessoasItem && Array.isArray(pessoasItem.sub) && !pessoasItem.sub.some(x => x[0] === "trilhas")){
     pessoasItem.sub.push(["trilhas", "Trilhas e Avaliações"]);
   }
-  const outrosG = MENU.find(([g]) => g === "Outros");
-  if (outrosG && !outrosG[1].some(x => x.r === "trilhas")){
-    outrosG[1].splice(2, 0, {n:"Minhas trilhas", i:"route", r:"trilhas"});
-  }
 })();

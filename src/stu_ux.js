@@ -136,6 +136,22 @@ renderNav = function(r){
 UX.nav = [rota()];
 window.addEventListener("hashchange", () => { const r = rota(); if (UX.nav[UX.nav.length-1] !== r) UX.nav.push(r); if (UX.nav.length > 40) UX.nav.shift(); });
 const UX_PAI = {cliente:"clientes", contrato:"contratos", projeto:"projetos", servico:"catalogo", diag:"diagnosticos", diagdash:"biblioteca", ciclo:"avaliacoes", aval:"avaliacoes", camp:"campanhas", res:"resultados", form:"biblioteca", trilha:"trilhas", respub:"resultados"};
+function uxInsertAfterHead(v, html){
+  let anchor = v.querySelector(".page-head");
+  if (anchor){
+    let next = anchor.nextElementSibling;
+    if (next && next.querySelector && next.querySelector('[data-act="onb-show"], [data-act="onb-hide"]')){
+      anchor = next;
+      next = anchor.nextElementSibling;
+    }
+    if (next && next.classList && next.classList.contains("row") && next.querySelector && next.querySelector('input[type="search"]')){
+      anchor = next;
+    }
+    anchor.insertAdjacentHTML("afterend", html);
+  } else {
+    v.insertAdjacentHTML("afterbegin", html);
+  }
+}
 function uxPosRender(){
   if (document.body.classList.contains("authmode") || document.body.classList.contains("pubmode")) return;
   const v = $("#view"); if (!v) return;
@@ -152,7 +168,7 @@ function uxPosRender(){
     const tabsHtml = `<nav class="ux-tabs" aria-label="${esc(g.n)}">${g.sub.map(([k,l])=>`<a href="#${k}" class="${k===areaCur?"on":""}">${esc(l)}</a>`).join("")}</nav>`;
     if (g.n === "Clientes"){
       if (cur === "clientes"){
-        v.insertAdjacentHTML("afterbegin", tabsHtml);
+        uxInsertAfterHead(v, tabsHtml);
       } else {
         const activeSub = g.sub.find(s => s[0] === cur);
         const activeLabel = activeSub ? activeSub[1] : "";
@@ -173,9 +189,9 @@ function uxPosRender(){
     } else if (isConfSub){
       const subVis = UX_CONF_SUB.filter(([k]) => typeof podeVer !== "function" || podeVer(k));
       const subHtml = subVis.length > 1 ? `<div class="chips" role="navigation" aria-label="Conformidade" style="margin:-6px 0 16px">${subVis.map(([k,l])=>`<a href="#${k}" class="chip ${k===cur?"on":""}" style="text-decoration:none">${esc(l)}</a>`).join("")}</div>` : "";
-      v.insertAdjacentHTML("afterbegin", tabsHtml + subHtml);
+      uxInsertAfterHead(v, tabsHtml + subHtml);
     } else {
-      v.insertAdjacentHTML("afterbegin", tabsHtml);
+      uxInsertAfterHead(v, tabsHtml);
     }
   }
   // voltar em páginas de detalhe
