@@ -255,7 +255,7 @@ Object.assign(HANDLERS, {
  "aud-limpar": () => { CF.aud = {q:"",u:"",a:"",e:"",de:"",ate:""}; render(true); }
 });
 const _resetOk = HANDLERS["reset-ok"];
-HANDLERS["reset-ok"] = () => { S = seedState(); ensureStudio(); save(); closeModal(); go("painel"); };
+HANDLERS["reset-ok"] = () => { if (typeof EXIGE_LOGIN !== "undefined" && EXIGE_LOGIN){ closeModal(); return toast("No ambiente conectado não há dados de demonstração."); } S = seedState(); ensureStudio(); save(); closeModal(); go("painel"); };
 void _resetOk;
 
 /* ---------- eventos de formulário ---------- */
@@ -283,7 +283,7 @@ document.addEventListener("change", ev => {
   if (t.id==="relC"){ RELST.c = t.value; RELST.setor = ""; render(true); return; }
   if (t.id==="relSetor"){ RELST.setor = t.value; render(true); return; }
   if (d.pol){ if (!can("acessos")) return; const k = d.pol, a = String(S.politicas[k]); S.politicas[k] = t.type==="checkbox" ? t.checked : ["k","retencao","janela"].includes(k) ? +t.value : t.value; if (k==="k") S.politicas.k = Math.max(3, S.politicas.k); logX("Alterou política de governança","Política",k,a,String(S.politicas[k])); if (typeof DB!=="undefined"&&DB.updatePoliticas) DB.updatePoliticas(S.politicas); save(); render(true); toast("Política atualizada"); return; }
-  if (d.perm){ if (!can("acessos")) return; const p = d.perm, k = d.cap; S.permissoes[p] = S.permissoes[p]||{}; const a = S.permissoes[p][k]?"Sim":"Não"; S.permissoes[p][k] = t.checked?1:0; logX("Alterou permissão","Permissão",p+" · "+(CAPS.find(c=>c[0]===k)||[k,k])[1],a,t.checked?"Sim":"Não"); if (typeof DB!=="undefined"&&DB.updatePermissao) DB.updatePermissao(p, S.permissoes[p]); save(); render(true); toast("Matriz atualizada — menu recalculado"); return; }
+  if (d.perm){ if (!can("acessos")) return; const p = d.perm, k = d.cap; S.permissoes[p] = S.permissoes[p]||{}; const a = S.permissoes[p][k]?"Sim":"Não"; S.permissoes[p][k] = t.checked?1:0; logX("Alterou permissão","Permissão",p+" · "+(CAPS.find(c=>c[0]===k)||[k,k])[1],a,t.checked?"Sim":"Não"); if (typeof DB!=="undefined"&&DB.updatePermissao) DB.updatePermissao(p, k, t.checked); save(); render(true); toast("Matriz atualizada — menu recalculado"); return; }
   if (d.rn){ const r = S.regrasNotif.find(x=>x.id===d.rn); r.ativo = t.checked; logX("Alterou regra de notificação","Notificação",prazoNome(r.prazo),t.checked?"Inativa":"Ativa",t.checked?"Ativa":"Inativa"); if (typeof DB!=="undefined"&&DB.upsertNotifRule) DB.upsertNotifRule(r); save(); return; }
   if (t.id==="ntfF"){ CF.ntf = t.value; render(true); return; }
   if (d.aud){ CF.aud[d.aud] = t.value; render(true); return; }
